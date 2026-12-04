@@ -1,13 +1,18 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "module": "none",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "moduleDetection": "legacy",
     "lib": [
       "ES2022",
       "DOM"
     ],
+    "types": [],
     "strict": true,
-    "outFile": "dist/core.js",
+    "rootDir": "src",
+    "outDir": ".build-ts",
+    "noEmitOnError": true,
     "removeComments": true
   },
   "files": [

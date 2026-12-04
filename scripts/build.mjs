@@ -1,7 +1,34 @@
-import {spawnSync} from 'node:child_process';
-import {mkdirSync,copyFileSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
-mkdirSync('dist',{recursive:true});const local='node_modules/typescript/bin/tsc';const r=existsSync(local)?spawnSync(process.execPath,[local,'-p','tsconfig.json'],{stdio:'inherit'}):spawnSync('tsc',['-p','tsconfig.json'],{stdio:'inherit'});if(r.status!==0)process.exit(1);
-for(const f of ['background','advanced_renderer'])copyFileSync(`src/${f}.js`,`dist/${f}.js`);
-writeFileSync('dist/content.js',`(()=>{if(globalThis.__mangaPro15Injected)return;globalThis.__mangaPro15Injected=true;\n${readFileSync('src/content.js','utf8')}\n})();`);
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-writeFileSync("dist/wasm-config.js",`globalThis.MANGA_WASM_ENABLED=${existsSync("dist/manga_core.wasm")};\n`);
+// Compile both global namespace files together for type checking, then concatenate
+// their ordinary script output in dependency order. No deprecated outFile/module:none.
+const scratch = mkdtempSync(join(tmpdir(), 'manga-pro-ts-'));
+try {
+  const local = 'node_modules/typescript/bin/tsc';
+  const args = ['-p', 'tsconfig.json', '--outDir', scratch];
+  const r = existsSync(local)
+    ? spawnSync(process.execPath, [local, ...args], { stdio: 'inherit' })
+    : spawnSync('tsc', args, { stdio: 'inherit' });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(`TypeScript compilation failed (${r.status ?? r.signal}). Existing dist files were not replaced.`);
+  const core = ['core.js', 'studio.js'].map(f => readFileSync(join(scratch, f), 'utf8')).join('\n;\n');
+  const content = readFileSync('src/content.js', 'utf8');
+  const output = {
+    'core.js': core,
+    'background.js': readFileSync('src/background.js', 'utf8'),
+    'advanced_renderer.js': readFileSync('src/advanced_renderer.js', 'utf8'),
+    'content.js': `(()=>{if(globalThis.__mangaPro15Injected)return;globalThis.__mangaPro15Injected=true;\n${content}\n})();`,
+    'wasm-config.js': `globalThis.MANGA_WASM_ENABLED=${existsSync('dist/manga_core.wasm')};\n`,
+  };
+  mkdirSync('dist', { recursive: true });
+  for (const [f, data] of Object.entries(output)) writeFileSync(join('dist', f), data);
+  console.log(`Build complete. Rust/WASM file ${existsSync('dist/manga_core.wasm') ? 'present' : 'absent (TypeScript fallback)'}.`);
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+}

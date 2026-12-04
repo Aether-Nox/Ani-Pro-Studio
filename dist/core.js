@@ -338,6 +338,9 @@ var MangaCore;
     } }; tx.oncomplete = () => resolve(rows); tx.onerror = tx.onabort = () => reject(tx.error); }); }
     MangaCore.historySearch = historySearch;
 })(MangaCore || (MangaCore = {}));
+
+;
+"use strict";
 var MangaCore;
 (function (MangaCore) {
     MangaCore.themes = [
@@ -366,7 +369,7 @@ var MangaCore;
     MangaCore.applyTheme = applyTheme;
     const byteArray = (v, n, max = n) => Array.isArray(v) && v.length >= n && v.length <= max && v.every(x => Number.isInteger(x) && x >= 0 && x <= 255);
     async function vaultKey(password, salt, iterations) { if (typeof password !== 'string' || password.length < 12 || password.length > 1024)
-        throw new Error('Use a passphrase of at least 12 characters.'); const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); }
+        throw new Error('Use a passphrase of at least 12 characters.'); const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(salt).buffer, iterations }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); }
     async function sealKeys(keys, password) { if (!Array.isArray(keys) || keys.length > 1000 || keys.some(k => typeof k !== 'string' || !/^[A-Za-z0-9_-]{20,512}$/.test(k)))
         throw new Error('Invalid credential list'); const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), iterations = 600000, key = await vaultKey(password, salt, iterations); const bytes = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode('Manga Pro vault v1') }, key, new TextEncoder().encode(JSON.stringify(keys))); return { version: 1, iterations, salt: Array.from(salt), iv: Array.from(iv), cipher: Array.from(new Uint8Array(bytes)) }; }
     MangaCore.sealKeys = sealKeys;
