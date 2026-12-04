@@ -1,0 +1,198 @@
+
+> manga-pro-15@15.4.0 test
+> node --test tests/*.test.cjs
+
+TAP version 13
+# Subtest: strict box validation
+ok 1 - strict box validation
+  ---
+  duration_ms: 1.589739
+  type: 'test'
+  ...
+# Subtest: invalid translations discarded, text bounded, editing fields preserved
+ok 2 - invalid translations discarded, text bounded, editing fields preserved
+  ---
+  duration_ms: 0.388251
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: content digest differentiates equal-length images
+ok 3 - content digest differentiates equal-length images
+  ---
+  duration_ms: 9.825479
+  type: 'test'
+  ...
+# Subtest: flat gutter nearest target; textured row avoided
+ok 4 - flat gutter nearest target; textured row avoided
+  ---
+  duration_ms: 0.694812
+  type: 'test'
+  ...
+# Subtest: invalid dimensions handled without reading out of bounds
+ok 5 - invalid dimensions handled without reading out of bounds
+  ---
+  duration_ms: 0.212242
+  type: 'test'
+  ...
+# Subtest: manifest on-demand only, no audio or broad mandatory access
+ok 6 - manifest on-demand only, no audio or broad mandatory access
+  ---
+  duration_ms: 0.616517
+  type: 'test'
+  ...
+# Subtest: PDF export writes correct header, xref offset and object count
+ok 7 - PDF export writes correct header, xref offset and object count
+  ---
+  duration_ms: 2.218425
+  type: 'test'
+  ...
+# Subtest: worker script registers listeners and rejects untrusted key writes
+ok 8 - worker script registers listeners and rejects untrusted key writes
+  ---
+  duration_ms: 7.080059
+  type: 'test'
+  ...
+# Subtest: overlap metric and high-detail tile coverage
+ok 9 - overlap metric and high-detail tile coverage
+  ---
+  duration_ms: 0.649456
+  type: 'test'
+  ...
+# Subtest: bubble geometry covers all original lines and remains inside image
+ok 10 - bubble geometry covers all original lines and remains inside image
+  ---
+  duration_ms: 0.599132
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: parallel jobs isolate cancellation and enforce decoded memory budget
+ok 11 - parallel jobs isolate cancellation and enforce decoded memory budget
+  ---
+  duration_ms: 103.077841
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Gemini quota: rate or capacity limit ; shared cooldown 71 s; API concurrency 1
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: image scheduler actually allows three overlapping tasks
+ok 12 - image scheduler actually allows three overlapping tasks
+  ---
+  duration_ms: 35.611257
+  type: 'test'
+  ...
+# Subtest: uniform color perimeter accepted, artwork and alpha rejected
+ok 13 - uniform color perimeter accepted, artwork and alpha rejected
+  ---
+  duration_ms: 1.537983
+  type: 'test'
+  ...
+# Subtest: smart rendering preserves artwork and uses actual sampled color
+ok 14 - smart rendering preserves artwork and uses actual sampled color
+  ---
+  duration_ms: 0.337216
+  type: 'test'
+  ...
+# Subtest: tight geometry no default expansion, padding bounded, styles persist
+ok 15 - tight geometry no default expansion, padding bounded, styles persist
+  ---
+  duration_ms: 1.179446
+  type: 'test'
+  ...
+# Subtest: quota hints honor RetryInfo, Retry-After and daily/zero quota classification
+ok 16 - quota hints honor RetryInfo, Retry-After and daily/zero quota classification
+  ---
+  duration_ms: 24.44987
+  type: 'test'
+  ...
+# Subtest: 429 opens shared cooldown, lowers concurrency and rejects jobs without enough time
+ok 17 - 429 opens shared cooldown, lowers concurrency and rejects jobs without enough time
+  ---
+  duration_ms: 2.792229
+  type: 'test'
+  ...
+# Subtest: admission releases exactly once and cancellation stops a waiting job
+ok 18 - admission releases exactly once and cancellation stops a waiting job
+  ---
+  duration_ms: 2.218805
+  type: 'test'
+  ...
+# Subtest: all manifest icon files exist and PNG dimensions match declarations
+ok 19 - all manifest icon files exist and PNG dimensions match declarations
+  ---
+  duration_ms: 0.605812
+  type: 'test'
+  ...
+# Subtest: successful requests recover concurrency gradually after rate-limit cooldown
+ok 20 - successful requests recover concurrency gradually after rate-limit cooldown
+  ---
+  duration_ms: 2.79264
+  type: 'test'
+  ...
+# Subtest: multiple imported keys deduplicate and automatic assignment distributes panels
+ok 21 - multiple imported keys deduplicate and automatic assignment distributes panels
+  ---
+  duration_ms: 2.797587
+  type: 'test'
+  ...
+# Subtest: daily cooldown computes next Pacific midnight across winter and daylight saving
+ok 22 - daily cooldown computes next Pacific midnight across winter and daylight saving
+  ---
+  duration_ms: 20.740933
+  type: 'test'
+  ...
+# Subtest: only complete or independently confirmed empty slices are reusable
+ok 23 - only complete or independently confirmed empty slices are reusable
+  ---
+  duration_ms: 1.362986
+  type: 'test'
+  ...
+# Subtest: successful tile is checkpointed before quota stop and reused on subsequent run
+ok 24 - successful tile is checkpointed before quota stop and reused on subsequent run
+  ---
+  duration_ms: 5.04865
+  type: 'test'
+  ...
+# Subtest: new artwork modes never force white coverage over textured art
+ok 25 - new artwork modes never force white coverage over textured art
+  ---
+  duration_ms: 0.213824
+  type: 'test'
+  ...
+# Subtest: plain text and sectioned key imports preserve all unique Gemini keys
+ok 26 - plain text and sectioned key imports preserve all unique Gemini keys
+  ---
+  duration_ms: 1.579284
+  type: 'test'
+  ...
+# Subtest: cache-only reconstruction restores saved slices without making generation calls
+ok 27 - cache-only reconstruction restores saved slices without making generation calls
+  ---
+  duration_ms: 2.46656
+  type: 'test'
+  ...
+# Subtest: cache backup rejects arbitrary keys, malformed geometry and partial completed panels
+ok 28 - cache backup rejects arbitrary keys, malformed geometry and partial completed panels
+  ---
+  duration_ms: 0.585262
+  type: 'test'
+  ...
+1..28
+# tests 28
+# suites 0
+# pass 28
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 315.719987
+
+Browser IndexedDB migration check: blocked by Chromium administrator navigation policy (not verified).
+TypeScript build and JS syntax checks: passed.

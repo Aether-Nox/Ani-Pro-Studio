@@ -1,0 +1,91 @@
+
+> manga-pro-15@15.0.0 test
+> node --test tests/*.test.cjs
+
+TAP version 13
+# Subtest: strict box validation
+ok 1 - strict box validation
+  ---
+  duration_ms: 0.919473
+  type: 'test'
+  ...
+# Subtest: invalid translations discarded, text bounded, editing fields preserved
+ok 2 - invalid translations discarded, text bounded, editing fields preserved
+  ---
+  duration_ms: 0.229258
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: content digest differentiates equal-length images
+ok 3 - content digest differentiates equal-length images
+  ---
+  duration_ms: 8.602719
+  type: 'test'
+  ...
+# Subtest: flat gutter nearest target; textured row avoided
+ok 4 - flat gutter nearest target; textured row avoided
+  ---
+  duration_ms: 0.623537
+  type: 'test'
+  ...
+# Subtest: invalid dimensions handled without reading out of bounds
+ok 5 - invalid dimensions handled without reading out of bounds
+  ---
+  duration_ms: 0.121809
+  type: 'test'
+  ...
+# Subtest: manifest on-demand only, no audio or broad mandatory access
+ok 6 - manifest on-demand only, no audio or broad mandatory access
+  ---
+  duration_ms: 0.240083
+  type: 'test'
+  ...
+# Subtest: PDF export writes correct header, xref offset and object count
+ok 7 - PDF export writes correct header, xref offset and object count
+  ---
+  duration_ms: 2.047433
+  type: 'test'
+  ...
+# Subtest: worker script registers listeners and rejects untrusted key writes
+ok 8 - worker script registers listeners and rejects untrusted key writes
+  ---
+  duration_ms: 4.992886
+  type: 'test'
+  ...
+# Subtest: overlap metric and high-detail tile coverage
+ok 9 - overlap metric and high-detail tile coverage
+  ---
+  duration_ms: 0.506215
+  type: 'test'
+  ...
+# Subtest: bubble geometry covers all original lines and remains inside image
+ok 10 - bubble geometry covers all original lines and remains inside image
+  ---
+  duration_ms: 0.406158
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: parallel jobs isolate cancellation and enforce decoded memory budget
+ok 11 - parallel jobs isolate cancellation and enforce decoded memory budget
+  ---
+  duration_ms: 103.148714
+  type: 'test'
+  ...
+# Subtest: image scheduler actually allows three overlapping tasks
+ok 12 - image scheduler actually allows three overlapping tasks
+  ---
+  duration_ms: 32.883827
+  type: 'test'
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 223.23509
+
+Local Chromium synthetic bubble test: width=858px, height=242px, text height=126px, line-height=63.14px, opaque white, border=0; passed.
