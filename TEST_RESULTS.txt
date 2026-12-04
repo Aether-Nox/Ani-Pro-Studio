@@ -1,0 +1,68 @@
+
+> manga-pro-15@15.0.0 test
+> node --test tests/*.test.cjs
+
+TAP version 13
+# Subtest: strict box validation
+ok 1 - strict box validation
+  ---
+  duration_ms: 0.812906
+  type: 'test'
+  ...
+# Subtest: invalid translations discarded, text bounded, editing fields preserved
+ok 2 - invalid translations discarded, text bounded, editing fields preserved
+  ---
+  duration_ms: 0.319882
+  type: 'test'
+  ...
+# Subtest: content digest differentiates equal-length images
+ok 3 - content digest differentiates equal-length images
+  ---
+  duration_ms: 7.491249
+  type: 'test'
+  ...
+# Subtest: flat gutter nearest target; textured row avoided
+ok 4 - flat gutter nearest target; textured row avoided
+  ---
+  duration_ms: 0.55726
+  type: 'test'
+  ...
+# Subtest: invalid dimensions handled without reading out of bounds
+ok 5 - invalid dimensions handled without reading out of bounds
+  ---
+  duration_ms: 0.480946
+  type: 'test'
+  ...
+# Subtest: manifest on-demand only, no audio or broad mandatory access
+ok 6 - manifest on-demand only, no audio or broad mandatory access
+  ---
+  duration_ms: 0.547977
+  type: 'test'
+  ...
+# Subtest: PDF export writes correct header, xref offset and object count
+ok 7 - PDF export writes correct header, xref offset and object count
+  ---
+  duration_ms: 1.77019
+  type: 'test'
+  ...
+# Subtest: worker script registers listeners and rejects untrusted key writes
+ok 8 - worker script registers listeners and rejects untrusted key writes
+  ---
+  duration_ms: 4.537043
+  type: 'test'
+  ...
+# Subtest: overlap metric and high-detail tile coverage
+ok 9 - overlap metric and high-detail tile coverage
+  ---
+  duration_ms: 0.460915
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 80.25369

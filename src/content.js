@@ -1,0 +1,1857 @@
+// content.js
+chrome.runtime.onMessage.addListener((request, sender, respond) => {
+  if (request.action === "initTranslation" && sender.id === chrome.runtime.id) { const hud=document.getElementById("gemini-manga-hud"); if(request.toggle&&hud&&!hud.hidden){hideReaderHUD();}else initHUD(); respond({success:true}); }
+});
+
+const readerPrefs={mode:'smart',sfx:'outline',font:.75,opacity:1,padding:0,dark:false,workers:3};
+let showOriginal=false,editMode=false,prefsRevision=0;
+function hideReaderHUD(){const hud=document.getElementById('gemini-manga-hud');if(hud)hud.hidden=true;editMode=false;refreshReader();}
+function closeReaderHUD(){stopTranslation();disableAutoScrollWatcher();hideReaderHUD();const auto=document.getElementById('auto-translate-cb');if(auto)auto.checked=false;editMode=false;refreshReader();}
+function refreshReader(){for(const [img,state] of mountedOverlays){const el=state.overlayContainer;el.classList.toggle('manga-show-original',showOriginal);el.classList.toggle('manga-edit-mode',editMode&&!showOriginal);const r=getRenderedImageRect(img);if(!showOriginal)refitAllBubblesInOverlay(el,r.width,r.height);}const btn=document.getElementById('reader-original-btn');if(btn)btn.textContent=showOriginal?'Show translation':'Show original';const edit=document.getElementById('reader-edit-btn');if(edit)edit.textContent=editMode?'Finish editing':'Edit bubbles';}
+function regionStyle(box){const kind=box.dataset.textType||'dialogue',override=box.dataset.renderMode;return MangaCore.styleRegion(kind,Number(box.dataset.surface),override||readerPrefs.mode,override?(['smart','soft','topcaption','fulloutline'].includes(override)?'outline':override):readerPrefs.sfx,readerPrefs.dark);}
+function readReaderControls(){return {mode:document.getElementById('reader-mode').value,sfx:document.getElementById('reader-sfx').value,font:Number(document.getElementById('reader-font').value),opacity:Number(document.getElementById('opacity-slider').value),padding:Number(document.getElementById('reader-padding').value),dark:document.getElementById('dark-theme-cb').checked,workers:Number(document.getElementById('panel-workers').value)};}
+function syncReaderControls(){for(const [id,v] of Object.entries({'reader-mode':readerPrefs.mode,'reader-sfx':readerPrefs.sfx,'reader-font':readerPrefs.font,'opacity-slider':readerPrefs.opacity,'reader-padding':readerPrefs.padding,'panel-workers':readerPrefs.workers})){const el=document.getElementById(id);if(el)el.value=String(v);}const dark=document.getElementById('dark-theme-cb');if(dark)dark.checked=readerPrefs.dark;refreshReader();}
+function changeReaderPrefs(){prefsRevision++;Object.assign(readerPrefs,readReaderControls());refreshReader();chrome.runtime.sendMessage({action:'setReaderPrefs',prefs:{...readerPrefs}}).catch(()=>{});}
+let isTranslating = false;
+let isPaused = false;
+let shouldStop = false;
+let currentChapterQueue = [];
+let queueIndex = 0;
+let generation = 0;
+let uploadConsent=false;const retryAfter=new WeakMap();
+function consent(){if(uploadConsent)return true;uploadConsent=confirm("Translate selected artwork using Gemini? Image pixels and optional prior dialogue will be sent to Google. You can stop at any time.");return uploadConsent;}
+let autoObserver = null;
+let autoScrollListener = null;
+let debounceTimer = null;
+let isLassoActive = false;
+let hudGlobalListenersBound = false;
+
+// Dragging state for HUD window
+let hudDragState = {
+  isDragging: false,
+  initialX: 0,
+  initialY: 0,
+  xOffset: 0,
+  yOffset: 0
+};
+
+// Centralized registry of mounted overlays (prevents RAF memory leaks)
+const mountedOverlays = new Map(); // imgElement -> { overlayContainer, lastW, lastH, lastTop, lastLeft }
+let globalSyncLoopId = null;
+
+function injectOverlayStyles() {
+  if (document.getElementById("gemini-manga-overlay-styles")) return;
+  const style = document.createElement("style");
+  style.id = "gemini-manga-overlay-styles";
+  style.textContent = `
+    #gemini-manga-hud[hidden] { display:none !important; }
+    .gemini-translation-overlay.manga-show-original { display:none !important; }
+    .gemini-translation-overlay:not(.manga-edit-mode) .gemini-bounding-box { pointer-events:none !important; }
+    .gemini-translation-overlay:not(.manga-edit-mode) .gemini-bubble-toolbar,
+    .gemini-translation-overlay:not(.manga-edit-mode) .gemini-resize-handle { display:none !important; }
+    .gemini-translation-overlay:not(.manga-edit-mode) .gemini-text-bubble { outline:none !important; }
+    .gemini-translation-overlay:not(.manga-edit-mode) .gemini-bounding-box[data-render-hidden="true"] { visibility:hidden !important; }
+    .gemini-bounding-box {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: max-content;
+      height: max-content;
+      pointer-events: auto;
+      z-index: 10;
+      user-select: none;
+      transition: box-shadow 0.15s ease;
+    }
+    .gemini-bounding-box:hover,
+    .gemini-bounding-box.is-interacting {
+      z-index: 99999 !important;
+    }
+    .gemini-bounding-box:hover .gemini-text-bubble,
+    .gemini-bounding-box.is-interacting .gemini-text-bubble {
+      outline: 2px dashed #ff8b94;
+      outline-offset: 1px;
+    }
+    .gemini-bubble-toolbar {
+      position: absolute;
+      bottom: calc(100% + 2px);
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      background: rgba(45, 52, 54, 0.94);
+      color: #fff;
+      padding: 3px 6px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s ease;
+      white-space: nowrap;
+      z-index: 100000;
+      font-family: 'Quicksand', sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .gemini-bubble-toolbar::after {
+      content: "";
+      position: absolute;
+      left: -10px;
+      right: -10px;
+      top: 100%;
+      height: 14px;
+      background: transparent;
+    }
+    .gemini-bounding-box:hover .gemini-bubble-toolbar,
+    .gemini-bounding-box.is-interacting .gemini-bubble-toolbar {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .gemini-tb-btn {
+      cursor: pointer;
+      padding: 1px 4px;
+      border-radius: 4px;
+      line-height: 1.2;
+      user-select: none;
+      transition: background 0.12s;
+    }
+    .gemini-tb-btn:hover {
+      background: rgba(255, 183, 178, 0.35);
+    }
+    .gemini-tb-drag {
+      cursor: grab;
+      color: #ffb7b2;
+      font-size: 12px;
+      padding: 1px 5px;
+    }
+    .gemini-tb-drag:active {
+      cursor: grabbing;
+    }
+    .gemini-resize-handle {
+      position: absolute;
+      right: -6px;
+      bottom: -6px;
+      width: 14px;
+      height: 14px;
+      background: #ff9aa2;
+      border: 2px solid #fff;
+      border-radius: 50%;
+      cursor: nwse-resize;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      z-index: 100001;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+    }
+    .gemini-bounding-box:hover .gemini-resize-handle,
+    .gemini-bounding-box.is-interacting .gemini-resize-handle {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .gemini-resize-handle:hover {
+      transform: scale(1.2);
+    }
+    .gemini-bounding-box.is-peeking .gemini-text-bubble {
+      opacity: 0 !important;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+window.addEventListener("gemini-font-loaded", () => {
+  for (const [, state] of mountedOverlays.entries()) {
+    if (state.lastW > 0 && state.lastH > 0) {
+      refitAllBubblesInOverlay(state.overlayContainer, state.lastW, state.lastH);
+    }
+  }
+});
+
+let overlayHooks=false;
+const overlayResize=new ResizeObserver(()=>startGlobalOverlaySync());
+function startGlobalOverlaySync() {
+  if(!overlayHooks){overlayHooks=true;window.addEventListener("scroll",startGlobalOverlaySync,{passive:true,capture:true});window.addEventListener("resize",startGlobalOverlaySync,{passive:true});document.addEventListener("load",startGlobalOverlaySync,true);new MutationObserver(m=>{if(m.some(x=>!(x.target instanceof Element)||!x.target.closest(".gemini-translation-overlay,#gemini-manga-hud")))startGlobalOverlaySync();}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["src","srcset","style","class"]});}
+  if (globalSyncLoopId) return;
+
+  function tick() {
+    if (mountedOverlays.size === 0) {
+      globalSyncLoopId = null;
+      return;
+    }
+
+    const docRect = document.documentElement.getBoundingClientRect();
+
+    for (const [imgElement, state] of mountedOverlays.entries()) {
+      const { overlayContainer } = state;
+      if (!imgElement.isConnected || !overlayContainer.isConnected) {
+        overlayContainer.remove();
+        mountedOverlays.delete(imgElement);overlayResize.unobserve(imgElement);
+        continue;
+      }
+
+      if(imgElement.dataset.translatedSrc&&imgElement.dataset.translatedSrc!==getRealImageSrc(imgElement)){overlayContainer.remove();mountedOverlays.delete(imgElement);overlayResize.unobserve(imgElement);delete imgElement._linkedOverlay;delete imgElement.dataset.translated;delete imgElement.dataset.translationMap;continue;}
+      const rect = getRenderedImageRect(imgElement);
+      if (rect.width < 10 || rect.height < 10 || rect.bottom < -300 || rect.top > innerHeight+300) {
+        overlayContainer.style.visibility = "hidden";
+        continue;
+      }
+
+      overlayContainer.style.visibility = "visible";
+
+      const docTop = Math.round(rect.top - docRect.top);
+      const docLeft = Math.round(rect.left - docRect.left);
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+
+      if (
+        state.lastTop !== docTop ||
+        state.lastLeft !== docLeft ||
+        state.lastW !== w ||
+        state.lastH !== h
+      ) {
+        overlayContainer.style.top = `${docTop}px`;
+        overlayContainer.style.left = `${docLeft}px`;
+        overlayContainer.style.width = `${w}px`;
+        overlayContainer.style.height = `${h}px`;
+
+        const sizeChanged = Math.abs(state.lastW - w) > 2 || Math.abs(state.lastH - h) > 2;
+        state.lastTop = docTop;
+        state.lastLeft = docLeft;
+        state.lastW = w;
+        state.lastH = h;
+
+        if (sizeChanged) {
+          refitAllBubblesInOverlay(overlayContainer, w, h);
+        }
+      }
+    }
+
+    globalSyncLoopId = null;
+  }
+
+  globalSyncLoopId = requestAnimationFrame(tick);
+}
+
+function bindGlobalHUDListenersOnce() {
+  if (hudGlobalListenersBound) return;
+  hudGlobalListenersBound = true;
+  document.addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||!e.altKey||!e.shiftKey||e.target?.closest?.('input,textarea,select,[contenteditable]'))return;if(e.code==='KeyT'){e.preventDefault();showOriginal=!showOriginal;refreshReader();}else if(e.code==='KeyM'){e.preventDefault();const hud=document.getElementById('gemini-manga-hud');if(hud&&!hud.hidden)hideReaderHUD();else initHUD();}});
+
+  document.addEventListener("mousemove", (e) => {
+    if (!hudDragState.isDragging) return;
+    const hud = document.getElementById("gemini-manga-hud");
+    if (!hud) {
+      hudDragState.isDragging = false;
+      return;
+    }
+    e.preventDefault();
+    const currentX = e.clientX - hudDragState.initialX;
+    const currentY = e.clientY - hudDragState.initialY;
+    hudDragState.xOffset = currentX;
+    hudDragState.yOffset = currentY;
+    hud.style.transform = `translate3d(${currentX}px, ${currentY}px, 0)`;
+  });
+
+  document.addEventListener("mouseup", () => {
+    if (!hudDragState.isDragging) return;
+    hudDragState.isDragging = false;
+    const hud = document.getElementById("gemini-manga-hud");
+    if (hud) hud.style.cursor = "auto";
+  });
+
+}
+
+function disableAutoScrollWatcher() {
+  if (autoObserver) {
+    autoObserver.disconnect();
+    autoObserver = null;
+  }
+  if (autoScrollListener) {
+    window.removeEventListener("scroll", autoScrollListener);
+    autoScrollListener = null;
+  }
+  clearTimeout(debounceTimer);
+}
+
+function enableAutoScrollWatcher() {
+  disableAutoScrollWatcher();
+
+  const scheduleViewportScan = () => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      if (uploadConsent&&!isTranslating && !isPaused) startTranslation(false);
+    }, 900);
+  };
+
+  autoObserver = new MutationObserver((mutations) => {
+    // Ignore mutations originating inside our own HUD or translation overlays
+    const hasExternalMutation = mutations.some((m) => {
+      const target = m.target;
+      if (!target || !(target instanceof Element)) return false;
+      if (
+        target.closest("#gemini-manga-hud") ||
+        target.closest(".gemini-translation-overlay")
+      ) {
+        return false;
+      }
+      return true;
+    });
+    if (hasExternalMutation) {
+      scheduleViewportScan();
+    }
+  });
+
+  autoObserver.observe(document.body, { childList: true, subtree: true });
+  autoScrollListener = () => scheduleViewportScan();
+  window.addEventListener("scroll", autoScrollListener, { passive: true });
+}
+
+function initHUD() {
+  injectOverlayStyles();
+  bindGlobalHUDListenersOnce();
+  const existing=document.getElementById("gemini-manga-hud");if(existing){existing.hidden=false;return;}
+
+  hudDragState = {
+    isDragging: false,
+    initialX: 0,
+    initialY: 0,
+    xOffset: 0,
+    yOffset: 0
+  };
+
+  const hud = document.createElement("div");
+  hud.id = "gemini-manga-hud";
+  hud.style.cssText = `
+    position: fixed; top: 16px; right: 16px; width: 320px; min-width: 280px; min-height: 200px; max-height: 90vh;
+    display: flex; flex-direction: column; 
+    background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(10px);
+    border: 3px solid #ffb7b2; border-radius: 20px; padding: 12px; z-index: 2147483647;
+    font-family: 'Quicksand', 'Nunito', sans-serif; font-size: 13px;
+    box-shadow: 0 10px 30px rgba(255, 183, 178, 0.4), inset 0 0 20px rgba(255, 228, 225, 0.5); 
+    color: #5d4037; transition: opacity 0.2s ease-out;
+    resize: both; overflow: hidden;
+  `;
+
+  hud.innerHTML = `
+    <style>
+      
+      #gemini-manga-hud * { box-sizing: border-box; }
+      
+      #gemini-manga-hud .fade-in { animation: hudFadeIn 0.2s ease-out forwards; }
+      @keyframes hudFadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+
+      #gemini-manga-hud select { 
+        outline: none; appearance: none; padding: 6px 24px 6px 12px; 
+        background-color: #fff; color: #5d4037; 
+        border: 2px solid #ffb7b2; border-radius: 12px; 
+        cursor: pointer; font-size: 12px; font-weight: bold; width: 100%;
+        background-image: url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23ffb7b2%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E"); 
+        background-repeat: no-repeat; background-position: right 8px center; background-size: 10px;
+        box-shadow: 0 2px 6px rgba(255,183,178,0.2); transition: all 0.2s;
+      }
+      #gemini-manga-hud select:hover { border-color: #ff9aa2; box-shadow: 0 4px 8px rgba(255,183,178,0.4); }
+      
+      #gemini-manga-hud .cute-btn {
+        outline: none; transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275); 
+        border-radius: 14px; border: 2px solid #fff; font-family: inherit; font-weight: 900;
+        cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 8px;
+        color: #5d4037;
+      }
+      #gemini-manga-hud .cute-btn:hover:not(:disabled) { transform: translateY(-2px) scale(1.02); filter: brightness(1.05); box-shadow: 0 5px 12px rgba(0,0,0,0.1); }
+      #gemini-manga-hud .cute-btn:active:not(:disabled) { transform: translateY(1px) scale(0.98); }
+      #gemini-manga-hud .cute-btn:disabled { opacity: 0.6; cursor: not-allowed; filter: grayscale(0.5); }
+      
+      #gemini-manga-hud .btn-green { background: #a8e6cf; box-shadow: 0 3px 6px rgba(168,230,207,0.5); }
+      #gemini-manga-hud .btn-peach { background: #ffd3b6; box-shadow: 0 3px 6px rgba(255,211,182,0.5); }
+      #gemini-manga-hud .btn-salmon { background: #ffaaa5; box-shadow: 0 3px 6px rgba(255,170,165,0.5); color: #fff;}
+      #gemini-manga-hud .btn-blue { background: #a2cffe; box-shadow: 0 3px 6px rgba(162,207,254,0.5); }
+      #gemini-manga-hud .btn-lavender { background: #dcd3ff; box-shadow: 0 3px 6px rgba(220,211,255,0.5); }
+      
+      #gemini-manga-hud ::-webkit-scrollbar { width: 6px; }
+      #gemini-manga-hud ::-webkit-scrollbar-track { background: rgba(255, 183, 178, 0.2); border-radius: 10px; }
+      #gemini-manga-hud ::-webkit-scrollbar-thumb { background: #ffb7b2; border-radius: 10px; }
+      
+      #gemini-manga-hud .preferences-options {
+        display: grid !important;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        align-items: center;
+        gap: 10px 12px !important;
+        margin-bottom: 12px !important;
+      }
+
+      #gemini-manga-hud .preferences-options label {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 7px !important;
+        min-width: 0;
+        white-space: nowrap;
+        cursor: pointer;
+        user-select: none;
+      }
+
+      #gemini-manga-hud .preferences-options input[type="checkbox"] {
+        appearance: none !important;
+        -webkit-appearance: none !important;
+        display: inline-grid !important;
+        place-content: center !important;
+        flex: 0 0 16px !important;
+        width: 16px !important;
+        height: 16px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 2px solid #e89a9d !important;
+        border-radius: 5px !important;
+        background: #fff !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        cursor: pointer !important;
+        pointer-events: auto !important;
+      }
+
+      #gemini-manga-hud .preferences-options input[type="checkbox"]::before {
+        content: "";
+        width: 8px;
+        height: 4px;
+        border: solid #fff;
+        border-width: 0 0 2px 2px;
+        transform: rotate(-45deg) scale(0);
+      }
+
+      #gemini-manga-hud .preferences-options input[type="checkbox"]:checked {
+        background: #ff9aa2 !important;
+        border-color: #ff9aa2 !important;
+      }
+
+      #gemini-manga-hud .preferences-options input[type="checkbox"]:checked::before {
+        transform: rotate(-45deg) scale(1);
+      }
+
+      #gemini-manga-hud .preferences-options input[type="checkbox"]:focus-visible {
+        outline: 2px solid rgba(255,154,162,0.45) !important;
+        outline-offset: 2px !important;
+      }
+
+      #gemini-manga-hud input[type=range] { -webkit-appearance: none; background: transparent; width: 100%; }
+      #gemini-manga-hud input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 16px; width: 16px; border-radius: 50%; background: #ff9aa2; cursor: pointer; margin-top: -5px; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
+      #gemini-manga-hud input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 6px; cursor: pointer; background: #ffe4e1; border-radius: 3px; border: 1px solid #ffb7b2; }
+      
+      .panel-section { background: rgba(255, 255, 255, 0.6); padding: 10px; border-radius: 16px; border: 2px solid #fff; margin-bottom: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.03); }
+      .icon-btn { cursor:pointer; font-size:18px; filter: drop-shadow(1px 1px 0px #fff); transition: transform 0.2s; user-select: none; }
+      .icon-btn:hover { transform: scale(1.15) rotate(5deg); }
+      .icon-btn.active { transform: scale(0.9) rotate(-10deg); filter: brightness(0.8) drop-shadow(1px 1px 0px #fff); }
+
+      #hud-logs {
+        user-select: text !important;
+        -webkit-user-select: text !important;
+        cursor: text;
+      }
+    </style>
+
+    <!-- Header -->
+    <div id="hud-header" style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px dashed #ffb7b2; padding-bottom:8px; margin-bottom:10px; user-select:none;">
+      <div style="display:flex; align-items:center; gap:6px;">
+        <span style="font-size:18px; text-shadow: 1px 1px 0px #fff;">☁️</span>
+        <strong style="font-size:15px; font-weight:900; letter-spacing:0.5px; color:#5d4037;">Manga Studio</strong>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span id="hud-lang-badge" style="background:#fff; border:2px solid #ffb7b2; padding:2px 6px; border-radius:10px; font-weight:bold; font-size:10px; box-shadow: 0 2px 4px rgba(255,183,178,0.3);">AUTO</span>
+        <span class="icon-btn" id="hud-tools-btn" title="Advanced Tools">🪄</span>
+        <span class="icon-btn" id="hud-settings-btn" title="Settings">🎀</span>
+        <span class="icon-btn" id="hud-minimize-btn" title="Hide HUD; keep translation running">−</span>
+        <span class="icon-btn" id="hud-close-btn" title="Stop and hide" style="color:#ff8b94;">✖</span>
+      </div>
+    </div>
+    
+    <div style="display:flex;gap:5px;margin-bottom:7px"><button id="reader-original-btn" class="cute-btn btn-blue" style="flex:1">Show original</button><button id="reader-edit-btn" class="cute-btn btn-peach" style="flex:1">Edit bubbles</button></div>
+    <!-- 1. MAIN PANEL -->
+    <div id="hud-main-panel" class="fade-in" style="flex:1; display:flex; flex-direction:column; min-height:0; overflow-y:auto; overflow-x:hidden; padding-right:4px;">
+      <div class="panel-section">
+        <div style="display:flex; gap:8px; margin-bottom:8px;">
+          <div style="flex:1;">
+            <strong style="font-size:11px; margin-bottom:2px; display:block;">🌍 Target Lang</strong>
+            <select id="target-lang-selector">
+              <option value="English">English</option>
+              <option value="Spanish">Spanish</option>
+              <option value="French">French</option>
+              <option value="Portuguese">Portuguese</option>
+              <option value="Indonesian">Indonesian</option>
+              <option value="German">German</option>
+              <option value="Italian">Italian</option>
+              <option value="Hindi">Hindi</option>
+              <option value="Korean">Korean</option>
+              <option value="Chinese">Chinese</option>
+              <option value="Japanese">Japanese</option>
+            </select>
+          </div>
+          <div style="flex:1;">
+            <strong style="font-size:11px; margin-bottom:2px; display:block;">🤖 AI Engine</strong>
+            <select id="api-selector">
+              <optgroup label="Google Gemini">
+                <option value="cascade">Gemini Smart Fallback</option>
+                <option value="gemini-flash-lite">Gemini Auto Lite</option>
+                <option value="gemini-flash">Gemini Auto Flash</option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:6px;">
+          <button id="ctrl-start-btn" class="cute-btn btn-green" style="flex:2;">▶ Start Translation</button>
+          <button id="ctrl-pause-btn" class="cute-btn btn-peach" style="flex:1;" disabled>⏸ Pause</button>
+          <button id="ctrl-stop-btn" class="cute-btn btn-salmon" style="flex:1;" disabled>⏹ Stop</button>
+        </div>
+      </div>
+
+      <button id="ctrl-restore-btn" class="cute-btn btn-blue" style="margin-bottom:6px">Restore cached panels (no API)</button>
+      <!-- Status & Progress -->
+      <div style="margin-bottom:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:10px; font-weight:bold; color:#8d6e63; background:#fff; padding:4px 8px; border-radius:10px; border:1px solid #ffb7b2;">
+          <span id="active-api-display">⚙️ Idle</span>
+          <span id="hud-key-indicator">Key: --</span><span id="chapter-progress-label">0/0 complete</span>
+        </div>
+        <div style="width:100%; height:8px; background:rgba(255,255,255,0.8); border:2px solid #fff; border-radius:10px; overflow:hidden; box-shadow:inset 0 2px 4px rgba(0,0,0,0.05);">
+          <div id="hud-progress-bar" style="width:0%; height:100%; background:linear-gradient(90deg, #ffb7b2 0%, #ff9aa2 100%); transition:width 0.3s ease; border-radius:10px;"></div>
+        </div>
+      </div>
+
+      <!-- Copyable Logs -->
+      <div id="hud-logs" style="flex:1; min-height:80px; flex-shrink:0; display:flex; flex-direction:column; gap:4px; overflow-y:auto; padding:8px; background:rgba(255,255,255,0.7); border-radius:12px; border:2px dashed #ffb7b2; font-family:'Comic Sans MS', monospace; font-size:10px; font-weight:bold;"></div>
+    </div>
+
+    <!-- 2. ADVANCED TOOLS PANEL -->
+    <div id="hud-tools-panel" style="display:none; flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; padding-right:4px;" class="fade-in">
+      <div class="panel-section">
+        <strong style="display:block; font-size:12px; margin-bottom:8px;">🛠️ Workspace Tools</strong>
+        <div style="display:flex; gap:6px; margin-bottom:6px;">
+          <button id="ctrl-viewport-btn" class="cute-btn btn-blue" style="flex:1;">👀 Viewport Only</button>
+          <button id="ctrl-lasso-btn" class="cute-btn btn-peach" style="flex:1; background:#fdfd96;">✂️ Crop Area</button>
+        </div>
+        <button id="ctrl-screenshot-btn" class="cute-btn btn-blue" style="width:100%;margin-bottom:4px">Translate visible region (any rendering)</button>
+        <button id="ctrl-frames-btn" class="cute-btn btn-blue" style="width:100%;margin-bottom:4px">Open embedded reader frames</button>
+        <button id="ctrl-restart-btn" class="cute-btn btn-lavender" style="width:100%;">🔄 Reset Rendered Canvas</button>
+      </div>
+
+      <div class="panel-section">
+        <strong style="display:block; font-size:12px; margin-bottom:8px;">📦 Export Chapter</strong>
+        <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; margin-bottom:6px;">
+          <button id="ctrl-export-cbz" class="cute-btn" style="background:#ffb7b2; font-size:11px;">CBZ</button>
+          <button id="ctrl-export-pdf" class="cute-btn" style="background:#ffdac1; font-size:11px;">PDF</button>
+          <button id="ctrl-export-zip" class="cute-btn" style="background:#b2fba5; font-size:11px;">ZIP</button>
+          <button id="ctrl-export-json" class="cute-btn" style="background:#e0e0e0; font-size:11px;">JSON</button>
+        </div>
+        <button id="ctrl-clear-cache" class="cute-btn btn-salmon" style="width:100%;">🗑️ Clear Cache for this Chapter</button>
+      </div>
+    </div>
+
+    <!-- 3. SETTINGS PANEL -->
+    <div id="hud-settings-panel" style="display:none; flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; padding-right:4px;" class="fade-in">
+      <div class="panel-section">
+        <strong style="display:block; font-size:12px; margin-bottom:8px;">✨ Preferences</strong>
+        <div class="preferences-options" style="font-size:12px; font-weight:bold;">
+          <label for="auto-translate-cb">
+            <input type="checkbox" id="auto-translate-cb">
+            <span>Auto-Scroll</span>
+          </label>
+
+          <label for="dark-theme-cb">
+            <input type="checkbox" id="dark-theme-cb">
+            <span>Dark Bubbles</span>
+          </label>
+
+          <label for="slice-panels-cb">
+            <input type="checkbox" id="slice-panels-cb" checked>
+            <span>Slice Tall Panels</span>
+          </label>
+          <label><input type="checkbox" id="context-cb"><span>Context</span></label>
+          <label><input type="checkbox" id="detail-cb"><span>High detail</span></label>
+        </div><div style="margin:6px 0 10px"><label for="panel-workers">Parallel panels (Context uses 1)</label><select id="panel-workers"><option value="1">1 — Low RAM</option><option value="2">2 — Balanced</option><option value="3" selected>3 — Fast</option></select></div>
+        <div style="display:grid;gap:6px;margin-bottom:8px"><label>Dialogue appearance<select id="reader-mode"><option value="smart">Smart · sample original background</option><option value="cover">Opaque · white/dark</option><option value="outline">Transparent · outlined text</option><option value="caption">Compact caption</option><option value="topcaption">Compact caption · top</option><option value="fulloutline">Full-region outline · no cover</option><option value="soft">Soft sampled cover</option><option value="original">Original only</option></select></label><label>Sound effects<select id="reader-sfx"><option value="outline">Outlined · preserve artwork</option><option value="caption">Compact caption</option><option value="original">Keep original sound effects</option><option value="cover">Opaque cover (manual choice)</option></select></label><label>Text size <input type="range" id="reader-font" min="0.4" max="1" step="0.05" value="0.75"></label><label>Cover padding <input type="range" id="reader-padding" min="0" max="0.08" step="0.01" value="0"></label></div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-weight:900; font-size:11px;">Cover opacity:</span>
+          <input type="range" id="opacity-slider" min="0" max="1" step="0.05" value="1">
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <strong style="display:block; margin-bottom:4px; font-size:12px;">🗝️ Custom Keys</strong>
+        <button id="manage-keys-btn" class="cute-btn btn-green" style="width:100%;">Manage API keys securely</button>
+      </div>
+
+      <div class="panel-section" style="margin-bottom:0;">
+        <strong style="display:block; margin-bottom:4px; font-size:12px;">🎀 Custom Font</strong>
+        <input type="text" id="custom-font-input" placeholder="https://.../AnimeFont.ttf" style="width:100%; padding:8px; border:2px solid #ffb7b2; border-radius:10px; margin-bottom:6px; font-family:inherit; outline:none; font-size:11px;">
+        <button id="load-font-btn" class="cute-btn btn-blue" style="width:100%;">Apply Font</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(hud);
+  syncReaderControls();const rev=prefsRevision;chrome.runtime.sendMessage({action:'getReaderPrefs'}).then(r=>{if(rev===prefsRevision&&r?.prefs){Object.assign(readerPrefs,r.prefs);syncReaderControls();}}).catch(()=>{});
+  document.getElementById('reader-original-btn').onclick=()=>{showOriginal=!showOriginal;refreshReader();};
+  document.getElementById('reader-edit-btn').onclick=()=>{editMode=!editMode;if(editMode)showOriginal=false;refreshReader();};
+  for(const id of ['reader-mode','reader-sfx','reader-font','reader-padding','panel-workers','dark-theme-cb','opacity-slider'])document.getElementById(id).addEventListener('change',changeReaderPrefs);
+  updateKeyDisplay();
+  logToHUD("💡 Tip: Enable Edit bubbles to drag, resize, style or edit. Alt+Shift+T toggles original artwork.", "#8d6e63");
+
+  const pMain = document.getElementById("hud-main-panel");
+  const pTools = document.getElementById("hud-tools-panel");
+  const pSettings = document.getElementById("hud-settings-panel");
+  const btnTools = document.getElementById("hud-tools-btn");
+  const btnSettings = document.getElementById("hud-settings-btn");
+
+  let currentPanel = "main";
+
+  function switchPanel(target, forceExact = false) {
+    if (!forceExact && currentPanel === target) target = "main";
+    currentPanel = target;
+    btnTools.classList.toggle("active", currentPanel === "tools");
+    btnSettings.classList.toggle("active", currentPanel === "settings");
+
+    pMain.style.display = currentPanel === "main" ? "flex" : "none";
+    pTools.style.display = currentPanel === "tools" ? "block" : "none";
+    pSettings.style.display = currentPanel === "settings" ? "block" : "none";
+  }
+
+  document.getElementById("ctrl-screenshot-btn").onclick=e=>{if(e.isTrusted)enableLassoTool(true);};
+  document.getElementById("ctrl-frames-btn").onclick=async e=>{if(!e.isTrusted)return;try{const r=await chrome.runtime.sendMessage({action:"initFrames"});logToHUD(r.error||`Opened ${r.count} accessible frame(s).`);}catch(err){logToHUD(err.message,"#ffaaa5");}};
+  btnTools.onclick = () => switchPanel("tools");
+  btnSettings.onclick = () => switchPanel("settings");
+
+  document.getElementById("manage-keys-btn").onclick = () => chrome.runtime.sendMessage({action: "openOptions"}).catch(() => logToHUD("Could not open extension options.", "#ffaaa5"));
+
+  document.getElementById("ctrl-clear-cache").onclick = () => {
+    const imageUrls = Array.from(document.querySelectorAll("img"))
+      .map((img) => getRealImageSrc(img))
+      .filter(Boolean);
+
+    chrome.runtime.sendMessage(
+      {
+        action: "clearChapterCache",
+        pageUrl: window.location.href,
+        imageUrls
+      },
+      (res) => {
+        if(!res?.success)return logToHUD(res?.error||"Cache clear failed.","#ffaaa5");
+        logToHUD("🗑️ Cleared AI cache for this chapter!", "#ffaaa5");
+        restartTranslation();
+      }
+    );
+  };
+
+  hud.addEventListener("mousedown", (e) => {
+    if (e.target.closest("button, input, select, .icon-btn, #hud-logs, .panel-section")) return;
+    const rect = hud.getBoundingClientRect();
+    if (e.clientX > rect.right - 20 && e.clientY > rect.bottom - 20) return;
+
+    hudDragState.initialX = e.clientX - hudDragState.xOffset;
+    hudDragState.initialY = e.clientY - hudDragState.yOffset;
+    hudDragState.isDragging = true;
+    hud.style.cursor = "grabbing";
+  });
+
+  document.getElementById("hud-close-btn").onclick = closeReaderHUD;
+  document.getElementById("hud-minimize-btn").onclick = hideReaderHUD;
+  document.getElementById("ctrl-restore-btn").onclick=e=>{if(e.isTrusted)startTranslation(true,true);};
+  document.getElementById("ctrl-start-btn").onclick = e => {if(e.isTrusted&&consent())startTranslation(true);};
+  document.getElementById("ctrl-viewport-btn").onclick = e => {
+    if(!e.isTrusted||!consent())return;
+    switchPanel("main", true);
+    startTranslation(false);
+  };
+  document.getElementById("ctrl-pause-btn").onclick = togglePause;
+  document.getElementById("ctrl-stop-btn").onclick = stopTranslation;
+  document.getElementById("ctrl-restart-btn").onclick = restartTranslation;
+  document.getElementById("ctrl-lasso-btn").onclick = e => {
+    if(!e.isTrusted||!consent())return;
+    switchPanel("main", true);
+    enableLassoTool();
+  };
+
+  document.getElementById("ctrl-export-json").onclick = exportCacheJSON;
+  document.getElementById("ctrl-export-cbz").onclick = () => bakeAndSaveImages("cbz");
+  document.getElementById("ctrl-export-zip").onclick = () => bakeAndSaveImages("zip");
+  document.getElementById("ctrl-export-pdf").onclick = () => bakeAndSaveImages("pdf");
+
+  document.getElementById("slice-panels-cb").addEventListener("change", (e) => {
+    logToHUD(
+      e.target.checked
+        ? "✂️ Tall-panel slicing enabled."
+        : "🖼️ Tall-panel slicing disabled.",
+      e.target.checked ? "#00b894" : "#ffaaa5"
+    );
+  });
+
+  document.getElementById("load-font-btn").onclick = () => {
+    const url = document.getElementById("custom-font-input").value.trim();
+    if (url && /^https:\/\//i.test(url) && confirm("Load an external font? This contacts the font host.")) {
+      window.MangaRenderer.loadCustomFont("CustomMangaFont", url);
+      logToHUD("🅰️ Custom Font applied!", "#0984e3");
+      const fontStack = "'CustomMangaFont', 'Comic Sans MS', 'Quicksand', sans-serif";
+      document.body.style.setProperty("--manga-font", fontStack);
+      document
+        .querySelectorAll(".gemini-text-bubble")
+        .forEach((b) => (b.style.fontFamily = fontStack));
+    }
+  };
+
+  document.getElementById("auto-translate-cb").addEventListener("change", (e) => {
+    if(!e.isTrusted|| (e.target.checked&&!consent())){e.target.checked=false;return;}
+    if (e.target.checked) {
+      logToHUD("👀 Auto-Scroll Active.", "#00b894");
+      enableAutoScrollWatcher();
+    } else {
+      disableAutoScrollWatcher();
+      logToHUD("⏸️ Auto-Scroll Disabled.", "#ffaaa5");
+    }
+  });
+
+}
+
+function updateKeyDisplay() {
+  chrome.runtime.sendMessage({ action: "getKeyStatus" }, (res) => {
+    if (chrome.runtime.lastError) return;
+    const indicator = document.getElementById("hud-key-indicator");
+    if (indicator && res && res.maskedKey) {
+      indicator.innerText = `[${res.keyIndex}/${res.totalKeys}] ${res.maskedKey}`;
+    }
+  });
+}
+
+function logToHUD(message, color = "#5d4037") {
+  const logs = document.getElementById("hud-logs");
+  if (!logs) return;
+  const time = new Date().toLocaleTimeString([], {
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  });
+  const entry = document.createElement("div");
+  const stamp = document.createElement("span"); stamp.style.color = "#b2bec3"; stamp.textContent = `[${time}] `;
+  const msg = document.createElement("span"); msg.style.color = color; msg.textContent = String(message);
+  entry.append(stamp, msg);
+  logs.appendChild(entry);
+  while (logs.children.length > 200) {
+    logs.removeChild(logs.firstChild);
+  }
+  logs.scrollTop = logs.scrollHeight;
+}
+
+function updateProgress(current, total) {
+  const bar = document.getElementById("hud-progress-bar");
+  if (bar && total > 0) bar.style.width = `${(current / total) * 100}%`;const label=document.getElementById("chapter-progress-label");if(label)label.textContent=`${current}/${total} complete`;
+}
+
+const elementIds=new WeakMap();
+function getRealImageSrc(img) {
+  if(img instanceof HTMLCanvasElement || img.classList.contains('manga-capture-anchor')){if(!elementIds.has(img))elementIds.set(img,(crypto.randomUUID?.()||String(Math.random()).slice(2)));return `blob:${location.origin}/${elementIds.get(img)}`;}
+  if(!(img instanceof HTMLImageElement))return MangaCore.backgroundURL(img);
+  const raw=img.complete&&img.naturalWidth>32&&img.currentSrc?img.currentSrc:img.getAttribute('data-src')||img.getAttribute('data-original')||img.getAttribute('data-lazy-src')||img.getAttribute('data-url')||img.currentSrc||img.src;
+  try{return raw?new URL(raw,location.href).href:'';}catch{return '';}
+}
+async function getBase64Image(img) {
+  if(img.classList.contains('manga-capture-anchor'))return img._captureData||null;
+  if(!(img instanceof HTMLImageElement||img instanceof HTMLCanvasElement))return null;
+  if(img instanceof HTMLImageElement&&(!img.complete||!img.naturalWidth)){await new Promise(resolve=>{const done=()=>{clearTimeout(timer);img.removeEventListener('load',done);img.removeEventListener('error',done);resolve();};const timer=setTimeout(done,3000);img.addEventListener('load',done,{once:true});img.addEventListener('error',done,{once:true});});}
+  const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;if(!w||!h||w*h>8000000||w>12000||h>12000)return null;
+  const canvas=document.createElement('canvas');try{canvas.width=w;canvas.height=h;canvas.getContext('2d').drawImage(img,0,0,w,h);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob||blob.size>16*1024*1024)return null;return await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>resolve(null);reader.readAsDataURL(blob);});}catch{return null;}finally{canvas.width=canvas.height=0;}
+}
+
+// ----------------------------------------------------
+// Core Translation Queue
+// ----------------------------------------------------
+async function startTranslation(isFullChapter = true, cacheOnly=false) {
+  if (isTranslating && isPaused) return togglePause();
+  if (isTranslating) return;
+
+  isTranslating = true;
+  isPaused = false;
+  shouldStop = false;
+  const startBtn = document.getElementById("ctrl-start-btn");
+  const pauseBtn = document.getElementById("ctrl-pause-btn");
+  const stopBtn = document.getElementById("ctrl-stop-btn");
+  if (startBtn) startBtn.disabled = true;
+  if (pauseBtn) pauseBtn.disabled = false;
+  if (stopBtn) stopBtn.disabled = false;
+
+  const chapter = MangaCore.sourceElements().filter((img) => {
+    if (img.dataset.translatedSrc && img.dataset.translatedSrc !== getRealImageSrc(img)) {
+      img._linkedOverlay?.remove(); mountedOverlays.delete(img); delete img._linkedOverlay;
+      for (const k of ["translated", "translationMap", "translatedSrc", "cacheKey"]) delete img.dataset[k];
+    }
+    if (img.closest("#gemini-manga-hud,.gemini-translation-overlay,.manga-capture-anchor")) return false;
+    const rect = img.getBoundingClientRect();
+    const isVisible = isFullChapter
+      ? true
+      : rect.top < window.innerHeight + 2500 && rect.bottom > -2500;
+    const src = getRealImageSrc(img);
+    if(!(img instanceof HTMLImageElement||img instanceof HTMLCanvasElement)){const style=getComputedStyle(img);if(style.backgroundRepeat!=="no-repeat"||!/^100% 100%$/.test(style.backgroundSize))return false;}
+
+    const hasSize = rect.width>=150 && rect.height>=150 && (rect.width>=200||rect.height>=300);
+    const isValidSrc =
+      src && (src.startsWith("http") || src.startsWith("blob:") || src.startsWith("data:image/"));
+    const status = img.getAttribute("data-translated");
+    return hasSize && isValidSrc && isVisible;
+  });
+
+  const numbering=new Map(chapter.map((img,i)=>[img,i+1]));
+  const images=chapter.filter(img=>!img.dataset.translated&&(cacheOnly||isFullChapter||Date.now()>=(retryAfter.get(img)||0)));
+  const done=()=>chapter.filter(img=>['true','empty'].includes(img.dataset.translated)).length;
+  updateProgress(done(),chapter.length);
+  if (images.length === 0) {
+    logToHUD("No new eligible panels found. Try visible-region capture for unusual readers.", "#00b894");
+    stopTranslation();
+    return;
+  }
+
+  images.forEach((img) => img.setAttribute("data-translated", "queued"));
+
+  currentChapterQueue = images;
+  queueIndex = 0;
+  logToHUD(`${cacheOnly?"Cache restore":"Resume"}: ${done()}/${chapter.length} complete; ${images.length} ${cacheOnly?"to check":"pending"}.`, "#a2cffe");
+  processQueue(++generation, images,chapter,numbering,cacheOnly);
+}
+
+async function processQueue(runId, images,chapter=images,numbering=new Map(images.map((im,i)=>[im,i+1])),cacheOnly=false) {
+  let completedCount = 0;
+  let nextIndex = 0;
+  let quotaStopped=false,failedCount=0,cacheHits=0,apiCalls=0,reusedSlices=0,cacheMisses=0,partialCount=0,quotaAt=0;
+  const updateChapter=()=>updateProgress(chapter.filter(img=>["true","empty"].includes(img.dataset.translated)).length,chapter.length);
+  const live = () => runId === generation && !shouldStop;
+  const useContext=Boolean(document.getElementById("context-cb")?.checked);
+  const selectedWorkers=Number(document.getElementById("panel-workers")?.value)||3;
+  const CONCURRENT_PANELS=useContext?1:Math.max(1,Math.min(3,selectedWorkers));
+  logToHUD(`Mode: ${CONCURRENT_PANELS} parallel panel(s)${useContext?" (ordered context)":""}.`,"#a2cffe");
+
+  async function worker() {
+    while (nextIndex < images.length && live() && !quotaStopped) {
+      while (isPaused && live()) await new Promise((r) => setTimeout(r, 300));
+      if (!live() || quotaStopped || nextIndex >= images.length) break;
+
+      const currentIdx = nextIndex++;
+      const img = images[currentIdx];const panelNo=numbering.get(img)||currentIdx+1;
+
+      const apiSelector = document.getElementById("api-selector");
+      const apiChoice = apiSelector ? apiSelector.value : "cascade";
+      const activeEngineName = apiSelector
+        ? apiSelector.options[apiSelector.selectedIndex].text
+        : "Gemini Smart Fallback";
+      const targetLang =
+        document.getElementById("target-lang-selector")?.value || "English";
+      const activeDisplay = document.getElementById("active-api-display");
+      if (activeDisplay) activeDisplay.innerText = `⚙️ ${activeEngineName}`;
+
+      logToHUD(`⏳ Processing Panel ${panelNo}/${chapter.length}...`);
+
+      const originalSrc = getRealImageSrc(img);
+      try {
+        const b64Data = await getBase64Image(img);
+
+        if (!live()) return;
+        if (originalSrc !== getRealImageSrc(img) || !img.isConnected) { img.removeAttribute("data-translated"); completedCount++;updateChapter();continue; }
+        const response = await chrome.runtime.sendMessage({
+          action: "translateImage",
+          imageUrl: originalSrc,
+          base64Data: b64Data,
+          api: apiChoice,
+          targetLang: targetLang,
+          pageUrl: window.location.href,
+          useContext,cacheOnly,
+          highDetail: Boolean(document.getElementById("detail-cb")?.checked),
+          enableSlicing: Boolean(
+            document.getElementById("slice-panels-cb")?.checked
+          )
+        });
+
+        if (!live()) return;
+        if (originalSrc !== getRealImageSrc(img) || !img.isConnected) { img.removeAttribute("data-translated"); completedCount++;updateChapter();continue; }
+        apiCalls+=Number(response?.apiCalls)||0;reusedSlices+=Number(response?.reusedSlices)||0;
+        if(response?.fromCache)cacheHits++;
+        if(response?.cacheMiss){cacheMisses++;img.removeAttribute('data-translated');completedCount++;updateChapter();continue;}
+        if(response?.rateLimited&&!cacheOnly){quotaAt=Math.max(quotaAt,Number(response.retryAt)||0);if(!quotaStopped){quotaStopped=true;disableAutoScrollWatcher();const auto=document.getElementById('auto-translate-cb');if(auto)auto.checked=false;logToHUD(`Quota paused${quotaAt?'; retry after '+new Date(quotaAt).toLocaleString():''}. Completed work retained. Use Restore cache without API.`,'#fdcb6e');}}
+        if (response?.cacheKey) {
+          img.dataset.cacheKey = response.cacheKey;
+        }
+        img.dataset.translatedSrc = originalSrc;
+
+        if (response?.error) {
+          img.removeAttribute("data-translated");retryAfter.set(img,Date.now()+60000);
+          failedCount++;
+          if(response.rateLimited){
+            if(!quotaStopped){quotaStopped=true;disableAutoScrollWatcher();const auto=document.getElementById('auto-translate-cb');if(auto)auto.checked=false;logToHUD('⏸ API quota reached. Queue paused after active jobs; successful panels retained. Check AI Studio and press Start to retry remaining panels.','#fdcb6e');}
+            if(response.retryAt)retryAfter.set(img,Math.max(Date.now()+60000,response.retryAt));
+          }
+          logToHUD(`❌ Panel ${panelNo} Error: ${response.error}`, "#ffaaa5");
+        } else if (
+          response &&
+          Array.isArray(response.translations) &&
+          response.translations.length > 0
+        ) {
+          const langBadge = document.getElementById("hud-lang-badge");
+          if (langBadge && response.detectedLanguage && !response.fromCache) {
+            langBadge.innerText = response.detectedLanguage
+              .substring(0, 3)
+              .toUpperCase();
+          }
+
+          updateKeyDisplay();
+          img.setAttribute(
+            "data-translation-map",
+            JSON.stringify(response.translations)
+          );
+          mountTranslations(img, response.translations, null);
+
+          if (response.partial || response.truncated) {
+            partialCount++;img.removeAttribute("data-translated");
+            logToHUD(
+              `⚠️ Panel ${panelNo}: ${
+                response.warning || "Partial translation. Retry this panel."
+              }`,
+              "#fdcb6e"
+            );
+          } else {
+            img.setAttribute("data-translated", "true");
+            logToHUD(
+              response.fromCache
+                ? `🗂️ Panel ${panelNo}: Cached!`
+                : `✅ Panel ${panelNo}: Mapped (${response.translations.length} bubbles).`,
+              "#00b894"
+            );
+          }
+        } else if (response && response.isEmpty && !response.unconfirmedEmpty && !response.partial && !response.truncated) {
+          // Mark verified silent/artwork panels as "empty" so Auto-Scroll doesn't infinite-loop
+          img.setAttribute("data-translated", "empty");
+          logToHUD(
+            `⚪ Panel ${panelNo}: No dialogue detected (artwork panel).`,
+            "#b2bec3"
+          );
+        } else {
+          img.removeAttribute("data-translated");retryAfter.set(img,Date.now()+60000);
+          logToHUD(
+            `⚠️ Panel ${panelNo}: No confirmed dialogue result. Available for retry.`,
+            "#fdcb6e"
+          );
+        }
+      } catch (err) {
+        if (!live()) return;
+        img.removeAttribute("data-translated");retryAfter.set(img,Date.now()+60000);
+        failedCount++;logToHUD(`❌ Panel ${panelNo} Failed: ${err.message}`, "#ffaaa5");
+      }
+
+      completedCount++;
+      updateChapter();
+    }
+  }
+
+  const workers = Array.from({ length: CONCURRENT_PANELS }, () => worker());
+  await Promise.all(workers);
+
+  // Clean up any remaining "queued" attributes if stopped mid-way
+  if (runId !== generation) return;
+  if (shouldStop) {
+    currentChapterQueue.forEach((img) => {
+      if (img.getAttribute("data-translated") === "queued") {
+        img.removeAttribute("data-translated");
+      }
+    });
+  } else {
+    const totalDone=chapter.filter(img=>['true','empty'].includes(img.dataset.translated)).length;
+    logToHUD(`${cacheOnly?'Cache restore':quotaStopped?'Quota paused':'Batch finished'}: ${totalDone}/${chapter.length} complete; ${chapter.length-totalDone} remaining. Cache hits ${cacheHits}; misses ${cacheMisses}; reused slices ${reusedSlices}; API generation calls ${apiCalls}${failedCount?'; failed '+failedCount:''}${partialCount?'; partial '+partialCount:''}.`,quotaStopped||failedCount||partialCount?'#fdcb6e':'#00b894');
+    const activeDisplay = document.getElementById("active-api-display");
+    if (activeDisplay) activeDisplay.innerText = `⚙️ Status: Idle`;
+  }
+  stopTranslation();
+}
+
+function togglePause() {
+  if (!isTranslating) return;
+  isPaused = !isPaused;
+  const pb = document.getElementById("ctrl-pause-btn");
+  if (pb) {
+    pb.innerText = isPaused ? "▶ Resume" : "⏸ Pause";
+    pb.style.background = isPaused ? "#a8e6cf" : "#ffd3b6";
+  }
+
+  const activeDisplay = document.getElementById("active-api-display");
+  if (isPaused) {
+    if (activeDisplay) activeDisplay.innerText = `⚙️ Status: Paused`;
+    logToHUD("⏸️ Queue paused.", "#ffaaa5");
+  } else {
+    const apiSelector = document.getElementById("api-selector");
+    if (activeDisplay && apiSelector) {
+      activeDisplay.innerText = `⚙️ ${
+        apiSelector.options[apiSelector.selectedIndex].text
+      }`;
+    }
+    logToHUD("▶ Resuming queue...", "#a8e6cf");
+  }
+}
+
+function stopTranslation() {
+  generation++;
+  chrome.runtime.sendMessage({action:"cancelJobs"}).catch(()=>{});
+  for (const img of currentChapterQueue) if (img.dataset.translated === "queued") delete img.dataset.translated;
+  currentChapterQueue = [];
+  shouldStop = true;
+  isTranslating = false;
+  isPaused = false;
+  const startBtn = document.getElementById("ctrl-start-btn");
+  const pb = document.getElementById("ctrl-pause-btn");
+  const stopBtn = document.getElementById("ctrl-stop-btn");
+  const activeDisplay = document.getElementById("active-api-display");
+
+  if (startBtn) startBtn.disabled = false;
+  if (pb) {
+    pb.disabled = true;
+    pb.innerText = "⏸ Pause";
+    pb.style.background = "#ffd3b6";
+  }
+  if (stopBtn) stopBtn.disabled = true;
+  if (activeDisplay) activeDisplay.innerText = `⚙️ Status: Idle`;
+}
+
+function restartTranslation() {
+  stopTranslation();
+  if (globalSyncLoopId) {
+    cancelAnimationFrame(globalSyncLoopId);
+    globalSyncLoopId = null;
+  }
+  for(const [el] of mountedOverlays)overlayResize.unobserve(el);
+  mountedOverlays.clear();
+  document.querySelectorAll(".gemini-translation-overlay,.manga-capture-anchor").forEach((el) => el.remove());
+  MangaCore.sourceElements().forEach((img) => {
+    img.removeAttribute("data-translated");
+    img.removeAttribute("data-translation-map");
+    delete img._linkedOverlay;
+  });
+  const bar = document.getElementById("hud-progress-bar");
+  if (bar) bar.style.width = "0%";
+  logToHUD("🔄 Canvas reset.", "#dcd3ff");
+}
+
+// ----------------------------------------------------
+// State Persistence (Syncs Manual Edits to DOM & Versioned Cache)
+// ----------------------------------------------------
+function saveTranslationsState(imgElement) {
+  const overlayContainer = imgElement._linkedOverlay;
+  if (!overlayContainer) return;
+
+  const updatedTranslations = [];
+  const boxes = overlayContainer.querySelectorAll(".gemini-bounding-box");
+
+  boxes.forEach((box) => {
+    const bubble = box.querySelector(".gemini-text-bubble");
+    if (!bubble) return;
+    const ymin = Math.round(parseFloat(box.dataset.ymin) || 0);
+    const xmin = Math.round(parseFloat(box.dataset.xmin) || 0);
+    const ymax = Math.round(parseFloat(box.dataset.ymax) || 0);
+    const xmax = Math.round(parseFloat(box.dataset.xmax) || 0);
+
+    const textarea = bubble.querySelector("textarea");
+    const currentText = textarea ? textarea.value.trim() : bubble.innerText.trim();
+
+    const entry = {
+      box_2d: [ymin, xmin, ymax, xmax],
+      original_text: box.dataset.originalText || "",
+      translated: currentText,
+      text_type: box.dataset.textType || "dialogue",
+      manualBox: box.dataset.manualBox === "true",
+      surface:MangaCore.validSurface(Number(box.dataset.surface))?Number(box.dataset.surface):undefined,
+      renderMode:box.dataset.renderMode||undefined
+    };
+    if (box.dataset.customFontSize) {
+      entry.customFontSize = parseFloat(box.dataset.customFontSize);
+    }
+    updatedTranslations.push(entry);
+  });
+
+  if (updatedTranslations.length > 0) {
+    imgElement.setAttribute("data-translation-map", JSON.stringify(updatedTranslations));
+    imgElement.setAttribute("data-translated", "true");
+  } else {
+    imgElement.removeAttribute("data-translation-map");
+    imgElement.removeAttribute("data-translated");
+  }
+
+  const targetLang = document.getElementById("target-lang-selector")?.value || "English";
+  if(!imgElement.dataset.cacheKey)return;
+  chrome.runtime.sendMessage({
+    action: "saveManualTranslations",
+    cacheKey: imgElement.dataset.cacheKey || null,
+    pageUrl: window.location.href,
+    imageUrl: getRealImageSrc(imgElement),
+    targetLang,
+    translations: updatedTranslations
+  }).then(r=>{if(r?.error)logToHUD(r.error,"#ffaaa5");}).catch(()=>{});
+}
+
+// ----------------------------------------------------
+// Smart Bubble Geometry, Auto-Fit & Interactive Handles
+// ----------------------------------------------------
+function fitBubbleElement(boundingBox, textBubble, imgW, imgH) {
+  const box=["ymin","xmin","ymax","xmax"].map(k=>Number(boundingBox.dataset[k]));
+  if(!MangaCore.validBox(box)||!(imgW>0&&imgH>0)||textBubble.querySelector("textarea"))return;
+  const visual=regionStyle(boundingBox);const rect=MangaCore.tightRect(box,imgW,imgH,visual.mode==='cover'&&boundingBox.dataset.manualBox!=='true'?readerPrefs.padding:0);
+  if(boundingBox.dataset.manualBox!=='true'&&(visual.mode==='caption'||visual.mode==='outline'||visual.mode==='topcaption')){const h=Math.max(1,Math.min(rect.height,Math.max(18,rect.height*.42)));if(visual.mode!=='topcaption')rect.y+=rect.height-h;rect.height=h;}
+  boundingBox.dataset.renderHidden=String(visual.mode==='original');
+  const bg=visual.mode==='cover'?visual.background.replace(/^rgb\(([^)]+)\)$/,'rgba($1,'+Math.min(readerPrefs.opacity,visual.maxOpacity??1)+')'):visual.background;
+  textBubble.style.backgroundColor=visual.mode==='cover'&&!visual.background.startsWith('rgb')? (readerPrefs.dark?'rgba(45,52,54,'+readerPrefs.opacity+')':'rgba(255,255,255,'+readerPrefs.opacity+')'):bg;
+  textBubble.style.color=visual.color;textBubble.style.fontWeight=visual.stroke?'600':'400';textBubble.style.textShadow=visual.stroke?'0 1px 2px #000,1px 0 #000,-1px 0 #000,0 -1px #000':'none';textBubble.style.borderRadius=['caption','topcaption'].includes(visual.mode)?'4px':'0';
+  textBubble.style.visibility=visual.mode==='original'&&!editMode?'hidden':'visible';
+  boundingBox.style.left=`${(rect.x+rect.width/2)/imgW*100}%`;
+  boundingBox.style.top=`${(rect.y+rect.height/2)/imgH*100}%`;
+  boundingBox.style.width=`${rect.width}px`;boundingBox.style.height=`${rect.height}px`;
+  const pad=Math.max(0,Math.min(6,rect.height*.055,rect.width*.035));
+  Object.assign(textBubble.style,{width:"100%",height:"100%",maxWidth:"100%",maxHeight:"100%",minWidth:"0",minHeight:"0",padding:`${pad}px`,overflow:"hidden"});
+  let span=textBubble.querySelector(".manga-dialogue-text");
+  if(!span){const text=textBubble.textContent;span=document.createElement("span");span.className="manga-dialogue-text";span.textContent=text;textBubble.replaceChildren(span);}
+  Object.assign(span.style,{display:"block",width:"100%",minWidth:"0",maxWidth:"100%",flex:"0 1 100%",whiteSpace:"pre-wrap",overflowWrap:"anywhere",wordBreak:"normal",textWrap:"balance",lineHeight:"1.15",textAlign:"center"});
+  const custom=Number(boundingBox.dataset.customFontSize);
+  let lo=4,hi=Math.max(4,Math.min(64,rect.height*.75,rect.width*.65,imgW*.045)*readerPrefs.font);
+  if(custom>0)hi=Math.max(4,Math.min(hi,custom));
+  const fits=size=>{textBubble.style.fontSize=`${size}px`;return span.scrollHeight<=Math.max(0,textBubble.clientHeight-2*pad)+1&&span.scrollWidth<=Math.max(0,textBubble.clientWidth-2*pad)+1;};
+  for(let i=0;i<9;i++){const m=(lo+hi)/2;if(fits(m))lo=m;else hi=m;}
+  if(!fits(lo)){textBubble.style.overflow=editMode?"auto":"hidden";textBubble.style.alignItems="flex-start";}
+  else{textBubble.style.overflow="hidden";textBubble.style.alignItems="center";}
+}
+
+function refitAllBubblesInOverlay(overlayContainer, imgW, imgH) {
+  const boxes = overlayContainer.querySelectorAll(".gemini-bounding-box");
+  boxes.forEach((box) => {
+    const bubble = box.querySelector(".gemini-text-bubble");
+    if (bubble) fitBubbleElement(box, bubble, imgW, imgH);
+  });
+}
+
+function openInlineBubbleEditor(boundingBox, textBubble, imgElement) {
+  if (textBubble.querySelector("textarea")) return;
+  const currentText = textBubble.innerText;
+  const input = document.createElement("textarea");
+  input.value = currentText;
+  input.style.cssText = `
+    width: 100%; height: 100%; min-width: 90px; min-height: 45px;
+    background: transparent; border: none; color: inherit;
+    font-family: inherit; font-weight: inherit; font-size: inherit;
+    text-align: center; resize: none; outline: none; padding: 0; margin: 0;
+  `;
+  textBubble.innerText = "";
+  textBubble.appendChild(input);
+  input.focus();
+  input.select();
+
+  let finished = false;
+  const finishEdit = () => {
+    if (finished) return;
+    finished = true;
+    const nextVal = input.value.trim() || currentText;
+    textBubble.innerText = nextVal;
+    const rect = getRenderedImageRect(imgElement);
+    fitBubbleElement(
+      boundingBox,
+      textBubble,
+      Math.max(1, rect.width),
+      Math.max(1, rect.height)
+    );
+    saveTranslationsState(imgElement);
+  };
+
+  input.onblur = finishEdit;
+  input.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      input.blur();
+    } else if (e.key === "Escape") {
+      input.value = currentText;
+      input.blur();
+    }
+  };
+}
+
+function attachBubbleInteractions(boundingBox, textBubble, overlayContainer, imgElement) {
+  const toolbar = document.createElement("div");
+  toolbar.className = "gemini-bubble-toolbar";
+  toolbar.innerHTML = `
+    <span class="gemini-tb-btn gemini-tb-drag" title="Drag to move bubble (or Alt+Drag)">✥</span>
+    <span class="gemini-tb-btn gemini-tb-style" title="Cycle local background style">◐</span>
+    <span class="gemini-tb-btn gemini-tb-font-down" title="Decrease Font Size">A-</span>
+    <span class="gemini-tb-btn gemini-tb-font-up" title="Increase Font Size">A+</span>
+    <span class="gemini-tb-btn gemini-tb-peek" title="Hold/Hover to peek original text">👁</span>
+    <span class="gemini-tb-btn gemini-tb-edit" title="Edit translation text">✎</span>
+    <span class="gemini-tb-btn gemini-tb-del" title="Remove bubble" style="color:#ff8b94;">✕</span>
+  `;
+
+  const resizeHandle = document.createElement("div");
+  resizeHandle.className = "gemini-resize-handle";
+  resizeHandle.title = "Drag to resize bubble width & height";
+
+  boundingBox.appendChild(toolbar);
+  boundingBox.appendChild(resizeHandle);
+
+  const dragBtn = toolbar.querySelector(".gemini-tb-drag");
+  const fontDownBtn = toolbar.querySelector(".gemini-tb-font-down");
+  const fontUpBtn = toolbar.querySelector(".gemini-tb-font-up");
+  const peekBtn = toolbar.querySelector(".gemini-tb-peek");
+  const editBtn = toolbar.querySelector(".gemini-tb-edit");
+  const delBtn = toolbar.querySelector(".gemini-tb-del");
+
+  peekBtn.addEventListener("mouseenter", () => boundingBox.classList.add("is-peeking"));
+  peekBtn.addEventListener("mouseleave", () => boundingBox.classList.remove("is-peeking"));
+
+  toolbar.querySelector('.gemini-tb-style').onclick=e=>{e.stopPropagation();const modes=['cover','outline','caption','topcaption','fulloutline','soft','original','smart'];const current=boundingBox.dataset.renderMode||'smart';boundingBox.dataset.renderMode=modes[(modes.indexOf(current)+1)%modes.length];const r=getRenderedImageRect(imgElement);fitBubbleElement(boundingBox,textBubble,r.width,r.height);saveTranslationsState(imgElement);};
+  const adjustFont = (delta) => {
+    const currentPx = parseFloat(window.getComputedStyle(textBubble).fontSize) || 14;
+    const nextPx = Math.max(8, Math.min(36, Math.round(currentPx + delta)));
+    boundingBox.dataset.customFontSize = nextPx;
+    const r=getRenderedImageRect(imgElement);fitBubbleElement(boundingBox,textBubble,r.width,r.height);
+    saveTranslationsState(imgElement);
+  };
+  fontDownBtn.onclick = (e) => {
+    e.stopPropagation();
+    adjustFont(-1);
+  };
+  fontUpBtn.onclick = (e) => {
+    e.stopPropagation();
+    adjustFont(1);
+  };
+
+  editBtn.onclick = (e) => {
+    e.stopPropagation();
+    openInlineBubbleEditor(boundingBox, textBubble, imgElement);
+  };
+  textBubble.ondblclick = (e) => {
+    e.stopPropagation();
+    openInlineBubbleEditor(boundingBox, textBubble, imgElement);
+  };
+
+  delBtn.onclick = (e) => {
+    e.stopPropagation();
+    boundingBox.remove();
+    saveTranslationsState(imgElement);
+  };
+
+  const startDrag = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const overlayRect = overlayContainer.getBoundingClientRect();
+    const boxRect = boundingBox.getBoundingClientRect();
+    const imgW = Math.max(1, overlayRect.width);
+    const imgH = Math.max(1, overlayRect.height);
+
+    const startMouseX = e.clientX;
+    const startMouseY = e.clientY;
+    const startCenterX = boxRect.left - overlayRect.left + boxRect.width / 2;
+    const startCenterY = boxRect.top - overlayRect.top + boxRect.height / 2;
+    const currentW = boxRect.width;
+    const currentH = boxRect.height;
+
+    boundingBox.classList.add("is-interacting");
+
+    const onMouseMove = (moveEvent) => {
+      const dx = moveEvent.clientX - startMouseX;
+      const dy = moveEvent.clientY - startMouseY;
+
+      const halfW = currentW / 2;
+      const halfH = currentH / 2;
+      const newCenterX = Math.max(halfW, Math.min(imgW - halfW, startCenterX + dx));
+      const newCenterY = Math.max(halfH, Math.min(imgH - halfH, startCenterY + dy));
+
+      boundingBox.style.left = `${(newCenterX / imgW) * 100}%`;
+      boundingBox.style.top = `${(newCenterY / imgH) * 100}%`;
+
+      const normW = (currentW / imgW) * 1000;
+      const normH = (currentH / imgH) * 1000;
+      const normCX = (newCenterX / imgW) * 1000;
+      const normCY = (newCenterY / imgH) * 1000;
+
+      boundingBox.dataset.xmin = Math.max(0, Math.round(normCX - normW / 2));
+      boundingBox.dataset.xmax = Math.min(1000, Math.round(normCX + normW / 2));
+      boundingBox.dataset.ymin = Math.max(0, Math.round(normCY - normH / 2));
+      boundingBox.dataset.ymax = Math.min(1000, Math.round(normCY + normH / 2));
+      boundingBox.dataset.manualBox = "true";
+    };
+
+    const onMouseUp = () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+      boundingBox.classList.remove("is-interacting");
+      saveTranslationsState(imgElement);
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  };
+
+  dragBtn.addEventListener("mousedown", startDrag);
+  boundingBox.addEventListener("mousedown", (e) => {
+    if (e.altKey) startDrag(e);
+  });
+
+  resizeHandle.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const overlayRect = overlayContainer.getBoundingClientRect();
+    const boxRect = boundingBox.getBoundingClientRect();
+    const imgW = Math.max(1, overlayRect.width);
+    const imgH = Math.max(1, overlayRect.height);
+
+    const startMouseX = e.clientX;
+    const startMouseY = e.clientY;
+    const startW = boxRect.width;
+    const startH = boxRect.height;
+    const centerX = boxRect.left - overlayRect.left + startW / 2;
+    const centerY = boxRect.top - overlayRect.top + startH / 2;
+
+    boundingBox.classList.add("is-interacting");
+
+    const onMouseMove = (moveEvent) => {
+      const dx = moveEvent.clientX - startMouseX;
+      const dy = moveEvent.clientY - startMouseY;
+
+      const newW = Math.max(40, Math.min(imgW * 0.96, startW + dx * 1.5));
+      const newH = Math.max(26, Math.min(imgH * 0.92, startH + dy * 1.5));
+
+      const normW = (newW / imgW) * 1000;
+      const normH = (newH / imgH) * 1000;
+      const normCX = (centerX / imgW) * 1000;
+      const normCY = (centerY / imgH) * 1000;
+
+      boundingBox.dataset.xmin = Math.max(0, Math.round(normCX - normW / 2));
+      boundingBox.dataset.xmax = Math.min(1000, Math.round(normCX + normW / 2));
+      boundingBox.dataset.ymin = Math.max(0, Math.round(normCY - normH / 2));
+      boundingBox.dataset.ymax = Math.min(1000, Math.round(normCY + normH / 2));
+      boundingBox.dataset.manualBox = "true";
+
+      fitBubbleElement(boundingBox, textBubble, imgW, imgH);
+    };
+
+    const onMouseUp = () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+      boundingBox.classList.remove("is-interacting");
+      saveTranslationsState(imgElement);
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  });
+}
+
+function mountTranslations(imgElement, translations, cropOffset = null) {
+  injectOverlayStyles();
+
+  if (!cropOffset && imgElement._linkedOverlay && imgElement._linkedOverlay.parentNode) {
+    imgElement._linkedOverlay.remove();
+    mountedOverlays.delete(imgElement);
+  }
+
+  let overlayContainer =
+    cropOffset && imgElement._linkedOverlay ? imgElement._linkedOverlay : null;
+
+  if (!overlayContainer) {
+    overlayContainer = document.createElement("div");
+    overlayContainer.className = "gemini-translation-overlay";
+    overlayContainer.classList.toggle("manga-show-original",showOriginal);overlayContainer.classList.toggle("manga-edit-mode",editMode&&!showOriginal);
+    overlayContainer.style.cssText = `
+      position: absolute; 
+      pointer-events: none; 
+      z-index: 2147483646; 
+      overflow: hidden;
+    `;
+    imgElement._linkedOverlay = overlayContainer;
+    document.body.appendChild(overlayContainer);
+  }
+
+  const isDark = document.getElementById("dark-theme-cb")?.checked;
+  const opacity = document.getElementById("opacity-slider")?.value || "1";
+  const bgColor = isDark ? `rgba(45, 52, 54, ${opacity})` : `rgba(255, 255, 255, ${opacity})`;
+  const txtColor = isDark ? "#f4f4f5" : "#171717";
+  const customFont =
+    document.body.style.getPropertyValue("--manga-font") ||
+    "Arial, sans-serif";
+
+  const rect = getRenderedImageRect(imgElement);
+  const imgW = Math.max(1, rect.width || imgElement.naturalWidth || 800);
+  const imgH = Math.max(1, rect.height || imgElement.naturalHeight || 1200);
+
+  translations.forEach((item) => {
+    if (!item.box_2d || item.box_2d.length !== 4 || !item.translated) return;
+
+    let [ymin, xmin, ymax, xmax] = item.box_2d.map(Number);
+    if (isNaN(ymin) || isNaN(xmin)) return;
+
+    if (false) {
+      ymin *= 1000;
+      xmin *= 1000;
+      ymax *= 1000;
+      xmax *= 1000;
+    }
+    if (xmin > xmax) [xmin, xmax] = [xmax, xmin];
+    if (ymin > ymax) [ymin, ymax] = [ymax, ymin];
+    if (xmax - xmin < 2 || ymax - ymin < 2) return;
+
+    if (cropOffset) {
+      ymin = cropOffset.y * 1000 + ymin * cropOffset.h;
+      xmin = cropOffset.x * 1000 + xmin * cropOffset.w;
+      ymax = cropOffset.y * 1000 + ymax * cropOffset.h;
+      xmax = cropOffset.x * 1000 + xmax * cropOffset.w;
+    }
+
+    const boundingBox = document.createElement("div");
+    boundingBox.className = "gemini-bounding-box";
+    boundingBox.dataset.ymin = ymin;
+    boundingBox.dataset.xmin = xmin;
+    boundingBox.dataset.ymax = ymax;
+    boundingBox.dataset.xmax = xmax;
+    boundingBox.dataset.originalText = item.original_text || "";
+    boundingBox.dataset.textType = item.text_type || "dialogue";
+    if(MangaCore.validSurface(item.surface))boundingBox.dataset.surface=String(item.surface);
+    if(item.renderMode)boundingBox.dataset.renderMode=item.renderMode;
+    if (item.manualBox) boundingBox.dataset.manualBox = "true";
+    if (item.customFontSize) boundingBox.dataset.customFontSize = item.customFontSize;
+
+    const textBubble = document.createElement("div");
+    textBubble.className = "gemini-text-bubble";
+    textBubble.style.cssText = `
+      background-color: ${bgColor}; 
+      color: ${txtColor}; 
+      font-family: ${customFont}; 
+      font-weight: 600;
+      text-align: center;
+      padding: 0;
+      border-radius: 2px;
+      border: 0;
+      box-shadow: none;
+      min-width: 0;
+      white-space: pre-wrap; 
+      overflow-wrap: anywhere;
+      word-break: normal;
+      overflow: hidden;
+      display: flex; 
+      align-items: center; 
+      justify-content: center; 
+      box-sizing: border-box;
+      line-height: 1.22; 
+      transition: opacity 0.15s; 
+      cursor: default;
+    `;
+    textBubble.title = `Original: ${item.original_text || "Unknown"}\n(Hover for tools • Alt+Drag to move • Double-click to edit)`;
+    textBubble.innerText = item.translated;
+
+    boundingBox.appendChild(textBubble);
+    overlayContainer.appendChild(boundingBox);
+
+    attachBubbleInteractions(boundingBox, textBubble, overlayContainer, imgElement);
+    fitBubbleElement(boundingBox, textBubble, imgW, imgH);
+  });
+
+  if (cropOffset) {
+    saveTranslationsState(imgElement);
+  }
+
+  overlayResize.observe(imgElement);
+  mountedOverlays.set(imgElement, {
+    overlayContainer,
+    lastW: 0,
+    lastH: 0,
+    lastTop: null,
+    lastLeft: null
+  });
+  startGlobalOverlaySync();
+}
+
+// ----------------------------------------------------
+// Feature: Lasso / Region Crop (with Escape / Right-Click Cancel)
+// ----------------------------------------------------
+function enableLassoTool(forceScreenshot=false) {
+  if (isLassoActive) return;
+  isLassoActive = true;
+  logToHUD("✂️ Draw a box over the text to translate (Press Esc to cancel).", "#ffd3b6");
+
+  const overlay = document.createElement("div");
+  overlay.style.cssText = `position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.3); z-index:2147483645; cursor:crosshair; touch-action:none;`;
+  document.body.appendChild(overlay);
+
+  let startX = 0,
+    startY = 0,
+    selectionBox = null;
+
+  const cleanupLasso = () => {
+    overlay.remove();
+    if (selectionBox) selectionBox.remove();
+    window.removeEventListener("keydown", onKeyDown);
+    isLassoActive = false;
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === "Escape") {
+      cleanupLasso();
+      logToHUD("✂️ Crop cancelled.", "#b2bec3");
+    }
+  };
+  window.addEventListener("keydown", onKeyDown);
+
+  overlay.oncontextmenu = (e) => {
+    e.preventDefault();
+    cleanupLasso();
+    logToHUD("✂️ Crop cancelled.", "#b2bec3");
+  };
+
+  overlay.onmousedown = (e) => {
+    if (!e.isTrusted||e.button !== 0) return;
+    startX = e.clientX;
+    startY = e.clientY;
+    selectionBox = document.createElement("div");
+    selectionBox.style.cssText = `position:fixed; border: 2px dashed #ff9aa2; background:rgba(255, 154, 162, 0.2); pointer-events:none; border-radius:8px; z-index:2147483646;`;
+    selectionBox.style.left = startX + "px";
+    selectionBox.style.top = startY + "px";
+    document.body.appendChild(selectionBox);
+  };
+
+  overlay.onmousemove = (e) => {
+    if (!selectionBox) return;
+    const currentX = e.clientX,
+      currentY = e.clientY;
+    selectionBox.style.left = Math.min(startX, currentX) + "px";
+    selectionBox.style.top = Math.min(startY, currentY) + "px";
+    selectionBox.style.width = Math.abs(currentX - startX) + "px";
+    selectionBox.style.height = Math.abs(currentY - startY) + "px";
+  };
+
+  overlay.onmouseup = async (e) => {
+    if (!e.isTrusted||e.button !== 0||!selectionBox) return;
+    const endX = e.clientX,
+      endY = e.clientY;
+    cleanupLasso();
+
+    const rectL = Math.min(startX, endX),
+      rectT = Math.min(startY, endY),
+      rectW = Math.abs(endX - startX),
+      rectH = Math.abs(endY - startY);
+    if (rectW < 20 || rectH < 20) return logToHUD("⚠️ Crop area too small.", "#ffaaa5");
+
+    const elements = document.elementsFromPoint(rectL + rectW / 2, rectT + rectH / 2);
+    const img = elements.find((el) => el instanceof HTMLImageElement && el.width > 150);
+    if (forceScreenshot || !img) return translateScreenshotRegion(rectL,rectT,rectW,rectH);
+
+    const imgRect = getRenderedImageRect(img);
+    const pctX = Math.max(0, (rectL - imgRect.left) / imgRect.width);
+    const pctY = Math.max(0, (rectT - imgRect.top) / imgRect.height);
+    const pctW = Math.min(1 - pctX, rectW / imgRect.width);
+    const pctH = Math.min(1 - pctY, rectH / imgRect.height);
+
+    logToHUD(`✂️ Analyzing Cropped Region...`, "#a2cffe");
+    const apiChoice = document.getElementById("api-selector")?.value || "cascade";
+    const targetLang = document.getElementById("target-lang-selector")?.value || "English";
+
+    const runId = generation;
+    const originalSrc = getRealImageSrc(img);
+    try {
+      const b64Data = await getBase64Image(img);
+      if (runId !== generation || originalSrc !== getRealImageSrc(img)) return;
+      const response = await chrome.runtime.sendMessage({
+        action: "translateImage",
+        imageUrl: getRealImageSrc(img),
+        base64Data: b64Data,
+        api: apiChoice,
+        targetLang: targetLang,
+        pageUrl: window.location.href,
+        cropRect: { x: pctX, y: pctY, w: pctW, h: pctH }
+      });
+      if (runId !== generation || !img.isConnected || originalSrc !== getRealImageSrc(img)) return;
+      if(response?.error) {logToHUD(response.error,"#ffaaa5");return;}
+      if (response && response.translations && response.translations.length > 0) {
+        logToHUD(`✅ Region Translated!`, "#00b894");
+        mountTranslations(img, response.translations, {
+          x: pctX,
+          y: pctY,
+          w: pctW,
+          h: pctH
+        });
+      } else {
+        logToHUD(`❌ No text found in selection.`, "#ffaaa5");
+      }
+    } catch (err) {
+      logToHUD(`❌ Crop Failed: ${err.message}`, "#ffaaa5");
+    }
+  };
+}
+
+async function translateScreenshotRegion(x,y,w,h){
+  if(window!==window.top)return logToHUD('Use the top-frame HUD for screenshot regions.','#ffaaa5');
+  if(!confirm('Translate the selected visible region? Its cropped pixels will be sent to your Gemini API.'))return;
+  const run=generation,hud=document.getElementById('gemini-manga-hud'),overlays=[...mountedOverlays.values()].map(v=>v.overlayContainer);const hidden=[hud,...overlays].filter(Boolean).map(el=>[el,el.style.visibility]);
+  let capture;try{hidden.forEach(([el])=>el.style.visibility='hidden');await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));capture=await chrome.runtime.sendMessage({action:'captureRegion',rect:{x,y,w,h},viewport:{w:innerWidth,h:innerHeight}});}catch(e){return logToHUD(e.message,'#ffaaa5');}finally{hidden.forEach(([el,v])=>el.style.visibility=v);}
+  if(run!==generation)return;if(!capture?.base64Data)return logToHUD(capture?.error||'Screenshot failed.','#ffaaa5');
+  const anchor=document.createElement('div');anchor.className='manga-capture-anchor';anchor.style.cssText=`position:absolute;pointer-events:none;left:${x+scrollX}px;top:${y+scrollY}px;width:${w}px;height:${h}px`;document.body.append(anchor);anchor._captureData=capture.base64Data;
+  try{const result=await chrome.runtime.sendMessage({action:'translateImage',imageUrl:getRealImageSrc(anchor),base64Data:capture.base64Data,api:document.getElementById('api-selector')?.value||'cascade',targetLang:document.getElementById('target-lang-selector')?.value||'English',enableSlicing:true});if(run!==generation||result?.error||!result?.translations?.length){anchor.remove();return logToHUD(result?.error||'No text confirmed.','#ffaaa5');}anchor.dataset.cacheKey=result.cacheKey;anchor.dataset.translationMap=JSON.stringify(result.translations);anchor.dataset.translated='true';mountTranslations(anchor,result.translations);logToHUD('Visible region translated.');}catch(e){anchor.remove();logToHUD(e.message,'#ffaaa5');}
+}
+
+// ----------------------------------------------------
+// Feature: Export JSON
+// ----------------------------------------------------
+function exportCacheJSON() {
+  const targetLang = document.getElementById("target-lang-selector")?.value || "English";
+  const translatedImages = [...new Set([...MangaCore.sourceElements(),...document.querySelectorAll(".manga-capture-anchor")])].filter(el=>el.hasAttribute("data-translation-map"));
+  if (translatedImages.length === 0) {
+    return logToHUD("⚠️ No translated images to export.", "#ffaaa5");
+  }
+
+  const exportPayload = {};
+  translatedImages.forEach((img, idx) => {
+    const key = `${window.location.href}_${getRealImageSrc(img)}_${targetLang}`;
+    try {
+      exportPayload[key] = {
+        pageIndex: idx + 1,
+        imageUrl: getRealImageSrc(img),
+        translations: JSON.parse(img.getAttribute("data-translation-map"))
+      };
+    } catch (e) {}
+  });
+
+  const dataStr =
+    "data:text/json;charset=utf-8," +
+    encodeURIComponent(JSON.stringify(exportPayload, null, 2));
+  const dlAnchorElem = document.createElement("a");
+  dlAnchorElem.setAttribute("href", dataStr);
+  dlAnchorElem.setAttribute("download", `manga_chapter_translations_${targetLang}.json`);
+  document.body.appendChild(dlAnchorElem);
+  dlAnchorElem.click();
+  dlAnchorElem.remove();
+  logToHUD("💾 JSON Chapter Exported!", "#00b894");
+}
+
+// ----------------------------------------------------
+// Helper: Multi-line & CJK-Aware Canvas Text Wrapper
+// ----------------------------------------------------
+function wrapCanvasTextLines(ctx, text, maxWidth) {
+  const paragraphs = String(text || "").split(/\r?\n/);
+  const lines = [];
+
+  for (const para of paragraphs) {
+    const trimmed = para.trim();
+    if (!trimmed) continue;
+
+    // Split into words, or individual characters if a token exceeds maxWidth (e.g. CJK or "AAAA...")
+    const rawTokens = trimmed.split(/\s+/);
+    let currentLine = "";
+
+    for (const token of rawTokens) {
+      if (ctx.measureText(token).width > maxWidth) {
+        if (currentLine) {
+          lines.push(currentLine.trim());
+          currentLine = "";
+        }
+        let charBuf = "";
+        for (const ch of Array.from(token)) {
+          if (ctx.measureText(charBuf + ch).width > maxWidth && charBuf) {
+            lines.push(charBuf);
+            charBuf = ch;
+          } else {
+            charBuf += ch;
+          }
+        }
+        currentLine = charBuf + " ";
+      } else {
+        const testLine = currentLine + token + " ";
+        if (ctx.measureText(testLine).width > maxWidth && currentLine) {
+          lines.push(currentLine.trim());
+          currentLine = token + " ";
+        } else {
+          currentLine = testLine;
+        }
+      }
+    }
+
+    if (currentLine.trim()) {
+      lines.push(currentLine.trim());
+    }
+  }
+
+  return lines.length > 0 ? lines : [""];
+}
+
+// ----------------------------------------------------
+// Feature: Smart Baking (CBZ / PDF / ZIP) — Honors Manual Drag & Resize!
+// ----------------------------------------------------
+async function bakeAndSaveImages(exportFormat) {
+  const translatedImages = [...new Set([...MangaCore.sourceElements(),...document.querySelectorAll(".manga-capture-anchor")])].filter(el=>el.hasAttribute("data-translation-map"));
+  if (translatedImages.length === 0) return logToHUD("⚠️ Translate a page first.", "#ffaaa5");
+
+  logToHUD(
+    `🖼️ Baking ${translatedImages.length} images to ${exportFormat.toUpperCase()}...`,
+    "#dcd3ff"
+  );
+  const bakedCanvases = [];let exportBytes=0;
+  const customFontFamily =
+    document.body.style.getPropertyValue("--manga-font") || "Arial, sans-serif";
+  const isDark = document.getElementById("dark-theme-cb")?.checked;
+  const bgColor = isDark ? "#2d3436" : "#ffffff";
+  const txtColor = isDark ? "#f4f4f5" : "#171717";
+
+  for (let i = 0; i < translatedImages.length; i++) {
+    const img = translatedImages[i];
+    const translations = JSON.parse(img.getAttribute("data-translation-map") || "[]");
+    const realSrc = getRealImageSrc(img);
+
+    try {
+      let dataUrl;
+      const b64 = await getBase64Image(img);
+      if (b64) {
+        dataUrl = `data:image/png;base64,${b64}`;
+      } else {
+        const res = await chrome.runtime.sendMessage({
+          action: "fetchImageAsDataUrl",
+          imageUrl: realSrc
+        });
+        if (res && res.dataUrl) dataUrl = res.dataUrl;
+        else throw new Error(res?.error || "Network & Canvas extraction failed.");
+      }
+
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const imageObj = new Image();
+      await new Promise((r, rej) => {
+        imageObj.onload = r;
+        imageObj.onerror = () => rej(new Error("Image decode failed."));
+        imageObj.src=dataUrl;
+      });
+      if(imageObj.width*imageObj.height>32000000)throw new Error("Export page exceeds pixel limit");
+      canvas.width = imageObj.width;
+      canvas.height = imageObj.height;
+      ctx.drawImage(imageObj, 0, 0);
+
+      const renderedRect = getRenderedImageRect(img);
+      const scaleFactor =
+        renderedRect.width > 0 ? canvas.width / renderedRect.width : 1;
+
+      translations.forEach((item) => {
+        if (!item.box_2d || !item.translated) return;
+        let [ymin, xmin, ymax, xmax] = item.box_2d.map(Number);
+        if (false) {
+          ymin *= 1000;
+          xmin *= 1000;
+          ymax *= 1000;
+          xmax *= 1000;
+        }
+
+        const origX = (xmin / 1000) * canvas.width;
+        const origY = (ymin / 1000) * canvas.height;
+        const origW = ((xmax - xmin) / 1000) * canvas.width;
+        const origH = ((ymax - ymin) / 1000) * canvas.height;
+        const centerX = origX + origW / 2;
+        const centerY = origY + origH / 2;
+
+        const visual=MangaCore.styleRegion(item.text_type,item.surface,item.renderMode||readerPrefs.mode,item.renderMode?(['smart','soft','topcaption','fulloutline'].includes(item.renderMode)?'outline':item.renderMode):readerPrefs.sfx,readerPrefs.dark);
+        if(visual.mode==='original')return;
+        const r=MangaCore.tightRect([ymin,xmin,ymax,xmax],canvas.width,canvas.height,visual.mode==='cover'&&!item.manualBox?readerPrefs.padding:0);
+        if(!item.manualBox&&(visual.mode==='caption'||visual.mode==='outline'||visual.mode==='topcaption')){const h=Math.max(1,Math.min(r.height,Math.max(18*scaleFactor,r.height*.42)));if(visual.mode!=='topcaption')r.y+=r.height-h;r.height=h;}
+        const pad=Math.max(1,Math.min(6*scaleFactor,r.height*.055,r.width*.035));
+        const availableW=Math.max(1,r.width-2*pad),availableH=Math.max(1,r.height-2*pad);
+        let lo=1,hi=Math.max(1,Math.min(64*scaleFactor,r.height*.75,r.width*.65,canvas.width*.045,item.customFontSize?item.customFontSize*scaleFactor:Infinity)*readerPrefs.font);
+        function layout(size){ctx.font=`${visual.stroke?600:400} ${size}px ${customFontFamily}`;return wrapCanvasTextLines(ctx,item.translated,availableW);}
+        for(let j=0;j<12;j++){const m=(lo+hi)/2;const lines=layout(m);if(lines.length*m*1.15<=availableH&&lines.every(l=>ctx.measureText(l).width<=availableW))lo=m;else hi=m;}
+        const lines=layout(lo),lineHeight=lo*1.15;
+        if(!visual.stroke){ctx.save();ctx.globalAlpha=visual.mode==="cover"?Math.min(readerPrefs.opacity,visual.maxOpacity??1):1;ctx.fillStyle=visual.background;ctx.fillRect(r.x,r.y,r.width,r.height);ctx.restore();}
+        ctx.save();ctx.beginPath();ctx.rect(r.x,r.y,r.width,r.height);ctx.clip();
+        ctx.fillStyle=visual.color;ctx.textAlign="center";ctx.textBaseline="middle";
+        const startY=r.y+(r.height-lines.length*lineHeight)/2+lineHeight/2;
+        lines.forEach((l,j)=>{if(visual.stroke){ctx.strokeStyle="#000";ctx.lineWidth=Math.max(1,lo*.12);ctx.lineJoin="round";ctx.strokeText(l,r.x+r.width/2,startY+j*lineHeight);}ctx.fillText(l,r.x+r.width/2,startY+j*lineHeight);});ctx.restore();
+      });
+
+      const payload=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",0.92));
+      const page={width:canvas.width,height:canvas.height,blob:payload};canvas.width=canvas.height=0;if(!payload)throw new Error("JPEG encoding failed");
+      exportBytes+=payload.size;if(exportBytes>128*1024*1024)throw new Error("Export exceeds 128 MiB; export fewer pages.");
+      bakedCanvases.push(page);
+      logToHUD(`📦 Rendered page ${i + 1}...`, "#00b894");
+    } catch (err) {
+      logToHUD(`❌ Render failed on page ${i + 1}: ${err.message}`, "#ffaaa5");
+    }
+  }
+
+  logToHUD(`🗜️ Compiling ${exportFormat.toUpperCase()} file...`, "#a2cffe");
+  try {
+    if (exportFormat === "cbz") await window.MangaRenderer.exportCBZ(bakedCanvases);
+    else if (exportFormat === "zip") await window.MangaRenderer.exportZIP(bakedCanvases);
+    else if (exportFormat === "pdf") await window.MangaRenderer.exportPDF(bakedCanvases);
+    logToHUD(`🎉 ${exportFormat.toUpperCase()} Downloaded successfully!`, "#dcd3ff");
+  } catch (err) {
+    logToHUD(`❌ Export failed: ${err.message}`, "#ffaaa5");
+  }
+}
+
+// ----------------------------------------------------
+// Global Helper Functions
+// ----------------------------------------------------
+function getRenderedImageRect(img) {
+  const rect = img.getBoundingClientRect();
+  if (!(img instanceof HTMLImageElement)) return rect;
+  if (rect.width === 0 || rect.height === 0) return rect;
+  const style = window.getComputedStyle(img);
+  const pL = parseFloat(style.paddingLeft) || 0,
+    pR = parseFloat(style.paddingRight) || 0;
+  const pT = parseFloat(style.paddingTop) || 0,
+    pB = parseFloat(style.paddingBottom) || 0;
+  const bL = parseFloat(style.borderLeftWidth) || 0,
+    bT = parseFloat(style.borderTopWidth) || 0;
+  const bR = parseFloat(style.borderRightWidth) || 0,
+    bB = parseFloat(style.borderBottomWidth) || 0;
+
+  const contentW = Math.max(0, rect.width - pL - pR - bR - bL);
+  const contentH = Math.max(0, rect.height - pT - pB - bB - bT);
+  const natW = img.naturalWidth || contentW,
+    natH = img.naturalHeight || contentH;
+
+  if (
+    style.objectFit === "contain" ||
+    style.objectFit === "scale-down" ||
+    style.objectFit === "cover"
+  ) {
+    const natRatio = natW / natH,
+      rendRatio = contentW / contentH;
+    let rW = contentW,
+      rH = contentH,
+      offX = 0,
+      offY = 0;
+
+    if (style.objectFit === "cover") {
+      if (natRatio > rendRatio) {
+        rW = contentH * natRatio;
+        offX = (contentW - rW) / 2;
+      } else {
+        rH = contentW / natRatio;
+        offY = (contentH - rH) / 2;
+      }
+    } else {
+      if (natRatio > rendRatio) {
+        rH = contentW / natRatio;
+        offY = (contentH - rH) / 2;
+      } else {
+        rW = contentH * natRatio;
+        offX = (contentW - rW) / 2;
+      }
+    }
+    return {
+      top: rect.top + bT + pT + offY,
+      left: rect.left + bL + pL + offX,
+      width: rW,
+      height: rH,
+      bottom: rect.top + bT + pT + offY + rH,
+      right: rect.left + bL + pL + offX + rW
+    };
+  }
+
+  return {
+    top: rect.top + bT + pT,
+    left: rect.left + bL + pL,
+    width: contentW,
+    height: contentH,
+    bottom: rect.top + bT + pT + contentH,
+    right: rect.left + bL + pL + contentW
+  };
+}
