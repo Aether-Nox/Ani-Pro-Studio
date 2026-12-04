@@ -38,3 +38,25 @@ fn surface(data:&[u8],w:usize,h:usize)->u32 {
 }
 #[no_mangle] pub extern "C" fn flat_surface(w:usize,h:usize)->u32 {let n=match w.checked_mul(h).and_then(|v|v.checked_mul(4)){Some(n) if n<=CAP=>n,_=>return 0};BUFFER.with(|b|surface(&b.borrow()[..n],w,h))}
 #[cfg(test)] mod surface_tests {use super::*;#[test]fn solid(){assert_eq!(surface(&vec![255;16*16*4],16,16),0x1ffffff);}#[test]fn transparent(){assert_eq!(surface(&vec![0;16*16*4],16,16),0);}#[test]fn boundary(){let mut b=vec![255;16*16*4];for x in 0..16 {b[x*4..x*4+3].fill(0);}assert_eq!(surface(&b,16,16),0);}}
+
+/// Conservative 16x16 occupancy of high-contrast glyphs within a uniform region.
+fn glyph_rows(data:&[u8],rgb:u32)->Option<[u16;16]> {
+    if data.len()!=64*64*4 || !(0x1000000..=0x1ffffff).contains(&rgb){return None;}
+    let color=[(rgb>>16) as u8,(rgb>>8) as u8,rgb as u8];let mut rows=[0u16;16];
+    for y in 2..14 {for x in 2..14 {let mut n=0;for dy in 0..4 {for dx in 0..4 {let i=((y*4+dy)*64+x*4+dx)*4;if data[i+3]>=250&&(0..3).any(|c|data[i+c].abs_diff(color[c])>55){n+=1;}}}if n>=2{rows[y]|=1<<x;}}}
+    let mut out=[0u16;16];for y in 1..15 {let n=rows[y]|rows[y-1]|rows[y+1];out[y]=(n|(n<<1)|(n>>1))&0x7ffe;}
+    let count:u32=out.iter().map(|v|v.count_ones()).sum();if count==0||count>100{None}else{Some(out)}
+}
+#[no_mangle] pub extern "C" fn glyph_mask(rgb:u32)->i32 {BUFFER.with(|b|{let mut b=b.borrow_mut();if let Some(rows)=glyph_rows(&b[..64*64*4],rgb){for (i,row) in rows.iter().enumerate(){b[i*2..i*2+2].copy_from_slice(&row.to_le_bytes());}1}else{0}})}
+#[cfg(test)] mod glyph_tests {use super::*;#[test] fn sparse_glyph(){let mut b=vec![255;64*64*4];for y in 28..36 {for x in 28..36 {b[(y*64+x)*4..(y*64+x)*4+3].fill(0);}}assert!(glyph_rows(&b,0x1ffffff).is_some());}#[test] fn artwork_rejected(){assert!(glyph_rows(&vec![0;64*64*4],0x1ffffff).is_none());let b=vec![255;64*64*4];assert!(glyph_rows(&b,0x1ffffff).is_none());}}
+
+/// Estimate a connected background inside the supplied dialogue region; not a neural contour detector.
+fn boundary_rows(data:&[u8],rgb:u32)->Option<[u16;16]> {
+    if data.len()!=64*64*4 || !(0x1000000..=0x1ffffff).contains(&rgb){return None;}
+    let c=[(rgb>>16) as u8,(rgb>>8) as u8,rgb as u8];let good=|p:usize| data[p*4+3]>=250&&(0..3).all(|i|data[p*4+i].abs_diff(c[i])<=25);
+    let seed=(0..4096).filter(|&p|good(p)).min_by_key(|&p|(p%64).abs_diff(32)+(p/64).abs_diff(32))?;
+    let mut seen=[false;4096];let mut q=Vec::with_capacity(4096);seen[seed]=true;q.push(seed);let mut at=0;while at<q.len(){let p=q[at];at+=1;let x=p%64;let y=p/64;for n in [if x>0{Some(p-1)}else{None},if x<63{Some(p+1)}else{None},if y>0{Some(p-64)}else{None},if y<63{Some(p+64)}else{None}].into_iter().flatten(){if !seen[n]&&good(n){seen[n]=true;q.push(n);}}}
+    if q.len()<2048{return None;}let mut out=[0u16;16];for y in 0..16 {let mut min=16;let mut max=0;for x in 0..16{let mut n=0;for dy in 0..4{for dx in 0..4{if seen[(y*4+dy)*64+x*4+dx]{n+=1;}}}if n>=8{min=min.min(x);max=max.max(x);}}if min<=max {for x in min..=max{out[y]|=1<<x;}}}Some(out)
+}
+#[no_mangle] pub extern "C" fn bubble_boundary(rgb:u32)->i32 {BUFFER.with(|b|{let mut b=b.borrow_mut();if let Some(rows)=boundary_rows(&b[..64*64*4],rgb){for (i,row) in rows.iter().enumerate(){b[i*2..i*2+2].copy_from_slice(&row.to_le_bytes());}1}else{0}})}
+#[cfg(test)] mod boundary_tests{use super::*;#[test]fn uniform(){assert_eq!(boundary_rows(&vec![255;64*64*4],0x1ffffff),Some([65535;16]));}#[test]fn no_background(){assert_eq!(boundary_rows(&vec![0;64*64*4],0x1ffffff),None);}}
