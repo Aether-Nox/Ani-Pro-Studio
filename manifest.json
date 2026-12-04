@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Manga Pro 15",
-  "version": "15.4.0",
-  "description": "On-demand manga, manhwa and manhua translation",
+  "name": "Manga Pro",
+  "version": "16.3.0",
+  "description": "Manga, manhwa and manhua translation, local reading studio and artwork-aware rendering",
   "minimum_chrome_version": "102",
   "permissions": [
     "activeTab",

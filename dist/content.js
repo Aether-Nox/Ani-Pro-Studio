@@ -4,6 +4,9 @@ chrome.runtime.onMessage.addListener((request, sender, respond) => {
   if (request.action === "initTranslation" && sender.id === chrome.runtime.id) { const hud=document.getElementById("gemini-manga-hud"); if(request.toggle&&hud&&!hud.hidden){hideReaderHUD();}else initHUD(); respond({success:true}); }
 });
 
+let studioPrefs=MangaCore.studioPrefs({});
+function applyStudio(){const hud=document.getElementById('gemini-manga-hud');if(!hud)return;MangaCore.applyTheme(hud,studioPrefs);const mascot=hud.querySelector('#studio-symbol');if(mascot)mascot.textContent=MangaCore.themes[studioPrefs.theme][5];for(const [id,v] of Object.entries({'studio-theme':studioPrefs.theme,'studio-layout':studioPrefs.layout,'studio-batch':studioPrefs.batch,'studio-priority':studioPrefs.priority,'studio-mask':studioPrefs.mask,'studio-motion':studioPrefs.reducedMotion})){const e=document.getElementById(id);if(e){if(e.type==='checkbox')e.checked=v;else e.value=String(v);}}refreshReader();}
+function changeStudio(){studioPrefs=MangaCore.studioPrefs({theme:Number(document.getElementById('studio-theme').value),layout:Number(document.getElementById('studio-layout').value),batch:document.getElementById('studio-batch').checked,priority:document.getElementById('studio-priority').checked,mask:document.getElementById('studio-mask').checked,reducedMotion:document.getElementById('studio-motion').checked});applyStudio();chrome.runtime.sendMessage({action:'setStudioPrefs',prefs:studioPrefs}).catch(()=>{});}
 const readerPrefs={mode:'smart',sfx:'outline',font:.75,opacity:1,padding:0,dark:false,workers:3};
 let showOriginal=false,editMode=false,prefsRevision=0;
 function hideReaderHUD(){const hud=document.getElementById('gemini-manga-hud');if(hud)hud.hidden=true;editMode=false;refreshReader();}
@@ -311,7 +314,7 @@ function enableAutoScrollWatcher() {
 function initHUD() {
   injectOverlayStyles();
   bindGlobalHUDListenersOnce();
-  const existing=document.getElementById("gemini-manga-hud");if(existing){existing.hidden=false;return;}
+  const existing=document.getElementById("gemini-manga-hud");if(existing){existing.hidden=false;chrome.runtime.sendMessage({action:'getStudioPrefs'}).then(r=>{if(r?.prefs){studioPrefs=MangaCore.studioPrefs(r.prefs);applyStudio();}}).catch(()=>{});return;}
 
   hudDragState = {
     isDragging: false,
@@ -449,11 +452,33 @@ function initHUD() {
       }
     </style>
 
+    <style>
+    #gemini-manga-hud { background:var(--mp-bg) !important;color:var(--mp-ink) !important;border-color:var(--mp-accent) !important;border-radius:var(--mp-radius) !important;font-family:var(--mp-font) !important;box-shadow:0 12px 36px #0004 !important; }
+    #gemini-manga-hud strong,#gemini-manga-hud label,#gemini-manga-hud #hud-header,#gemini-manga-hud #active-api-display,#gemini-manga-hud #hud-key-indicator,#gemini-manga-hud #chapter-progress-label {color:var(--mp-ink) !important;}
+    #gemini-manga-hud .panel-section,#gemini-manga-hud #hud-logs {background:var(--mp-panel) !important;border-color:var(--mp-accent) !important;border-radius:var(--mp-radius) !important;color:var(--mp-ink) !important;}
+    #gemini-manga-hud input:not([type=checkbox]):not([type=range]),#gemini-manga-hud select,#gemini-manga-hud button {background:var(--mp-panel) !important;color:var(--mp-ink) !important;border:1px solid var(--mp-accent) !important;border-radius:var(--mp-radius) !important;font-family:inherit !important;}
+    #gemini-manga-hud #ctrl-start-btn,#gemini-manga-hud #hud-progress-bar {background:var(--mp-accent) !important;color:var(--mp-bg) !important;}
+    #gemini-manga-hud #hud-header {border-color:var(--mp-accent) !important;}
+    #gemini-manga-hud #hud-logs span {color:var(--mp-ink) !important;}
+    #gemini-manga-hud[data-studio-layout="1"] {width:min(480px,95vw) !important;min-height:0 !important;top:8px!important;right:8px!important;}
+    #gemini-manga-hud[data-studio-layout="1"] #hud-logs,#gemini-manga-hud[data-studio-layout="5"] #hud-logs {display:none!important;}
+    #gemini-manga-hud[data-studio-layout="2"] {top:0!important;right:0!important;height:100vh!important;max-height:100vh!important;border-radius:0!important;width:min(360px,95vw)!important;transform:none!important;}
+    #gemini-manga-hud[data-studio-layout="3"] {top:12vh!important;left:50%!important;right:auto!important;transform:translateX(-50%)!important;width:min(540px,92vw)!important;}
+    #gemini-manga-hud[data-studio-layout="3"] #studio-search {display:block!important;}
+    #gemini-manga-hud[data-studio-layout="4"] {top:auto!important;bottom:8px!important;right:8px!important;width:min(700px,95vw)!important;max-height:55vh!important;}
+    #gemini-manga-hud[data-studio-layout="4"] #hud-logs {min-height:150px!important;font-family:monospace!important;}
+    #gemini-manga-hud[data-studio-layout="5"] {width:290px!important;min-height:0!important;max-height:40vh!important;}
+    #gemini-manga-hud[data-studio-theme="4"] {background:color-mix(in srgb,var(--mp-bg) 85%,transparent)!important;backdrop-filter:blur(14px)!important;}
+    #gemini-manga-hud:not([data-studio-theme="4"]) {backdrop-filter:none!important;}
+    #gemini-manga-hud[data-studio-reduced="true"] * {transition:none!important;animation:none!important;}
+    #gemini-manga-hud #studio-search{display:none;width:100%;box-sizing:border-box;margin-bottom:5px;}
+    #gemini-manga-hud #studio-theme,#gemini-manga-hud #studio-layout {width:100%;}
+    </style>
     <!-- Header -->
     <div id="hud-header" style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px dashed #ffb7b2; padding-bottom:8px; margin-bottom:10px; user-select:none;">
       <div style="display:flex; align-items:center; gap:6px;">
-        <span style="font-size:18px; text-shadow: 1px 1px 0px #fff;">☁️</span>
-        <strong style="font-size:15px; font-weight:900; letter-spacing:0.5px; color:#5d4037;">Manga Studio</strong>
+        <span id="studio-symbol" style="font-size:20px;">✿</span>
+        <strong style="font-size:15px; font-weight:900; letter-spacing:0.5px; color:#5d4037;">Manga Pro 16</strong>
       </div>
       <div style="display:flex; align-items:center; gap:8px;">
         <span id="hud-lang-badge" style="background:#fff; border:2px solid #ffb7b2; padding:2px 6px; border-radius:10px; font-weight:bold; font-size:10px; box-shadow: 0 2px 4px rgba(255,183,178,0.3);">AUTO</span>
@@ -465,6 +490,7 @@ function initHUD() {
     </div>
     
     <div style="display:flex;gap:5px;margin-bottom:7px"><button id="reader-original-btn" class="cute-btn btn-blue" style="flex:1">Show original</button><button id="reader-edit-btn" class="cute-btn btn-peach" style="flex:1">Edit bubbles</button></div>
+    <input id="studio-search" placeholder="Search commands: start, stop, cache, original, bookmark" aria-label="Command palette">
     <!-- 1. MAIN PANEL -->
     <div id="hud-main-panel" class="fade-in" style="flex:1; display:flex; flex-direction:column; min-height:0; overflow-y:auto; overflow-x:hidden; padding-right:4px;">
       <div class="panel-section">
@@ -504,7 +530,7 @@ function initHUD() {
         </div>
       </div>
 
-      <button id="ctrl-restore-btn" class="cute-btn btn-blue" style="margin-bottom:6px">Restore cached panels (no API)</button>
+      <button id="studio-bookmark" class="cute-btn" style="margin-bottom:6px">Bookmark chapter</button><button id="studio-center" class="cute-btn" style="margin-bottom:6px">Open Control Center</button><button id="ctrl-restore-btn" class="cute-btn btn-blue" style="margin-bottom:6px">Restore cached panels (no API)</button>
       <!-- Status & Progress -->
       <div style="margin-bottom:8px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:10px; font-weight:bold; color:#8d6e63; background:#fff; padding:4px 8px; border-radius:10px; border:1px solid #ffb7b2;">
@@ -575,7 +601,7 @@ function initHUD() {
       </div>
 
       <div class="panel-section">
-        <strong style="display:block; margin-bottom:4px; font-size:12px;">🗝️ Custom Keys</strong>
+        <strong>Studio appearance &amp; performance</strong><label>Theme<select id="studio-theme"></select></label><label>Layout<select id="studio-layout"></select></label><label><input type="checkbox" id="studio-batch"> Batch 2–3 small panels (experimental)</label><label><input type="checkbox" id="studio-priority"> Prioritize visible panels</label><label><input type="checkbox" id="studio-mask"> Glyph-only cover (experimental)</label><label><input type="checkbox" id="studio-motion"> Reduce motion</label></div><div class="panel-section"><strong style="display:block; margin-bottom:4px; font-size:12px;">🗝️ Custom Keys</strong>
         <button id="manage-keys-btn" class="cute-btn btn-green" style="width:100%;">Manage API keys securely</button>
       </div>
 
@@ -588,6 +614,12 @@ function initHUD() {
   `;
 
   document.body.appendChild(hud);
+  MangaCore.themes.forEach((t,i)=>document.getElementById('studio-theme').add(new Option(t[0],String(i))));MangaCore.layouts.forEach((t,i)=>document.getElementById('studio-layout').add(new Option(t,String(i))));
+  for(const id of ['studio-theme','studio-layout','studio-batch','studio-priority','studio-mask','studio-motion'])document.getElementById(id).addEventListener('change',changeStudio);
+  document.getElementById('studio-center').onclick=()=>chrome.runtime.sendMessage({action:'openOptions'});
+  document.getElementById('studio-bookmark').onclick=async()=>{const els=MangaCore.sourceElements().filter(e=>e.getBoundingClientRect().height>=150),done=els.filter(e=>['true','empty'].includes(e.dataset.translated)).length;const r=await chrome.runtime.sendMessage({action:'studioBookmark',title:document.title,progress:els.length?done/els.length:0});logToHUD(r?.success?'Chapter bookmarked.':r?.error||'Bookmark failed.');};
+  document.getElementById('studio-search').addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.isTrusted)return;const command=e.target.value.trim().toLowerCase();if(command==='start'){if(consent())startTranslation(true);e.target.value='';return;}if(command==='cache'){startTranslation(true,true);e.target.value='';return;}const commands={stop:'ctrl-stop-btn',pause:'ctrl-pause-btn',original:'reader-original-btn',bookmark:'studio-bookmark',settings:'hud-settings-btn',center:'studio-center'};const id=commands[e.target.value.trim().toLowerCase()];if(id)document.getElementById(id)?.click();e.target.value='';});
+  applyStudio();chrome.runtime.sendMessage({action:'getStudioPrefs'}).then(r=>{if(r?.prefs){studioPrefs=MangaCore.studioPrefs(r.prefs);applyStudio();}}).catch(()=>{});
   syncReaderControls();const rev=prefsRevision;chrome.runtime.sendMessage({action:'getReaderPrefs'}).then(r=>{if(rev===prefsRevision&&r?.prefs){Object.assign(readerPrefs,r.prefs);syncReaderControls();}}).catch(()=>{});
   document.getElementById('reader-original-btn').onclick=()=>{showOriginal=!showOriginal;refreshReader();};
   document.getElementById('reader-edit-btn').onclick=()=>{editMode=!editMode;if(editMode)showOriginal=false;refreshReader();};
@@ -830,6 +862,7 @@ async function processQueue(runId, images,chapter=images,numbering=new Map(image
       while (isPaused && live()) await new Promise((r) => setTimeout(r, 300));
       if (!live() || quotaStopped || nextIndex >= images.length) break;
 
+      if(studioPrefs.priority&&!useContext){let best=nextIndex,d=Infinity;for(let i=nextIndex;i<images.length;i++){const r=images[i].getBoundingClientRect();const distance=Math.max(0,r.top-window.innerHeight,-r.bottom);if(distance<d){d=distance;best=i;if(!d)break;}}[images[nextIndex],images[best]]=[images[best],images[nextIndex]];}
       const currentIdx = nextIndex++;
       const img = images[currentIdx];const panelNo=numbering.get(img)||currentIdx+1;
 
@@ -858,7 +891,7 @@ async function processQueue(runId, images,chapter=images,numbering=new Map(image
           api: apiChoice,
           targetLang: targetLang,
           pageUrl: window.location.href,
-          useContext,cacheOnly,
+          useContext,cacheOnly,batch:studioPrefs.batch,
           highDetail: Boolean(document.getElementById("detail-cb")?.checked),
           enableSlicing: Boolean(
             document.getElementById("slice-panels-cb")?.checked
@@ -1059,7 +1092,7 @@ function saveTranslationsState(imgElement) {
       text_type: box.dataset.textType || "dialogue",
       manualBox: box.dataset.manualBox === "true",
       surface:MangaCore.validSurface(Number(box.dataset.surface))?Number(box.dataset.surface):undefined,
-      renderMode:box.dataset.renderMode||undefined
+      renderMode:box.dataset.renderMode||undefined,glyphMask:box.dataset.manualBox!=="true"?JSON.parse(box.dataset.glyphMask||"[]"):undefined
     };
     if (box.dataset.customFontSize) {
       entry.customFontSize = parseFloat(box.dataset.customFontSize);
@@ -1099,6 +1132,11 @@ function fitBubbleElement(boundingBox, textBubble, imgW, imgH) {
   const bg=visual.mode==='cover'?visual.background.replace(/^rgb\(([^)]+)\)$/,'rgba($1,'+Math.min(readerPrefs.opacity,visual.maxOpacity??1)+')'):visual.background;
   textBubble.style.backgroundColor=visual.mode==='cover'&&!visual.background.startsWith('rgb')? (readerPrefs.dark?'rgba(45,52,54,'+readerPrefs.opacity+')':'rgba(255,255,255,'+readerPrefs.opacity+')'):bg;
   textBubble.style.color=visual.color;textBubble.style.fontWeight=visual.stroke?'600':'400';textBubble.style.textShadow=visual.stroke?'0 1px 2px #000,1px 0 #000,-1px 0 #000,0 -1px #000':'none';textBubble.style.borderRadius=['caption','topcaption'].includes(visual.mode)?'4px':'0';
+  const oldMask=boundingBox.querySelector(':scope > .manga-glyph-layer');oldMask?.remove();
+  let maskRows=[];try{maskRows=JSON.parse(boundingBox.dataset.glyphMask||'[]');}catch{}
+  if(studioPrefs.mask&&visual.mode==='cover'&&(boundingBox.dataset.renderMode||readerPrefs.mode)==='smart'&&boundingBox.dataset.manualBox!=='true'&&MangaCore.validMask(maskRows)&&MangaCore.validSurface(Number(boundingBox.dataset.surface))&&readerPrefs.padding===0){
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('manga-glyph-layer');svg.setAttribute('viewBox','0 0 1 1');svg.setAttribute('preserveAspectRatio','none');Object.assign(svg.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none',zIndex:'-1'});const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',MangaCore.polygonMask(maskRows));path.setAttribute('fill',visual.background);path.setAttribute('opacity',String(readerPrefs.opacity));svg.append(path);boundingBox.prepend(svg);boundingBox.style.isolation='isolate';textBubble.style.backgroundColor='transparent';
+  }
   textBubble.style.visibility=visual.mode==='original'&&!editMode?'hidden':'visible';
   boundingBox.style.left=`${(rect.x+rect.width/2)/imgW*100}%`;
   boundingBox.style.top=`${(rect.y+rect.height/2)/imgH*100}%`;
@@ -1413,6 +1451,7 @@ function mountTranslations(imgElement, translations, cropOffset = null) {
     boundingBox.dataset.textType = item.text_type || "dialogue";
     if(MangaCore.validSurface(item.surface))boundingBox.dataset.surface=String(item.surface);
     if(item.renderMode)boundingBox.dataset.renderMode=item.renderMode;
+    if(MangaCore.validMask(item.glyphMask))boundingBox.dataset.glyphMask=JSON.stringify(item.glyphMask);
     if (item.manualBox) boundingBox.dataset.manualBox = "true";
     if (item.customFontSize) boundingBox.dataset.customFontSize = item.customFontSize;
 
@@ -1758,7 +1797,7 @@ async function bakeAndSaveImages(exportFormat) {
         function layout(size){ctx.font=`${visual.stroke?600:400} ${size}px ${customFontFamily}`;return wrapCanvasTextLines(ctx,item.translated,availableW);}
         for(let j=0;j<12;j++){const m=(lo+hi)/2;const lines=layout(m);if(lines.length*m*1.15<=availableH&&lines.every(l=>ctx.measureText(l).width<=availableW))lo=m;else hi=m;}
         const lines=layout(lo),lineHeight=lo*1.15;
-        if(!visual.stroke){ctx.save();ctx.globalAlpha=visual.mode==="cover"?Math.min(readerPrefs.opacity,visual.maxOpacity??1):1;ctx.fillStyle=visual.background;ctx.fillRect(r.x,r.y,r.width,r.height);ctx.restore();}
+        if(!visual.stroke){ctx.save();ctx.globalAlpha=visual.mode==="cover"?Math.min(readerPrefs.opacity,visual.maxOpacity??1):1;ctx.fillStyle=visual.background;if(studioPrefs.mask&&visual.mode==='cover'&&(item.renderMode||readerPrefs.mode)==='smart'&&!item.manualBox&&readerPrefs.padding===0&&MangaCore.validMask(item.glyphMask)&&MangaCore.validSurface(item.surface)){for(let y=0;y<16;y++)for(let x=0;x<16;x++)if(item.glyphMask[y]&(1<<x))ctx.fillRect(r.x+x*r.width/16,r.y+y*r.height/16,r.width/16+.2,r.height/16+.2);}else ctx.fillRect(r.x,r.y,r.width,r.height);ctx.restore();}
         ctx.save();ctx.beginPath();ctx.rect(r.x,r.y,r.width,r.height);ctx.clip();
         ctx.fillStyle=visual.color;ctx.textAlign="center";ctx.textBaseline="middle";
         const startY=r.y+(r.height-lines.length*lineHeight)/2+lineHeight/2;
