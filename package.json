@@ -6,7 +6,9 @@
     "build": "node scripts/build.mjs",
     "build:rust": "node scripts/build-rust.mjs",
     "test": "node --test tests/*.test.cjs",
-    "package": "node scripts/package.mjs"
+    "package": "node scripts/package.mjs",
+    "pretest": "npm run build",
+    "prepackage": "npm run build"
   },
   "devDependencies": {
     "typescript": "^5.8.3"
