@@ -1,5 +1,7 @@
 module.exports=async({ctx,p,worker,assert,checkSix})=>{
   console.log('Picker opened v18.');
+  assert.equal(await p.isChecked('#mp18-local'),false);
+  assert.equal(await p.isChecked('#mp18-long'),true);
   await p.evaluate(()=>{
     document.querySelectorAll('section,canvas').forEach(c=>c.remove());
     const c=document.createElement('canvas');
@@ -163,6 +165,57 @@ module.exports=async({ctx,p,worker,assert,checkSix})=>{
     assert.match(require('node:fs').readFileSync(await liveFile.path(),'utf8'),/train.*station/i);
     assert.equal(await worker.evaluate(()=>globalThis.checks18.length),2);
     console.log('Local Live test with a generated MediaStream and a simulated tab grant passed.');
+    // Keep Gemini traffic entirely inside the disposable worker. The actual
+    // audio worklet, offscreen port, subtitle renderer and SRT exporter run.
+    await worker.evaluate(()=>{
+      globalThis.cloudFrames=0;
+      let resolveInput;
+      const buffered=new Promise(resolve=>resolveInput=resolve);
+      chrome.runtime.onConnect.addListener(port=>{
+        if(!port.name.startsWith('stream18:'))return;
+        let count=0;
+        port.onMessage.addListener(()=>{if(++count===12)resolveInput();});
+      });
+      globalThis.fetchTextWithTimeout=async url=>{
+        if(!url.endsWith('/auth_tokens'))throw Error('Unexpected endpoint');
+        return {ok:true,text:JSON.stringify({name:'fixture'})};
+      };
+      globalThis.WebSocket=class {
+        static OPEN=1;
+        constructor(){
+          this.readyState=1;this.bufferedAmount=0;
+          setTimeout(()=>this.onopen(),20);
+        }
+        send(data){
+          const msg=JSON.parse(data);
+          const emit=body=>this.onmessage({data:JSON.stringify(body)});
+          if(msg.setup){
+            if(!msg.setup.outputAudioTranscription)throw Error('Missing subtitles');
+            return buffered.then(()=>emit({setupComplete:{}}));
+          }
+          const pcm=atob(msg.realtimeInput.audio.data);
+          if(pcm.length!==640)throw Error('Invalid live frame');
+          globalThis.cloudFrames++;
+          if(!this.didSpeak && /[^\x00]/.test(pcm)){
+            this.didSpeak=true;
+            emit({serverContent:{outputTranscription:{text:'The train'}}});
+            emit({serverContent:{outputTranscription:{text:' is here.',finished:true}}});
+          }
+        }
+        close(){this.readyState=3;}
+      };
+    });
+    await p.uncheck('#mp18-local');
+    await p.selectOption('#mp-source','Japanese');
+    await p.click('#mp-live');
+    await p.waitForFunction(()=>/Listening · Gemini Live/.test(document.querySelector('#mp-live-status').textContent));
+    await p.waitForFunction(()=>/^1 lines/.test(document.querySelector('#mp18-count').textContent));
+    await p.click('#mp-live');
+    const [cloudFile]=await Promise.all([p.waitForEvent('download'),p.click('#mp18-export')]);
+    assert.match(require('node:fs').readFileSync(await cloudFile.path(),'utf8'),/The train is here\./);
+    const frames=await worker.evaluate(()=>globalThis.cloudFrames);
+    assert(frames>=12,frames);
+    console.log('Gemini Live simulation, 20 ms audio, initial buffering, incremental captions and SRT passed.',frames,'frames');
   }
   const settings=await ctx.newPage();
   await settings.goto(new URL('../options18.html',worker.url()).href);

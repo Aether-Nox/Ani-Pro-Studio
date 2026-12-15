@@ -25,6 +25,7 @@ function bind18(hud){
   details.className='panel-section';
   details.style.cssText='margin:0 0 8px;font-size:12px';
   details.innerHTML='<summary style="font-weight:bold;cursor:pointer">V18 · Local AI and review</summary>'+
+    (globalThis.__mpGPU?'':'<label><input type="checkbox" id="mp18-long" checked> Optimize long manhwa strips</label><br>')+
     '<label><input id="mp18-deep" type="checkbox"> Check every slice for missed text</label>'+
     '<p>Standard mode checks empty results. Deep scan runs PaddleOCR locally alongside Gemini. One targeted review per slice or timed text batch can add API usage. Scores flag number, name and length issues.</p>'+
     '<p>Choose Edit bubbles, then Repair to reconstruct the selected text area with LaMa. This can take a minute on CPU. Click Undo to remove it. Export to keep it.</p>';
@@ -36,10 +37,38 @@ function bind18(hud){
   direct.style.cssText=speech.style.cssText;
   direct.innerHTML='<input type="checkbox" checked id="mp18-native"> Prefer captions already in the target language<br><small>Timed captions with source set to Auto or the target language. No Gemini request for a matching track.</small>';
   hud.querySelector('#mp-live').before(speech,direct);
+  const names=document.createElement('details');
+  names.style.cssText=speech.style.cssText;
+  names.innerHTML='<summary>Subtitle names · local corrections</summary>'+
+    '<textarea id="mp18-names" aria-label="Voice numbers and subtitle name corrections" maxlength="1600" rows="3" placeholder="1 = Yuna&#10;2 = Haru&#10;Yu-na = Yuna" style="width:100%;box-sizing:border-box"></textarea>'+
+    '<small>Enter a voice number or exact spelling on the left. Applies to display and export in this tab. Check voice numbers each session. For translation guidance use Save terms.</small>';
+  speech.after(names);
   const cast=document.createElement('label');
   cast.innerHTML='Character voices · one per line<textarea id="mp18-cast" rows="3" maxlength="8640" placeholder="Minsu = Gentle with friends, formal with elders" style="width:100%;box-sizing:border-box"></textarea><small>Save terms also saves these profiles. Selected profiles go to Gemini with translation requests.</small>';
   hud.querySelector('#mp18-terms').after(cast);
   if(globalThis.__mpGPU)bindGPU18(hud,speech,cast);
+  else{
+    const speakers=document.createElement('label');
+    speakers.style.cssText=speech.style.cssText;
+    speakers.innerHTML='<input type="checkbox" id="mp18-voices"> Distinguish speakers · experimental<br><small>Live and Look ahead. Local voice matching adds [Voice 1], [Voice 2] when available. Short or overlapping lines may be unlabeled or incorrect. No voice recordings saved.</small>';
+    speech.after(speakers);
+  }
+}
+// Display and export only. Never put user aliases into prompts or the cache.
+function captionNames18(text,rules){
+  if(!rules||!text)return text;
+  const voices=new Map(),spellings=new Map();
+  for(const row of rules.slice(0,1600).split(/\r?\n/).slice(0,32)){
+    const pair=row.split('=').map(s=>s.trim());
+    if(pair.length!==2||pair.some(s=>!s||s.length>48||/[\[\]<>\p{Cc}\p{Cf}]/u.test(s)))continue;
+    if(/^[1-8]$/.test(pair[0]))voices.set(pair[0],pair[1]);
+    else if(/\p{L}/u.test(pair[0]))spellings.set(pair[0],pair[1]);
+  }
+  // Match literal complete names once. Do not cascade replacements.
+  const words=[...spellings.keys()].sort((a,b)=>b.length-a.length).map(w=>w.replace(/[.*+?^$()|[\]{}\\]/g,'\\$&'));
+  const find=words.length?new RegExp('(?<![\\p{L}\\p{N}_])(?:'+words.join('|')+')(?![\\p{L}\\p{N}_])','gu'):null;
+  return text.split(/(\[Voice [1-8]\])/g).map((s,i)=>i%2?
+    (voices.has(s[7])?'['+voices.get(s[7])+']':s):find?s.replace(find,m=>spellings.get(m)):s).join('');
 }
 const repairs18=new WeakMap();
 function shape18(box){

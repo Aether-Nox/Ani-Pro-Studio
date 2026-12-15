@@ -17,8 +17,9 @@ exports.installBaseline=async(root,dir)=>{
 exports.run=async(p,worker)=>{
   p.setDefaultTimeout(30000);
   const gpu=process.env.MANGA_BENCH==='gpu';
-  const compare=gpu||process.env.MANGA_BENCH==='compare';
-  const engines=gpu?[18,'18.gpu']:compare?[17,18]:[process.env.MANGA_BENCH==='v18'?18:17];
+  const layout=process.env.MANGA_BENCH==='strips';
+  const compare=layout||gpu||process.env.MANGA_BENCH==='compare';
+  const engines=layout?['original','optimized']:gpu?[18,'18.gpu']:compare?[17,18]:[process.env.MANGA_BENCH==='v18'?18:17];
   const pages=new Map();
   for(const id of engines){
     const page=pages.size?await p.context().newPage():p;
@@ -46,8 +47,9 @@ exports.run=async(p,worker)=>{
     };
     const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
     await openEngine(tab.id,engine);
-    },id);
-    const version=(await page.innerText('#hud-logs')).match(/Manga Pro (\d+\.\d+\.\d+|18\.gpu)/)[1];
+    },layout?18:id);
+    if(layout)await page.evaluate(enabled=>{document.querySelector('#mp18-long').checked=enabled;},id==='optimized');
+    const version=layout?id:(await page.innerText('#hud-logs')).match(/Manga Pro (\d+\.\d+\.\d+|18\.gpu)/)[1];
     pages.set(id,{page,version});
   }
   for(const gaps of [true,false]){
@@ -74,7 +76,7 @@ exports.run=async(p,worker)=>{
           }
           document.body.append(c);
         }
-      },{gaps,n});
+      },{gaps,n:layout?n*2+Number(id==='optimized'):n});
       await worker.evaluate(()=>{globalThis.requests=0;globalThis.peak=0;});
       const start=performance.now();
       await p.click('#ctrl-start-btn');

@@ -1,5 +1,5 @@
 function bindGPU18(hud,speech,cast){
-  const heading=[...hud.querySelectorAll('strong')].find(el=>el.textContent.trim()==='Manga Pro 18.0');
+  const heading=[...hud.querySelectorAll('strong')].find(el=>el.textContent.trim()==='Manga Pro 18.2');
   if(heading)heading.textContent='Manga Pro 18.gpu';
   const pane=document.createElement('details');
   pane.open=true;
@@ -22,7 +22,6 @@ function bindGPU18(hud,speech,cast){
   local.checked=prefs.local!==false;
   voices.checked=prefs.voices===true;
   long.checked=prefs.long!==false;
-  local.addEventListener('change',()=>{voices.disabled=!local.checked||hud.querySelector('#mp-mode').value==='track';});
   voices.addEventListener('change',e=>{
     if(e.isTrusted&&voices.checked&&local.checked&&prefs.preload!==false)
       void send17({action:'gpuPrepare',voices:true}).catch(()=>{});

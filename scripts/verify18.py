@@ -38,7 +38,7 @@ def verify(tag, expected_hash=None):
                         if not target.startswith(('https:', '#')):
                             assert target in expected, target
         manifest = json.loads(z.read('manifest.json'))
-        assert manifest['version'] == (tag or '18.1.0')
+        assert manifest['version'] == (tag or '18.2.2')
         print(manifest['version'], len(members), 'files verified', fingerprint)
     return expected, manifest
 
@@ -46,6 +46,9 @@ def verify(tag, expected_hash=None):
 original, first = verify('16.8.0', '64153eb244cff3453db66c7b575ce436fadbdda5ee87188e8054fccdec610d9a')
 prior, second = verify('17.1.0', 'aece08acccbf5d3cb335470bb298e542d39bf0e2f71038d30456a4b6ca6db36f')
 stable, _ = verify('18.0.0','e74a4e8f4227feb8ace2a7aed4edaecccbf0e2559774a376aaac789d1b1ff01f')
+prev_gpu, _ = verify('18.1.0','9484c0804582a1dda7dc668ea8f90cc91cecddd0a557ba261082323af7899631')
+previous, _ = verify('18.2.0','1f1e502ae9a3c7d344bd6c8e4a67bb8865bdd629df63b47e73e320da510076de')
+verify('18.2.1','1b0fe8d6e77cce3ec2cc0c90addec9a2c7a6a90ceccd2f83a61210be09548c3a')
 files, current = verify('')
 assert {n for n in original if original[n] != files[n]} == {'manifest.json'}
 assert {n for n in prior if prior[n] != files[n]} == {'manifest.json', 'popup.js', 'popup.css', 'popup.html'}

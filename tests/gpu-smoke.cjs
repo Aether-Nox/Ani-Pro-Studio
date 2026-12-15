@@ -20,7 +20,7 @@ module.exports=async({ctx,p,worker,assert})=>{
       return {ok:true,text:JSON.stringify({candidates:[{finishReason:'STOP',content:{parts:[{text}]}}]})};
     };
   });
-  await choose('local','18.0.0');
+  await choose('local','18.2.2');
   await choose('gpu','18.gpu');
   const settings=await ctx.newPage();
   await settings.goto(new URL('../gpu.html',worker.url()).href);
@@ -86,7 +86,7 @@ module.exports=async({ctx,p,worker,assert})=>{
     assert.match(srt,/\[Voice 1\]/);
     assert.equal(await worker.evaluate(()=>globalThis.gpuCalls.length),1);
   }
-  await choose('local','18.0.0');
-  assert.equal(await p.locator('#mp18-voices').count(),0);
+  await choose('local','18.2.2');
+  assert.equal(await p.isChecked('#mp18-voices'),false);
   console.log('Switch back to regular v18 passed.');
 };

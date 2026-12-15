@@ -101,7 +101,7 @@ async function translateSlice(api,bitmap,x,y,width,height,retry,language,job){
   const scan=job.deepScan&&!retry&&!job.crop?scanTile(image,job):null;
   const generate=()=>apiLimiter.run(()=>callGeminiAPI(image.base64,retry,models,language,job,
     raw=>validatedPieces(raw,api,image.sentWidth,image.sentHeight,retry,language)));
-  const result=job.gpu&&!retry&&!job.crop&&job.owner&&job.run
+  const result=!retry&&!job.crop&&job.owner&&job.run
     ?await sameTile(job,image,api,language,generate):await generate();
   // The API slot above must be released before starting any crop requests.
   const missing=result.missing||[];
@@ -153,6 +153,20 @@ async function translateSlice(api,bitmap,x,y,width,height,retry,language,job){
     if(original)(job.learned??=[]).push(...supportedTerms(result.terms,original,text));
   }
   delete result.terms;
+  // A screenshot may contain the web reader's navigation controls.
+  // Never suppress an isolated direction such as "down" in a story.
+  if(result.translations.length>1&&!job.crop){
+    const source=t=>String(t.original_text||'').replace(/\s+/g,'');
+    const controls=[['맨위로','아래로','자동스크롤'],['一番上へ','下へ','自動スクロール'],['Top','Bottom','Auto-scroll']]
+      .find(group=>group.every(label=>result.translations.some(t=>source(t)===label && t.box_2d?.[1]>750)));
+    const keep=result.translations.filter(t=>{
+      const src=source(t);
+      if(controls && controls.includes(src) && t.box_2d?.[1]>750)return false;
+      if(/^https?:\/\/|^www\./i.test(src))return false;
+      return !(/^\d+$/u.test(src) && src===String(t.translated).trim());
+    });
+    if(keep.length)result.translations=keep;
+  }
   if(bounds && result.translations.length){
     const mapped=mapSliceBoxes({relX:0,relY:offset,sw:width,sh:h},result,width,height);
     // Reject a collapsed box instead of marking the cropped area as empty.

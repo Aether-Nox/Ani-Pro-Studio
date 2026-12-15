@@ -21,7 +21,7 @@ test('GPU release preserves original v18 rollback, pins models and isolates prof
   assert.match(source,/device:'webgpu',dtype:'fp32'/);
   assert.match(fs.readFileSync('popup.html','utf8'),/Use v18\.gpu/);
   const bundle=fs.readFileSync('dist/v18-worker.js','utf8');
-  assert.match(bundle,/job\.gpu&&request.boost!==false&&!validReq.highDetail/);
+  assert.match(bundle,/job\.boost=request.boost!==false&&!validReq.highDetail/);
   assert.match(bundle,/gpu18-fast/);
   assert.match(bundle,/function sameTile/);
 });

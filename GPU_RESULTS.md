@@ -45,7 +45,7 @@ Both browsers also passed profile hint rendering, one-request reuse for three id
 
 ## Release integrity
 
-The [GPU ZIP](release/Manga-Pro-store.zip) contains 90 runtime files (1,145,585,150 bytes). Its SHA-256 is `9484c0804582a1dda7dc668ea8f90cc91cecddd0a557ba261082323af7899631`. Verification also matched the v16.8 and v17.1 engines to their archived bytes. The manifest and shared version picker changed. Standard v18 shares parts of its runtime with the GPU option. The [standalone v18.0.0 build](release/Manga-Pro-18.0.0.zip) retains its original checksum.
+The [GPU ZIP](release/Manga-Pro-18.1.0.zip) contains 90 runtime files (1,145,585,150 bytes). Its SHA-256 is `9484c0804582a1dda7dc668ea8f90cc91cecddd0a557ba261082323af7899631`. Verification also matched the v16.8 and v17.1 engines to their archived bytes. The manifest and shared version picker changed. Standard v18 shares parts of its runtime with the GPU option. The [standalone v18.0.0 build](release/Manga-Pro-18.0.0.zip) retains its original checksum.
 
 ## Reproduction
 
