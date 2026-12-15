@@ -3,20 +3,45 @@
 function voiceNumber(centers,vector){
   if(!Array.isArray(vector)||vector.length!==256||!vector.every(Number.isFinite)||
      Math.abs(Math.hypot(...vector)-1)>.02)return 0;
-  const ranked=centers.map((v,i)=>({i,sim:v.reduce((n,x,j)=>n+x*vector[j],0)})).sort((a,b)=>b.sim-a.sim);
+  const dot=v=>v.reduce((n,x,j)=>n+x*vector[j],0);
+  // The first reference can be a short greeting. Keep several independent
+  // samples, without letting a lone borderline match change the centroid.
+  const banks=centers.voiceBanks??=[];
+  const ranked=centers.map((v,i)=>{
+    const anchor=dot(v);
+    const history=banks[i]||[];
+    const support=Math.max(-1,...history.map(dot));
+    return {i,anchor,support,sim:Math.max(anchor,support*.92)};
+  }).sort((a,b)=>b.sim-a.sim);
   const best=ranked[0];
-  if(!best||best.sim<.35){
+  if(!best||best.sim<.20){
     if(centers.length>=8)return 0;
     centers.push(vector.slice());
     return centers.length;
   }
-  if(best.sim<.54||best.sim-(ranked[1]?.sim??-1)<.08)return 0;
-  if(best.sim>.62){
-    const next=centers[best.i].map((x,i)=>x*.8+vector[i]*.2);
+  const margin=best.sim-(ranked[1]?.sim??-1);
+  const rival=Math.max(-1,...ranked.slice(1).map(r=>r.anchor));
+  if(margin<.10 || rival>=.32 && best.anchor-rival<.10)return 0;
+  const separated=ranked.length>1 && best.sim>=.39 && margin>=.19;
+  const corroborated=best.support>=.54 && best.anchor>=.21 && margin>=.15;
+  const confident=best.anchor>=.54 || separated || corroborated;
+  if(best.anchor>=.37 && margin>=.17 && (best.anchor>=.50 || ranked.length===1 || corroborated)){
+    const history=banks[best.i]??=[];
+    history.push(vector.slice());
+    if(history.length>5)history.shift();
+  }
+  if(!confident)return 0;
+  if(best.anchor>.48 || corroborated){
+    const next=centers[best.i].map((x,i)=>x*.75+vector[i]*.25);
     const norm=Math.hypot(...next);
     centers[best.i]=next.map(x=>x/norm);
   }
   return best.i+1;
+}
+function voiceAt18(session,at){
+  const near=(session.voiceHistory||[]).filter(r=>r.started<=at+280 && r.ended>=at-180);
+  const labels=new Set(near.map(r=>r.number));
+  return labels.size===1?[...labels][0]:0;
 }
 function labelCues(session,cues,windows){
   if(!windows?.length||!cues.length)return cues;

@@ -26,7 +26,7 @@ test('v17.1 archive and all older engine assets are byte-for-byte intact',()=>{
     if(!['manifest.json','popup.html','popup.css','popup.js'].includes(name))assert.equal(hash(name),expected,name);
   }
   const m=JSON.parse(read('manifest.json'));
-  assert.equal(m.version,'18.1.0');
+  assert.equal(m.version,'18.2.2');
   assert.match(read('dist/core18.js'),/open\('manga-pro-v18'/);
   assert.match(read('popup.html'),/Use v18/);
   for(const f of ['tri','inference18','v18-content','v18-worker','options18','reader18','studio-options18','memory-options18'])

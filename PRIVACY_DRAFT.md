@@ -25,3 +25,11 @@ The extension stores local aggregate analytics, reading progress and optional ex
 V18.gpu checks the local WebGPU adapter and can preload bundled Whisper Small on a video page. Preloading reads no tab audio. The settings test uses a bundled synthetic recording. Audio capture still requires confirmation. Local recognition is on by default and can fall back to local Whisper Base. Cloud audio requires selecting cloud processing and confirming it.
 
 Optional voice labels use WeSpeaker to compare short audio segments locally. Voice vectors remain in session memory. The extension does not save them or send them to Gemini. Anonymous labels can appear in saved subtitles, exports and previous lines used for translation context. Visual descriptions entered with a character profile are saved with series data and included in applicable Gemini requests. Avoid sensitive descriptions. GPU preferences are stored in the browser.
+
+## Gemini Live in v18.2
+
+After confirmation, the extension captures all sound in the selected tab and opens the Gemini connection in parallel. During connection setup or congestion it retains up to 1.2 seconds of recent unsent audio in memory. It clears pending audio on a seek and discards session data on Stop. The local speaker and speech modes use a separate port. Silence or missing local results never authorize cloud audio. A timed caption retry may send a small set of affected lines and their immediate neighboring text for context.
+
+## Optional speaker labels in v18.2.1
+
+Standard v18 also supports local voice matching in Live and Look ahead. If you enable it with Gemini, the confirmed cloud session still sends audio to Gemini. Voice vectors remain in memory for the session and are never uploaded. Labels such as [Voice 1] may appear in saved captions, exports and translation context. Timed tracks skip voice analysis.

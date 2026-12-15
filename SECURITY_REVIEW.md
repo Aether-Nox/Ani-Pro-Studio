@@ -28,3 +28,7 @@ The offscreen extension page checks the extension sender and rejects requests fr
 The GPU option shares v18 settings, storage and series memory. It adds no manifest permissions. Local model loading uses packaged files with build-time hash checks. Production speech recognition has no remote model fallback. The synthetic speech test runs from the extension GPU settings page. Local transcription can still send recognized text to Gemini for translation. Confirmed cloud audio processing remains a separate choice.
 
 Preload can consume GPU memory before audio capture begins. Optional WeSpeaker vectors and cluster centers are session data. Exported or cached labels can persist. Profile appearance descriptions count as prompt data. Gemini's proposed speaker index is restricted to the selected list. Uncertain matches should be treated as suggestions. In-memory request reuse is limited to the same run, tab, frame and request context. Optional browser launchers are external to the extension and set a process-wide GPU preference for the browser session.
+
+## v18.2 audio
+
+The shared v18 offscreen document now hosts either a local tab capture or a confirmed cloud capture. The service worker rejects audio from tabs, unrelated sessions and stale seek epochs. The 40 ms cloud worklet runs inside the extension and is not exposed to websites. An unsent queue is limited to 30 frames. The model lookup time budget and the last working subtitle key order are transient session behavior. They create no stored key restrictions.

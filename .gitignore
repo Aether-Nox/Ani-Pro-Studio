@@ -20,3 +20,8 @@ __pycache__/
 
 # Local project tree snapshot
 PROJECT_TREE.md
+
+# Local API credentials
+.env
+.env.*
+!.env.example

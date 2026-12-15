@@ -23,10 +23,19 @@ async function localLines(session,window,signal){
 }
 function deliver18(session,window,cues){
   if(session.voices)cues=cues.map(c=>c.voice?{...c,text:'[Voice '+c.voice+'] '+c.text}:c);
+  if(session.mode!=='track'){
+    session.emptyWindows=cues.length?0:(session.emptyWindows||0)+1;
+  }
+  const hint=session.emptyWindows>=2?(session.local?
+    'No Whisper dialogue · stop and uncheck local speech to try Gemini':
+    'No dialogue returned · check spoken language or try Live tab audio'):null;
   if(session.mode==='live'){
+    if(hint&&session.emptyWindows===2)session.ui.postMessage({hint});
+    if(cues.length&&session.silent)session.ui.postMessage({message:'Listening · local Whisper'});
+    session.silent=!!hint;
     const text=cues.map(c=>c.text).join(' ');
     if(text)session.ui.postMessage({text,finished:true});
-  }else session.ui.postMessage({id:window.id,cues});
+  }else session.ui.postMessage({id:window.id,cues,...(hint?{hint}:{})});
 }
 async function liveCapture18(session,cloud=false){
   // Stop releases the capture port. This shared page can also own an
@@ -35,10 +44,14 @@ async function liveCapture18(session,cloud=false){
   if(liveSession!==session)return;
   const streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:session.tabId});
   if(liveSession!==session)return;
-  const response=await chrome.runtime.sendMessage({action:'listen18',streamId,id:session.id,cloud});
+  const response=await chrome.runtime.sendMessage({action:'listen18',streamId,id:session.id,cloud,voices:!!session.voices});
   if(liveSession!==session)return;
   if(!response?.success||!session.audio)throw Error('Capture failed');
   if(session.epoch)session.audio.postMessage({epoch:session.epoch});
+  if(cloud){
+    session.capturing=true;
+    if(session.ready)session.ui.postMessage({message:'Listening · Gemini Live · '+session.language});
+  }
   if(!cloud)session.ui.postMessage({message:'Listening · local Whisper'});
 }
 function audioPort18(port){

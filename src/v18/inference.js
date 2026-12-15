@@ -76,9 +76,9 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   capture18(message).then(()=>reply({success:true}),()=>reply({success:false}));
   return true;
 });
-async function capture18({id,streamId,cloud=false}){
+async function capture18({id,streamId,cloud=false,voices=false}){
   const port=chrome.runtime.connect({name:(cloud?'stream18:':'listen18:')+id});
-  let media,ctx,closed=false,epoch=0,frames=[],seq=0,quiet=0;
+  let firstFrame=0,media,ctx,closed=false,epoch=0,frames=[],seq=0,quiet=0,matching=false;
   function close(){
     if(closed)return;
     closed=true;
@@ -87,7 +87,7 @@ async function capture18({id,streamId,cloud=false}){
     port.disconnect();
   }
   port.onDisconnect.addListener(close);
-  port.onMessage.addListener(m=>{epoch=m.epoch;frames=[];quiet=0;});
+  port.onMessage.addListener(m=>{epoch=m.epoch;frames=[];quiet=0;firstFrame=0;});
   try{
     media=await navigator.mediaDevices.getUserMedia({
       audio:{mandatory:{chromeMediaSource:'tab',chromeMediaSourceId:streamId}},video:false});
@@ -106,7 +106,31 @@ async function capture18({id,streamId,cloud=false}){
       if(cloud){
         const bytes=new Uint8Array(data);
         const encoded=bytes.toBase64?.()??btoa(String.fromCharCode(...bytes));
-        port.postMessage({epoch,data:encoded,audible:new Int16Array(data).some(s=>Math.abs(s)>90)});
+        const audible=new Int16Array(data).some(s=>Math.abs(s)>90);
+        port.postMessage({epoch,data:encoded,audible});
+        if(voices){
+          if(audible||frames.length){
+            if(!frames.length)firstFrame=Date.now()-20;
+            frames.push(data);
+          }
+          quiet=audible?0:quiet+1;
+          if(frames.length>=90||quiet>=12){
+            if(frames.length>=60 && !matching){
+              const clipEpoch=epoch,started=firstFrame,ended=Date.now()-quiet*20;
+              matching=true;
+              void infer18({kind:'voice',wav:captionWav(frames)}).then(result=>{
+                if(!closed && clipEpoch===epoch && result.rows?.length===1)
+                  port.postMessage({epoch,started,ended,voice:result.rows[0].vector});
+              }).catch(()=>{}).finally(()=>{matching=false;});
+            }
+            // Do not discard a whole speech window if the voice worker is busy.
+            if(matching && quiet<12 && frames.length>=90){
+              frames=frames.slice(-15);
+              firstFrame=Date.now()-300;
+            }else frames=[];
+            quiet=0;
+          }
+        }
         return;
       }
       frames.push(data);

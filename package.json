@@ -1,6 +1,6 @@
 {
   "name": "manga-pro-16",
-  "version": "18.1.0",
+  "version": "18.2.2",
   "private": true,
   "scripts": {
     "build": "node scripts/build.mjs",

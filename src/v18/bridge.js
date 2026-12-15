@@ -146,7 +146,7 @@ function paintMessage(request,sender,sendResponse){
 function shortPrompt(language){
   return buildTranslationPrompt(language).replaceAll('"original_text"','"s"')
     .replaceAll('"translated"','"t"').replaceAll('text_type','k')+
-    '\nUse s for exact source text, t for translation and k for dialogue or sfx. Preserve numbers, negation, and relationships. Do not guess a subject or gender when Japanese or Korean leaves it implicit.';
+    '\nUse s for exact source text, t for translation and k for dialogue or sfx. Preserve numbers, negation, and relationships. Do not guess a subject or gender when Japanese or Korean leaves it implicit. Exclude browser controls, URLs, credits, watermarks and standalone decorative numbers, but preserve all numbers within dialogue, narrative and meaningful signs.';
 }
 function compactSchema(schema){
   const item=schema.properties.translations.items;
