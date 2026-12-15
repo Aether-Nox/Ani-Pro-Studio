@@ -1,0 +1,7 @@
+# Manga Pro 16.4.5 — manual local quota reset
+
+Apply over 16.4.4 (not a standalone full installation). Stop translations, extract into the existing extension root, run npm run build and npm test, reload the extension in chrome://extensions, and reopen the Control Center.
+
+Overview and Credentials now contain **Reset local quota pause**. Confirm in AI Studio that the selected project's quota has recovered before using it. The operation clears only the local selected-project gate, or the temporary-session unassigned gate, and any older global legacy cooldown only after explicit confirmation. Other independently stored project cooldowns remain intact. No network generation or model-list request is performed by the reset itself. It does not replenish provider quotas. Press Start afterward. Concurrency resumes at one slot, persisted across worker restarts; normal success-based recovery increases concurrency. A new 429 reinstates the normal cooldown. Repeated manual resets are limited to one per five minutes across projects, persisted in local storage. Active jobs and untrusted web senders cannot reset a cooldown. Storage failure does not report a successful reset.
+
+The patch leaves credentials, vault contents, analytics, cache, Rust source/binary, icons, and WASM configuration untouched. The package contains updated source, runtime background script, options UI, manifest/package versions, tests and this note. 56 automated tests passed in Node 22 / TypeScript 5.8; no live Gemini or installed Chrome verification was performed.

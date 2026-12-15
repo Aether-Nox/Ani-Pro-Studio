@@ -1,9 +1,10 @@
 {
   "name": "manga-pro-16",
-  "version": "16.3.0",
+  "version": "18.1.0",
   "private": true,
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:rust17": "node scripts/build-rust17.mjs",
     "build:rust": "node scripts/build-rust.mjs",
     "test": "node --test tests/*.test.cjs",
     "package": "node scripts/package.mjs",

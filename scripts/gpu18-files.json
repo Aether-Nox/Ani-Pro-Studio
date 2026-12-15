@@ -1,0 +1,15 @@
+{
+  "vendor/gpu18/NOTICE.md": "5a019744f102c401390be43254b1f3cb1c3a40125edba34b727289356f9a4bda",
+  "vendor/gpu18/sample.wav": "84f87fff3ec8569f0ef1b6f4111565315a619a696fbf4dfebddd88f4bfbf2657",
+  "vendor/gpu18/speaker/onnx/model.onnx": "3955447b0499dc9e0a4541a895df08b03c69098eba4e56c02b5603e9f7f4fcbb",
+  "vendor/gpu18/whisper-small/added_tokens.json": "ce949fe720c14311cb6c446e69cfe340dc669d7b006077a6feed6ae571dd7e88",
+  "vendor/gpu18/whisper-small/config.json": "5a6429d21d7a3379dd0861b74510f9f7076f32b563bffc9fcb072482d55ab3be",
+  "vendor/gpu18/whisper-small/generation_config.json": "0b7407a4e53a677f826e03c75d409e6f830663932bf43dda3b08c5efa2223279",
+  "vendor/gpu18/whisper-small/normalizer.json": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd",
+  "vendor/gpu18/whisper-small/onnx/decoder_model_merged.onnx": "d10d6344aed18c88a4c4798f9269caae63e4c2b5d2d39942c9438a3d83252df9",
+  "vendor/gpu18/whisper-small/onnx/encoder_model.onnx": "1648ad8201a323887193b4a58f2c3f1d8220bff9af277994debc5c4a7e9f7702",
+  "vendor/gpu18/whisper-small/preprocessor_config.json": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d",
+  "vendor/gpu18/whisper-small/special_tokens_map.json": "e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691",
+  "vendor/gpu18/whisper-small/tokenizer.json": "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566",
+  "vendor/gpu18/whisper-small/tokenizer_config.json": "2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce"
+}

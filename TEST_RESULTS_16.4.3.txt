@@ -1,0 +1,341 @@
+
+> manga-pro-16@16.4.3 pretest
+> npm run build
+
+
+> manga-pro-16@16.4.3 build
+> node scripts/build.mjs
+
+Build complete. Rust/WASM file absent (TypeScript fallback).
+
+> manga-pro-16@16.4.3 test
+> node --test tests/*.test.cjs
+
+TAP version 13
+# Subtest: strict box validation
+ok 1 - strict box validation
+  ---
+  duration_ms: 1.063315
+  type: 'test'
+  ...
+# Subtest: invalid translations discarded, text bounded, editing fields preserved
+ok 2 - invalid translations discarded, text bounded, editing fields preserved
+  ---
+  duration_ms: 0.368993
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: content digest differentiates equal-length images
+ok 3 - content digest differentiates equal-length images
+  ---
+  duration_ms: 9.559033
+  type: 'test'
+  ...
+# Subtest: flat gutter nearest target; textured row avoided
+ok 4 - flat gutter nearest target; textured row avoided
+  ---
+  duration_ms: 0.65246
+  type: 'test'
+  ...
+# Subtest: invalid dimensions handled without reading out of bounds
+ok 5 - invalid dimensions handled without reading out of bounds
+  ---
+  duration_ms: 0.132434
+  type: 'test'
+  ...
+# Subtest: manifest on-demand only, no audio or broad mandatory access
+ok 6 - manifest on-demand only, no audio or broad mandatory access
+  ---
+  duration_ms: 0.289796
+  type: 'test'
+  ...
+# Subtest: PDF export writes correct header, xref offset and object count
+ok 7 - PDF export writes correct header, xref offset and object count
+  ---
+  duration_ms: 1.648035
+  type: 'test'
+  ...
+# Subtest: worker script registers listeners and rejects untrusted key writes
+ok 8 - worker script registers listeners and rejects untrusted key writes
+  ---
+  duration_ms: 7.01459
+  type: 'test'
+  ...
+# Subtest: overlap metric and high-detail tile coverage
+ok 9 - overlap metric and high-detail tile coverage
+  ---
+  duration_ms: 0.53719
+  type: 'test'
+  ...
+# Subtest: bubble geometry covers all original lines and remains inside image
+ok 10 - bubble geometry covers all original lines and remains inside image
+  ---
+  duration_ms: 0.416273
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: parallel jobs isolate cancellation and enforce decoded memory budget
+ok 11 - parallel jobs isolate cancellation and enforce decoded memory budget
+  ---
+  duration_ms: 102.049678
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Gemini quota: rate or capacity limit ; project cooldown 71 s; API concurrency 1
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: image scheduler actually allows three overlapping tasks
+ok 12 - image scheduler actually allows three overlapping tasks
+  ---
+  duration_ms: 32.913655
+  type: 'test'
+  ...
+# Subtest: uniform color perimeter accepted, artwork and alpha rejected
+ok 13 - uniform color perimeter accepted, artwork and alpha rejected
+  ---
+  duration_ms: 1.212955
+  type: 'test'
+  ...
+# Subtest: smart rendering preserves artwork and uses actual sampled color
+ok 14 - smart rendering preserves artwork and uses actual sampled color
+  ---
+  duration_ms: 0.210459
+  type: 'test'
+  ...
+# Subtest: tight geometry no default expansion, padding bounded, styles persist
+ok 15 - tight geometry no default expansion, padding bounded, styles persist
+  ---
+  duration_ms: 0.7272
+  type: 'test'
+  ...
+# Subtest: quota hints honor RetryInfo, Retry-After and daily/zero quota classification
+ok 16 - quota hints honor RetryInfo, Retry-After and daily/zero quota classification
+  ---
+  duration_ms: 16.766376
+  type: 'test'
+  ...
+# Subtest: 429 opens shared cooldown, lowers concurrency and rejects jobs without enough time
+ok 17 - 429 opens shared cooldown, lowers concurrency and rejects jobs without enough time
+  ---
+  duration_ms: 2.234777
+  type: 'test'
+  ...
+# Subtest: admission releases exactly once and cancellation stops a waiting job
+ok 18 - admission releases exactly once and cancellation stops a waiting job
+  ---
+  duration_ms: 1.765888
+  type: 'test'
+  ...
+# Subtest: all manifest icon files exist and PNG dimensions match declarations
+ok 19 - all manifest icon files exist and PNG dimensions match declarations
+  ---
+  duration_ms: 0.539714
+  type: 'test'
+  ...
+# Subtest: successful requests recover concurrency gradually after rate-limit cooldown
+ok 20 - successful requests recover concurrency gradually after rate-limit cooldown
+  ---
+  duration_ms: 2.459959
+  type: 'test'
+  ...
+# Subtest: multiple imported keys deduplicate and automatic assignment distributes panels
+ok 21 - multiple imported keys deduplicate and automatic assignment distributes panels
+  ---
+  duration_ms: 2.210762
+  type: 'test'
+  ...
+# Subtest: daily cooldown computes next Pacific midnight across winter and daylight saving
+ok 22 - daily cooldown computes next Pacific midnight across winter and daylight saving
+  ---
+  duration_ms: 14.124839
+  type: 'test'
+  ...
+# Subtest: only complete or independently confirmed empty slices are reusable
+ok 23 - only complete or independently confirmed empty slices are reusable
+  ---
+  duration_ms: 1.37306
+  type: 'test'
+  ...
+# Subtest: successful tile is checkpointed before quota stop and reused on subsequent run
+ok 24 - successful tile is checkpointed before quota stop and reused on subsequent run
+  ---
+  duration_ms: 5.052462
+  type: 'test'
+  ...
+# Subtest: new artwork modes never force white coverage over textured art
+ok 25 - new artwork modes never force white coverage over textured art
+  ---
+  duration_ms: 0.121719
+  type: 'test'
+  ...
+# Subtest: plain text and sectioned key imports preserve all unique Gemini keys
+ok 26 - plain text and sectioned key imports preserve all unique Gemini keys
+  ---
+  duration_ms: 0.863651
+  type: 'test'
+  ...
+# Subtest: cache-only reconstruction restores saved slices without making generation calls
+ok 27 - cache-only reconstruction restores saved slices without making generation calls
+  ---
+  duration_ms: 1.452727
+  type: 'test'
+  ...
+# Subtest: cache backup rejects arbitrary keys, malformed geometry and partial completed panels
+ok 28 - cache backup rejects arbitrary keys, malformed geometry and partial completed panels
+  ---
+  duration_ms: 0.484062
+  type: 'test'
+  ...
+# Subtest: AQ and AIza mixed imports accept new authentication format and reject malformed tokens
+ok 29 - AQ and AIza mixed imports accept new authentication format and reject malformed tokens
+  ---
+  duration_ms: 0.711507
+  type: 'test'
+  ...
+# Subtest: all sixteen distinct themes and six layouts; reject out of range preferences
+ok 30 - all sixteen distinct themes and six layouts; reject out of range preferences
+  ---
+  duration_ms: 1.472075
+  type: 'test'
+  ...
+# Subtest: vault encrypts, decrypts, rejects wrong passphrase, tampering and malformed KDF parameters
+ok 31 - vault encrypts, decrypts, rejects wrong passphrase, tampering and malformed KDF parameters
+  ---
+  duration_ms: 518.553984
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: vault randomizes salt and IV
+ok 32 - vault randomizes salt and IV
+  ---
+  duration_ms: 256.257478
+  type: 'test'
+  ...
+# Subtest: perceptual candidate distance; no collision guarantee
+ok 33 - perceptual candidate distance; no collision guarantee
+  ---
+  duration_ms: 0.667682
+  type: 'test'
+  ...
+# Subtest: sparse glyph mask, boundary clipping, polygon path; uniform/complex areas fail closed
+ok 34 - sparse glyph mask, boundary clipping, polygon path; uniform/complex areas fail closed
+  ---
+  duration_ms: 14.227496
+  type: 'test'
+  ...
+# Subtest: glyph mask survives cache cleaning; oversized mask rejected
+ok 35 - glyph mask survives cache cleaning; oversized mask rejected
+  ---
+  duration_ms: 0.374431
+  type: 'test'
+  ...
+# Subtest: batch mapping rejects missing, duplicate and foreign IDs
+ok 36 - batch mapping rejects missing, duplicate and foreign IDs
+  ---
+  duration_ms: 0.378456
+  type: 'test'
+  ...
+# Subtest: worker actually combines 3 images in one request and maps reordered response
+ok 37 - worker actually combines 3 images in one request and maps reordered response
+  ---
+  duration_ms: 5.792141
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: vault worker migrates plaintext and locks without leaving session keys; page cannot unlock
+ok 38 - vault worker migrates plaintext and locks without leaving session keys; page cannot unlock
+  ---
+  duration_ms: 281.637946
+  type: 'test'
+  ...
+# Subtest: production package source allowlist excludes source, tests, local keys and development files
+ok 39 - production package source allowlist excludes source, tests, local keys and development files
+  ---
+  duration_ms: 0.885172
+  type: 'test'
+  ...
+# Subtest: V16.4 preference presets, boundary cache, bounded checkpoints and partial-first scheduling
+ok 40 - V16.4 preference presets, boundary cache, bounded checkpoints and partial-first scheduling
+  ---
+  duration_ms: 0.898973
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: saved credentials take priority and public status exposes real counts without secrets
+ok 41 - saved credentials take priority and public status exposes real counts without secrets
+  ---
+  duration_ms: 14.894432
+  type: 'test'
+  ...
+# [Manga Pro] Gemini quota: daily quota ; project cooldown 50510 s; API concurrency 1
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: explicit project selection shares cooldown, skips invalid keys and cannot regroup blocked credentials
+ok 42 - explicit project selection shares cooldown, skips invalid keys and cannot regroup blocked credentials
+  ---
+  duration_ms: 51.199551
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: invalid credential rotates within selected project, no rotation on quota stop
+ok 43 - invalid credential rotates within selected project, no rotation on quota stop
+  ---
+  duration_ms: 3.293055
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: resume policy requires optional host permission, exact chapter and trusted options to disable
+ok 44 - resume policy requires optional host permission, exact chapter and trusted options to disable
+  ---
+  duration_ms: 2.497213
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: restore recovery matches exact content and target language across old processing profiles only
+ok 45 - restore recovery matches exact content and target language across old processing profiles only
+  ---
+  duration_ms: 18.691747
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: recovery distinguishes partial records, saved tile layouts and database errors
+ok 46 - recovery distinguishes partial records, saved tile layouts and database errors
+  ---
+  duration_ms: 8.14349
+  type: 'test'
+  ...
+# Subtest: chapter translation preferences survive checkpoint validation
+ok 47 - chapter translation preferences survive checkpoint validation
+  ---
+  duration_ms: 0.248285
+  type: 'test'
+  ...
+# [Manga Pro] Processing core: TypeScript fallback
+# Subtest: AQ credentials survive worker import, encrypted vault, lock and unlock
+ok 48 - AQ credentials survive worker import, encrypted vault, lock and unlock
+  ---
+  duration_ms: 305.831017
+  type: 'test'
+  ...
+# Subtest: six mixed keys persist; invalid or mismatched import does not replace saved list
+ok 49 - six mixed keys persist; invalid or mismatched import does not replace saved list
+  ---
+  duration_ms: 543.455603
+  type: 'test'
+  ...
+1..49
+# tests 49
+# suites 0
+# pass 49
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2089.287084

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Manga Pro · GPU</title><link rel="stylesheet" href="gpu.css"></head>
+<body><main>
+<header><img alt="" src="icons/icon48.png" width="40" height="40"><strong>Manga Pro</strong><a href="options18.html">v18 Control Center</a></header>
+<p class="eyebrow">GPU</p><h1>v18.gpu</h1>
+<p>Open the extension on a video or chapter and choose <b>Use v18.gpu</b>. Your other versions keep their own behavior.</p>
+<section class="hardware">
+<h2 id="adapter">Checking WebGPU…</h2>
+<p id="hint"></p>
+<button id="warm" disabled>Load Whisper Small and test speech</button>
+<output id="result" aria-live="polite">Uses one bundled English sample. No tab capture or API call.</output>
+</section>
+<section><h2>Subtitles</h2>
+<label><input type="checkbox" id="local" checked>Use local Whisper Small for Live and Look ahead</label>
+<p>Whisper Base on CPU is the fallback. For offline captions, choose the same spoken and target language. Otherwise Gemini translates the transcript. Turn local recognition off to use Gemini audio instead.</p>
+<label><input type="checkbox" id="preload" checked>Preload Whisper when opening a video page in v18.gpu</label>
+<p>Starts loading the model before you press Start. Audio capture still requires confirmation. The idle model is released after five minutes.</p>
+<label><input type="checkbox" id="voices">Show anonymous speaker labels</label>
+<p>WeSpeaker compares voices on this device during a session. Labels can change or be wrong when voices overlap. Audio and voice profiles are never saved. Exported or cached captions can contain labels.</p>
+</section>
+<section><h2>Manhwa</h2>
+<label><input type="checkbox" id="long" checked>Fit more continuous artwork into each request</label>
+<p>Keep the original width and overlap. Switch on High detail in the reader for dense pages. Gemini still reads and translates each image.</p>
+<p>Under Series memory, include visual clues for recurring characters. For example, enter <b>Minsu | round glasses, red scarf = formal with elders</b>. Matched names appear in bubble tooltips. Selected profiles accompany translation requests.</p>
+</section>
+<output id="saved" aria-live="polite"></output>
+<script src="dist/gpu-settings.js"></script>
+</main></body></html>

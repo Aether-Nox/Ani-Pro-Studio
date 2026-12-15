@@ -1,15 +1,85 @@
 // content.js
+// Only accept progress for this exact request and this document.
+const panelProgress = new Map();
+function startPanelProgress(img,src,panelNo,live){
+  const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
+  const started=Date.now();
+  const row=document.createElement('div');
+  document.getElementById('mp-panel-progress')?.appendChild(row);
+  let sequence=0,stage='Reading image',done=0,total=0,calls=0,preview=null;
+  const current=()=>live() && img.isConnected && getRealImageSrc(img)===src;
+  function draw(){
+    const details=total?done+'/'+total+' slices':stage;
+    const attempts=calls?' · '+calls+' API '+(calls===1?'call':'calls'):'';
+    row.textContent='Panel '+panelNo+' · '+details+attempts+' · '+Math.floor((Date.now()-started)/1000)+'s';
+  }
+  function removePreview(){
+    if(!preview)return;
+    preview.remove();
+    if(img._linkedOverlay===preview){
+      delete img._linkedOverlay;
+      mountedOverlays.delete(img);
+      overlayResize.unobserve(img);
+    }
+    preview=null;
+  }
+  function receive(msg){
+    if(!current() || msg.sequence<=sequence)return;
+    sequence=msg.sequence;
+    stage=msg.stage??stage;
+    total=msg.total??total;
+    done=msg.done??done;
+    calls=msg.calls??calls;
+    draw();
+    // A preview cannot replace manual edits, be exported or mark a panel complete.
+    if(!msg.preview?.length || (img._linkedOverlay && img._linkedOverlay!==preview))return;
+    mountTranslations(img,msg.preview,null,true);
+    preview=img._linkedOverlay;
+    preview.inert=true;
+    preview.dataset.mpPreview='true';
+  }
+  draw();
+  const clock=setInterval(()=>{
+    if(!current())finish();
+    else draw();
+  },1000);
+  function finish(){
+    clearInterval(clock);
+    panelProgress.delete(id);
+    row.remove();
+    removePreview();
+  }
+  const progress={id,receive,finish};
+  panelProgress.set(id,progress);
+  return progress;
+}
+
 chrome.runtime.onMessage.addListener((request, sender, respond) => {
+  if(request.action==='panelProgress' && sender.id===chrome.runtime.id){
+    panelProgress.get(request.progressId)?.receive(request);
+    return;
+  }
   if (request.action === "initTranslation" && sender.id === chrome.runtime.id) { const hud=document.getElementById("gemini-manga-hud"); if(request.toggle&&hud&&!hud.hidden){hideReaderHUD();}else initHUD(); respond({success:true}); }
 });
 
 let studioPrefs=MangaCore.studioPrefs({});
-function applyStudio(){const hud=document.getElementById('gemini-manga-hud');if(!hud)return;MangaCore.applyTheme(hud,studioPrefs);const mascot=hud.querySelector('#studio-symbol');if(mascot)mascot.textContent=MangaCore.themes[studioPrefs.theme][5];for(const [id,v] of Object.entries({'studio-theme':studioPrefs.theme,'studio-layout':studioPrefs.layout,'studio-batch':studioPrefs.batch,'studio-priority':studioPrefs.priority,'studio-mask':studioPrefs.mask,'studio-motion':studioPrefs.reducedMotion})){const e=document.getElementById(id);if(e){if(e.type==='checkbox')e.checked=v;else e.value=String(v);}}refreshReader();}
-function changeStudio(){studioPrefs=MangaCore.studioPrefs({theme:Number(document.getElementById('studio-theme').value),layout:Number(document.getElementById('studio-layout').value),batch:document.getElementById('studio-batch').checked,priority:document.getElementById('studio-priority').checked,mask:document.getElementById('studio-mask').checked,reducedMotion:document.getElementById('studio-motion').checked});applyStudio();chrome.runtime.sendMessage({action:'setStudioPrefs',prefs:studioPrefs}).catch(()=>{});}
-const readerPrefs={mode:'smart',sfx:'outline',font:.75,opacity:1,padding:0,dark:false,workers:3};
+const mpIcons={tools:'M4 20 16 8M12 4l1.5 3.5L17 9l-3.5 1.5L12 14l-1.5-3.5L7 9l3.5-1.5L12 4ZM19 3v4m-2-2h4M4 5v4M2 7h4',settings:'M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-5 1v4',minimize:'M5 12h14',close:'M6 6l12 12M18 6 6 18'};
+function updateToolbar(){const hud=document.getElementById('gemini-manga-hud');if(!hud)return;const labels={tools:'Translation tools',settings:'Appearance & settings',minimize:'Hide dashboard',close:'Stop and hide'};const pack=studioPrefs.icons;const styles=[{w:1.7},{w:1.8,dec:'M12 1.5l1 2 2 .5-1.5 1.5.3 2L12 6l-1.8 1 .3-2L9 4l2-.5Z'},{w:1.4,dec:'M20 3a3 3 0 1 0 1 5'},{w:2.1,dec:'M3 18v3h3M18 3h3v3'},{w:2.6,dec:'M2 22h7'},{w:1.25,dec:'M2 4h20v16H2Z'},{w:1.6,dec:'M3 21c5-1 8-4 9-8'},{w:2.5,dec:'M2 2h3v3H2Z'},{w:1.65,dec:'M3 3h18v18H3Z'},{w:2,dec:'M3 4l3-2 3 2M15 4l3-2 3 2'},{w:1.5,dec:'M19 2v5m-2.5-2.5h5'},{w:1.1}];const v=styles[pack]||styles[0];for(const [name,d] of Object.entries(mpIcons)){const btn=document.getElementById('hud-'+name+'-btn');if(!btn)continue;btn.setAttribute('aria-label',labels[name]);btn.title=labels[name];const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width',String(v.w));svg.setAttribute('stroke-linecap',pack===7?'square':'round');svg.setAttribute('stroke-linejoin',pack===7?'miter':'round');const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);svg.append(path);if(v.dec&&['tools','settings'].includes(name)){const accent=document.createElementNS(svg.namespaceURI,'path');accent.setAttribute('d',v.dec);accent.setAttribute('opacity','.45');svg.append(accent);}btn.replaceChildren(svg);}}
+let chapterSnapshot=null,checkpointSave=Promise.resolve(),resumePolicyLoaded=false,autoBooted=false,checkpointWarned=false,readingTimer=null;
+function panelSnapshot(chapter,numbering){const panels={};for(const img of chapter.slice(0,500)){const i=numbering.get(img);if(!i||i>500)continue;panels[i]={state:['true','empty'].includes(img.dataset.translated)?'complete':img.dataset.mpPartial==='true'?'partial':img.dataset.mpFailed==='true'?'failed':'pending',saved:Number(img.dataset.mpSaved)||0,total:Number(img.dataset.mpTotal)||0};}return {title:document.title,total:Math.min(chapter.length,500),panels,scroll:window.scrollY};}
+function showCheckpoints(state){const target=document.getElementById('mp-checkpoint-list');if(!target||!state)return;const p=state.panels||{},counts={complete:0,partial:0,failed:0,pending:0};for(let i=1;i<=state.total;i++)counts[p[i]?.state||'pending']++;document.getElementById('mp-checkpoint-summary').textContent=`${counts.complete} complete · ${counts.partial} partial · ${counts.failed} failed · ${counts.pending} pending`;if(!document.getElementById('mp-checkpoint-details')?.open)return;const frag=document.createDocumentFragment();for(let i=1;i<=Math.min(state.total,500);i++){const r=p[i]||{state:'pending'},b=document.createElement('button');b.type='button';b.className='mp-checkpoint-card';b.dataset.state=r.state;b.textContent=`${i}${r.state==='partial'?' · '+r.saved+'/'+r.total:''}`;b.title=`Panel ${i}: ${r.state}`;b.onclick=e=>{if(e.isTrusted&&!isTranslating&&!clearingChapterCache){document.getElementById('mp-resume-from').value=String(i);logToHUD(`Resume starting at panel ${i}. Press Start to proceed.`);}};frag.append(b);}target.replaceChildren(frag);}
+function persistChapterSnapshot(snapshot){checkpointSave=checkpointSave.catch(()=>{}).then(async()=>{const r=await chrome.runtime.sendMessage({action:'saveResumeState',state:snapshot});if(!r?.success)throw new Error(r?.error||'Checkpoint metadata not saved');}).catch(()=>{if(!checkpointWarned){checkpointWarned=true;logToHUD('Could not save chapter progress metadata. Image cache is separate.','#fdcb6e');}});}
+function saveChapterProgress(chapter,numbering,cacheOnly=false){const next=panelSnapshot(chapter,numbering);next.settings=cacheOnly?(chapterSnapshot?.settings||currentTranslationSettings()):currentTranslationSettings();if(cacheOnly&&chapterSnapshot?.total===next.total){for(const [i,r] of Object.entries(chapterSnapshot.panels||{})){if(['complete','partial'].includes(r.state)&&['pending','failed'].includes(next.panels[i]?.state))next.panels[i]=r;}}chapterSnapshot=next;showCheckpoints(chapterSnapshot);persistChapterSnapshot(chapterSnapshot);}
+function bindReadingProgress(){window.addEventListener('scroll',()=>{if(!chapterSnapshot)return;clearTimeout(readingTimer);readingTimer=setTimeout(()=>{if(!chapterSnapshot)return;chapterSnapshot={...chapterSnapshot,scroll:window.scrollY,at:Date.now()};persistChapterSnapshot(chapterSnapshot);},1250);},{passive:true});}
+function currentTranslationSettings(){return {lang:document.getElementById('target-lang-selector').value,api:document.getElementById('api-selector').value,slicing:document.getElementById('slice-panels-cb').checked,detail:document.getElementById('detail-cb').checked,context:document.getElementById('context-cb').checked};}
+async function loadChapterControls(){try{const r=await chrome.runtime.sendMessage({action:'resumeState'});if(r?.state&&!chapterSnapshot){chapterSnapshot=r.state;showCheckpoints(r.state);if(!isTranslating&&r.state.settings){const q=r.state.settings;for(const [id,v] of Object.entries({'target-lang-selector':q.lang,'api-selector':q.api,'slice-panels-cb':q.slicing,'detail-cb':q.detail,'context-cb':q.context})){const e=document.getElementById(id);if(e&&v!==undefined){if(e.type==='checkbox')e.checked=Boolean(v);else if([...e.options].some(o=>o.value===v))e.value=v;}}}}const policy=await chrome.runtime.sendMessage({action:'getResumePolicy'});if(policy?.success){document.getElementById('mp-auto-resume').value=policy.mode;resumePolicyLoaded=true;}}catch{}}
+async function autoResumeBoot(){if(autoBooted)return;autoBooted=true;const bootGeneration=generation;try{const p=await chrome.runtime.sendMessage({action:'getResumePolicy'});if(generation!==bootGeneration||isTranslating||clearingChapterCache||!p?.success||!['cache','resume'].includes(p.mode))return;initHUD();const v=p.settings||{};for(const [id,value] of Object.entries({'target-lang-selector':v.lang,'api-selector':v.api,'slice-panels-cb':v.slicing,'detail-cb':v.detail,'context-cb':false})){const e=document.getElementById(id);if(e&&value!==undefined){if(e.type==='checkbox')e.checked=Boolean(value);else e.value=String(value);}}const restored=await startTranslation(true,true,'refresh policy');if(p.mode==='resume'&&restored===true&&generation===bootGeneration+2&&!isTranslating&&!clearingChapterCache){uploadConsent=true;await startTranslation(true,false,'refresh policy');}}catch(e){console.warn('[Manga Pro] Resume unavailable:',e.message);}}
+function applyStudio(){const hud=document.getElementById('gemini-manga-hud');if(!hud)return;MangaCore.applyTheme(hud,studioPrefs);const mascot=hud.querySelector('#studio-symbol');if(mascot)mascot.textContent=MangaCore.themes[studioPrefs.theme][5];for(const [id,v] of Object.entries({'studio-theme':studioPrefs.theme,'studio-layout':studioPrefs.layout,'studio-batch':studioPrefs.batch,'studio-priority':studioPrefs.priority,'studio-mask':studioPrefs.mask,'studio-motion':studioPrefs.reducedMotion,'studio-icons':studioPrefs.icons,'studio-toolbar':studioPrefs.toolbar,'studio-fontpack':studioPrefs.fontPack,'studio-sfxscale':studioPrefs.sfxScale,'studio-boundary':studioPrefs.boundary})){const e=document.getElementById(id);if(e){if(e.type==='checkbox')e.checked=v;else e.value=String(v);}}updateToolbar();refreshReader();}
+function changeStudio(){studioPrefs=MangaCore.studioPrefs({...studioPrefs,icons:Number(document.getElementById('studio-icons').value),toolbar:Number(document.getElementById('studio-toolbar').value),fontPack:Number(document.getElementById('studio-fontpack').value),sfxScale:Number(document.getElementById('studio-sfxscale').value),boundary:document.getElementById('studio-boundary').checked,theme:Number(document.getElementById('studio-theme').value),layout:Number(document.getElementById('studio-layout').value),batch:document.getElementById('studio-batch').checked,priority:document.getElementById('studio-priority').checked,mask:document.getElementById('studio-mask').checked,reducedMotion:document.getElementById('studio-motion').checked});applyStudio();chrome.runtime.sendMessage({action:'setStudioPrefs',prefs:studioPrefs}).catch(()=>{});}
+const readerPrefs={mode:'smart',sfx:'outline',font:.75,opacity:1,padding:0,dark:false,workers:0};
 let showOriginal=false,editMode=false,prefsRevision=0;
 function hideReaderHUD(){const hud=document.getElementById('gemini-manga-hud');if(hud)hud.hidden=true;editMode=false;refreshReader();}
-function closeReaderHUD(){stopTranslation();disableAutoScrollWatcher();hideReaderHUD();const auto=document.getElementById('auto-translate-cb');if(auto)auto.checked=false;editMode=false;refreshReader();}
+function closeReaderHUD(){endLiveCaptions();stopTranslation();disableAutoScrollWatcher();hideReaderHUD();const auto=document.getElementById('auto-translate-cb');if(auto)auto.checked=false;editMode=false;refreshReader();}
 function refreshReader(){for(const [img,state] of mountedOverlays){const el=state.overlayContainer;el.classList.toggle('manga-show-original',showOriginal);el.classList.toggle('manga-edit-mode',editMode&&!showOriginal);const r=getRenderedImageRect(img);if(!showOriginal)refitAllBubblesInOverlay(el,r.width,r.height);}const btn=document.getElementById('reader-original-btn');if(btn)btn.textContent=showOriginal?'Show translation':'Show original';const edit=document.getElementById('reader-edit-btn');if(edit)edit.textContent=editMode?'Finish editing':'Edit bubbles';}
 function regionStyle(box){const kind=box.dataset.textType||'dialogue',override=box.dataset.renderMode;return MangaCore.styleRegion(kind,Number(box.dataset.surface),override||readerPrefs.mode,override?(['smart','soft','topcaption','fulloutline'].includes(override)?'outline':override):readerPrefs.sfx,readerPrefs.dark);}
 function readReaderControls(){return {mode:document.getElementById('reader-mode').value,sfx:document.getElementById('reader-sfx').value,font:Number(document.getElementById('reader-font').value),opacity:Number(document.getElementById('opacity-slider').value),padding:Number(document.getElementById('reader-padding').value),dark:document.getElementById('dark-theme-cb').checked,workers:Number(document.getElementById('panel-workers').value)};}
@@ -21,8 +91,10 @@ let shouldStop = false;
 let currentChapterQueue = [];
 let queueIndex = 0;
 let generation = 0;
-let uploadConsent=false;const retryAfter=new WeakMap();
-function consent(){if(uploadConsent)return true;uploadConsent=confirm("Translate selected artwork using Gemini? Image pixels and optional prior dialogue will be sent to Google. You can stop at any time.");return uploadConsent;}
+let clearingChapterCache=false;
+function lockQueueControls(busy){for(const id of ["ctrl-restore-btn","ctrl-viewport-btn","ctrl-restart-btn","ctrl-clear-cache","mp-resume-from","mp-auto-resume","target-lang-selector","api-selector","slice-panels-cb","detail-cb","context-cb","panel-workers","studio-priority","studio-batch"]){const el=document.getElementById(id);if(el)el.disabled=busy;}}
+let uploadConsent=false;
+function consent(){if(uploadConsent)return true;uploadConsent=confirm("Translate selected artwork using Gemini? Image pixels and optional prior dialogue will be sent to Google. Failed requests may be retried with other configured Gemini keys. Charges may apply. You can stop at any time.");return uploadConsent;}
 let autoObserver = null;
 let autoScrollListener = null;
 let debounceTimer = null;
@@ -283,7 +355,7 @@ function enableAutoScrollWatcher() {
   const scheduleViewportScan = () => {
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
-      if (uploadConsent&&!isTranslating && !isPaused) startTranslation(false);
+      if (uploadConsent&&!isTranslating&&!clearingChapterCache && !isPaused) startTranslation(false,false,"auto-scroll");
     }, 900);
   };
 
@@ -472,19 +544,42 @@ function initHUD() {
     #gemini-manga-hud[data-studio-reduced="true"] * {transition:none!important;animation:none!important;}
     #gemini-manga-hud #studio-search{display:none;width:100%;box-sizing:border-box;margin-bottom:5px;}
     #gemini-manga-hud #studio-theme,#gemini-manga-hud #studio-layout {width:100%;}
+    #gemini-manga-hud #hud-header {border-bottom:1px solid color-mix(in srgb,var(--mp-accent) 35%,transparent)!important;gap:6px;flex-wrap:wrap;}
+    #gemini-manga-hud .mp-icon{width:30px;height:30px;display:inline-grid;place-items:center;padding:4px;border:1px solid color-mix(in srgb,var(--mp-accent) 35%,transparent)!important;color:var(--mp-accent)!important;background:var(--mp-panel)!important;border-radius:10px!important;cursor:pointer;flex:none;}
+    #gemini-manga-hud .mp-icon svg{width:19px;height:19px;pointer-events:none;}
+    #gemini-manga-hud .mp-icon:hover,#gemini-manga-hud .mp-icon.active{background:var(--mp-accent)!important;color:var(--mp-bg)!important;transform:none;}
+    #gemini-manga-hud[data-toolbar-mode="1"] .mp-icon{width:24px;height:24px;padding:3px;}
+    #gemini-manga-hud[data-toolbar-mode="2"] .mp-icon{border-radius:5px!important;box-shadow:2px 2px 0 var(--mp-accent);}
+    #gemini-manga-hud[data-toolbar-mode="3"] .mp-icon{border-radius:50%!important;width:32px;height:32px;}
+    #gemini-manga-hud[data-toolbar-mode="4"] #hud-header{border-radius:var(--mp-radius);background:var(--mp-panel);padding:5px;}
+    #gemini-manga-hud[data-toolbar-mode="5"] #studio-symbol{display:none;}
+    #gemini-manga-hud[data-toolbar-mode="5"] .mp-icon{border-color:transparent!important;background:transparent!important;width:25px;height:25px;}
+    #gemini-manga-hud #hud-settings-panel .panel-section>strong{display:block;margin-bottom:8px;}
+    #gemini-manga-hud #hud-settings-panel .panel-section>label{display:block;margin:6px 0;line-height:1.35;}
+    #gemini-manga-hud #hud-settings-panel .panel-section>label select{display:block;margin-top:4px;}
+    #gemini-manga-hud #hud-settings-panel .preferences-options{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:7px!important;}
+    #gemini-manga-hud #hud-settings-panel .preferences-options label{white-space:normal!important;}
+    #gemini-manga-hud input[type=range]{accent-color:var(--mp-accent);}
+    #gemini-manga-hud input[type=range]::-webkit-slider-thumb{background:var(--mp-accent)!important;border-color:var(--mp-panel)!important;}
+    #gemini-manga-hud input[type=range]::-webkit-slider-runnable-track{background:color-mix(in srgb,var(--mp-accent) 30%,var(--mp-panel))!important;border-color:var(--mp-accent)!important;}
+    #gemini-manga-hud #hud-lang-badge{background:var(--mp-panel)!important;border-color:var(--mp-accent)!important;color:var(--mp-ink)!important;box-shadow:none!important;}
+    #gemini-manga-hud #hud-key-indicator{line-height:1.4;font-size:10px;white-space:normal;}
+    #gemini-manga-hud #hud-header strong{white-space:nowrap;}
+    #gemini-manga-hud #mp-checkpoint-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:4px;max-height:140px;overflow:auto;}
+    #gemini-manga-hud .mp-checkpoint-card{font-size:10px;padding:4px!important;}#gemini-manga-hud .mp-checkpoint-card[data-state="complete"]{border-color:#198754!important;color:#198754!important;}#gemini-manga-hud .mp-checkpoint-card[data-state="partial"]{border-color:#c28122!important;color:#c28122!important;}#gemini-manga-hud .mp-checkpoint-card[data-state="failed"]{border-color:#d95c62!important;color:#d95c62!important;}
     </style>
     <!-- Header -->
     <div id="hud-header" style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px dashed #ffb7b2; padding-bottom:8px; margin-bottom:10px; user-select:none;">
       <div style="display:flex; align-items:center; gap:6px;">
         <span id="studio-symbol" style="font-size:20px;">✿</span>
-        <strong style="font-size:15px; font-weight:900; letter-spacing:0.5px; color:#5d4037;">Manga Pro 16</strong>
+        <strong style="font-size:15px; font-weight:900; letter-spacing:0.5px; color:#5d4037;">Manga Pro 16.8</strong>
       </div>
       <div style="display:flex; align-items:center; gap:8px;">
         <span id="hud-lang-badge" style="background:#fff; border:2px solid #ffb7b2; padding:2px 6px; border-radius:10px; font-weight:bold; font-size:10px; box-shadow: 0 2px 4px rgba(255,183,178,0.3);">AUTO</span>
-        <span class="icon-btn" id="hud-tools-btn" title="Advanced Tools">🪄</span>
-        <span class="icon-btn" id="hud-settings-btn" title="Settings">🎀</span>
-        <span class="icon-btn" id="hud-minimize-btn" title="Hide HUD; keep translation running">−</span>
-        <span class="icon-btn" id="hud-close-btn" title="Stop and hide" style="color:#ff8b94;">✖</span>
+        <button type="button" class="icon-btn mp-icon" id="hud-tools-btn" aria-label="tools"></button>
+        <button type="button" class="icon-btn mp-icon" id="hud-settings-btn" aria-label="settings"></button>
+        <button type="button" class="icon-btn mp-icon" id="hud-minimize-btn" aria-label="minimize"></button>
+        <button type="button" class="icon-btn mp-icon" id="hud-close-btn" aria-label="close"></button>
       </div>
     </div>
     
@@ -508,6 +603,7 @@ function initHUD() {
               <option value="Korean">Korean</option>
               <option value="Chinese">Chinese</option>
               <option value="Japanese">Japanese</option>
+              <option value="Russian">Russian</option>
             </select>
           </div>
           <div style="flex:1;">
@@ -529,18 +625,35 @@ function initHUD() {
         </div>
       </div>
 
-      <button id="studio-bookmark" class="cute-btn" style="margin-bottom:6px">Bookmark chapter</button><button id="studio-center" class="cute-btn" style="margin-bottom:6px">Open Control Center</button><button id="ctrl-restore-btn" class="cute-btn btn-blue" style="margin-bottom:6px">Restore cached panels (no API)</button>
+      <div id="mp-live-controls" class="panel-section" style="margin-bottom:8px">
+        <div style="display:flex;gap:8px;margin-bottom:6px">
+          <label style="flex:1;min-width:0">Spoken language<select id="mp-source"><option>Auto</option><option>Japanese</option><option>Korean</option></select></label>
+          <label style="flex:1.4;min-width:0">Subtitle mode<select id="mp-mode">
+            <option value="live">Live · tab audio</option>
+            <option value="ahead">Look ahead · 2× audio</option>
+            <option value="track">Timed captions</option>
+          </select></label>
+        </div>
+        <label id="mp-shift-row" hidden>Timing <output id="mp-shift-value">0.0 s</output>
+          <input type="range" id="mp-shift" min="-3" max="3" value="0" step=".1" style="width:100%" aria-label="Subtitle delay in seconds">
+          <small>Negative shows lines earlier.</small>
+        </label>
+        <button type="button" id="mp-live" class="cute-btn btn-blue" style="width:100%">Start live subtitles</button>
+        <div id="mp-live-status" role="status" style="font-size:11px;line-height:1.45;margin-top:5px">Translate tab audio into the selected language.</div>
+      </div>
+      <details class="panel-section" id="mp-checkpoint-details"><summary>Chapter checkpoints</summary><p id="mp-checkpoint-summary" style="font-size:11px">No checkpoint loaded</p><div id="mp-checkpoint-list"></div><label>Resume from panel <input id="mp-resume-from" type="number" min="1" max="500" value="1" style="width:70px"></label><button id="mp-jump" type="button">Jump to saved reading position</button><label>On refresh (this chapter)<select id="mp-auto-resume"><option value="off">Off</option><option value="cache">Restore cache only</option><option value="resume">Restore and resume translation</option></select></label></details><button id="studio-bookmark" class="cute-btn" style="margin-bottom:6px">Bookmark chapter</button><button id="studio-center" class="cute-btn" style="margin-bottom:6px">Open Control Center</button><button id="ctrl-restore-btn" class="cute-btn btn-blue" style="margin-bottom:6px">Restore cached panels (no API)</button>
       <!-- Status & Progress -->
       <div style="margin-bottom:8px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:10px; font-weight:bold; color:#8d6e63; background:#fff; padding:4px 8px; border-radius:10px; border:1px solid #ffb7b2;">
           <span id="active-api-display">⚙️ Idle</span>
-          <span id="hud-key-indicator">Key: --</span><span id="chapter-progress-label">0/0 complete</span>
+          <span id="hud-key-indicator" title="Configured Gemini keys">Keys: --</span><span id="chapter-progress-label">0/0 complete</span>
         </div>
         <div style="width:100%; height:8px; background:rgba(255,255,255,0.8); border:2px solid #fff; border-radius:10px; overflow:hidden; box-shadow:inset 0 2px 4px rgba(0,0,0,0.05);">
           <div id="hud-progress-bar" style="width:0%; height:100%; background:linear-gradient(90deg, #ffb7b2 0%, #ff9aa2 100%); transition:width 0.3s ease; border-radius:10px;"></div>
         </div>
       </div>
 
+      <div id="mp-panel-progress" style="font-size:11px;font-variant-numeric:tabular-nums;line-height:1.55;flex-shrink:0"></div>
       <!-- Copyable Logs -->
       <div id="hud-logs" style="flex:1; min-height:80px; flex-shrink:0; display:flex; flex-direction:column; gap:4px; overflow-y:auto; padding:8px; background:rgba(255,255,255,0.7); border-radius:12px; border:2px dashed #ffb7b2; font-family:'Comic Sans MS', monospace; font-size:10px; font-weight:bold;"></div>
     </div>
@@ -591,7 +704,7 @@ function initHUD() {
           </label>
           <label><input type="checkbox" id="context-cb"><span>Context</span></label>
           <label><input type="checkbox" id="detail-cb"><span>High detail</span></label>
-        </div><div style="margin:6px 0 10px"><label for="panel-workers">Parallel panels (Context uses 1)</label><select id="panel-workers"><option value="1">1 — Low RAM</option><option value="2">2 — Balanced</option><option value="3" selected>3 — Fast</option></select></div>
+        </div><div style="margin:6px 0 10px"><label for="panel-workers">Parallel panels (Context uses 1)</label><select id="panel-workers"><option value="0" selected>Auto · up to 6 panels</option><option value="1">1 — Low RAM</option><option value="2">2 — Balanced</option><option value="3">3 panels</option><option value="4">4 panels</option><option value="5">5 panels</option><option value="6">6 panels</option></select></div>
         <div style="display:grid;gap:6px;margin-bottom:8px"><label>Dialogue appearance<select id="reader-mode"><option value="smart">Smart · sample original background</option><option value="cover">Opaque · white/dark</option><option value="outline">Transparent · outlined text</option><option value="caption">Compact caption</option><option value="topcaption">Compact caption · top</option><option value="fulloutline">Full-region outline · no cover</option><option value="soft">Soft sampled cover</option><option value="original">Original only</option></select></label><label>Sound effects<select id="reader-sfx"><option value="outline">Outlined · preserve artwork</option><option value="caption">Compact caption</option><option value="original">Keep original sound effects</option><option value="cover">Opaque cover (manual choice)</option></select></label><label>Text size <input type="range" id="reader-font" min="0.4" max="1" step="0.05" value="0.75"></label><label>Cover padding <input type="range" id="reader-padding" min="0" max="0.08" step="0.01" value="0"></label></div>
         <div style="display:flex; align-items:center; gap:8px;">
           <span style="font-weight:900; font-size:11px;">Cover opacity:</span>
@@ -600,7 +713,7 @@ function initHUD() {
       </div>
 
       <div class="panel-section">
-        <strong>Studio appearance &amp; performance</strong><label>Theme<select id="studio-theme"></select></label><label>Layout<select id="studio-layout"></select></label><label><input type="checkbox" id="studio-batch"> Batch 2–3 small panels (experimental)</label><label><input type="checkbox" id="studio-priority"> Prioritize visible panels</label><label><input type="checkbox" id="studio-mask"> Glyph-only cover (experimental)</label><label><input type="checkbox" id="studio-motion"> Reduce motion</label></div><div class="panel-section"><strong style="display:block; margin-bottom:4px; font-size:12px;">🗝️ Custom Keys</strong>
+        <strong>Studio appearance &amp; performance</strong><label>Theme<select id="studio-theme"></select></label><label>Layout<select id="studio-layout"></select></label><label>Icon pack<select id="studio-icons"></select></label><label>Toolbar style<select id="studio-toolbar"></select></label><label>Dialogue font<select id="studio-fontpack"></select></label><label>SFX scale<input id="studio-sfxscale" type="range" min="0.35" max="1" step="0.05"></label><label><input type="checkbox" id="studio-boundary"> Clip sampled covers to estimated bubble boundary</label><label><input type="checkbox" id="studio-batch"> Batch 2–3 small panels (experimental)</label><label><input type="checkbox" id="studio-priority"> Prioritize visible panels (Viewport Only / Auto-Scroll)</label><label><input type="checkbox" id="studio-mask"> Glyph-only cover (experimental)</label><label><input type="checkbox" id="studio-motion"> Reduce motion</label></div><div class="panel-section"><strong style="display:block; margin-bottom:4px; font-size:12px;">🗝️ Custom Keys</strong>
         <button id="manage-keys-btn" class="cute-btn btn-green" style="width:100%;">Manage API keys securely</button>
       </div>
 
@@ -614,16 +727,20 @@ function initHUD() {
 
   document.body.appendChild(hud);
   MangaCore.themes.forEach((t,i)=>document.getElementById('studio-theme').add(new Option(t[0],String(i))));MangaCore.layouts.forEach((t,i)=>document.getElementById('studio-layout').add(new Option(t,String(i))));
-  for(const id of ['studio-theme','studio-layout','studio-batch','studio-priority','studio-mask','studio-motion'])document.getElementById(id).addEventListener('change',changeStudio);
+  for(const [id,items] of [['studio-icons',MangaCore.iconPacks],['studio-toolbar',MangaCore.toolbarModes],['studio-fontpack',MangaCore.fontPacks.map(x=>x[0])]])items.forEach((t,i)=>document.getElementById(id).add(new Option(t,String(i))));
+  for(const id of ['studio-theme','studio-layout','studio-batch','studio-priority','studio-mask','studio-motion','studio-icons','studio-toolbar','studio-fontpack','studio-sfxscale','studio-boundary'])document.getElementById(id).addEventListener('change',changeStudio);
+  bindSubtitleControls(hud);
+  bindReadingProgress();void loadChapterControls();document.getElementById('mp-checkpoint-details').addEventListener('toggle',()=>showCheckpoints(chapterSnapshot));document.getElementById('mp-jump').onclick=e=>{if(e.isTrusted&&chapterSnapshot)window.scrollTo({top:chapterSnapshot.scroll||0,behavior:'auto'});};document.getElementById('mp-auto-resume').onchange=async e=>{if(!e.isTrusted)return;const mode=e.target.value;if(mode==='resume'&&!confirm('Automatically send untranslated artwork from this exact chapter to Gemini after reload? This uses your quota. You can disable it here.')){void loadChapterControls();return;}try{const r=await chrome.runtime.sendMessage({action:'setResumePolicy',mode,settings:currentTranslationSettings()});if(!r?.success)throw new Error(r?.error||'Could not save resume policy');logToHUD('Refresh policy: '+mode);}catch(err){void loadChapterControls();logToHUD(err.message,'#ffaaa5');}};
   document.getElementById('studio-center').onclick=()=>chrome.runtime.sendMessage({action:'openOptions'});
-  document.getElementById('studio-bookmark').onclick=async()=>{const els=MangaCore.sourceElements().filter(e=>e.getBoundingClientRect().height>=150),done=els.filter(e=>['true','empty'].includes(e.dataset.translated)).length;const r=await chrome.runtime.sendMessage({action:'studioBookmark',title:document.title,progress:els.length?done/els.length:0});logToHUD(r?.success?'Chapter bookmarked.':r?.error||'Bookmark failed.');};
-  document.getElementById('studio-search').addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.isTrusted)return;const command=e.target.value.trim().toLowerCase();if(command==='start'){if(consent())startTranslation(true);e.target.value='';return;}if(command==='cache'){startTranslation(true,true);e.target.value='';return;}const commands={stop:'ctrl-stop-btn',pause:'ctrl-pause-btn',original:'reader-original-btn',bookmark:'studio-bookmark',settings:'hud-settings-btn',center:'studio-center'};const id=commands[e.target.value.trim().toLowerCase()];if(id)document.getElementById(id)?.click();e.target.value='';});
+  document.getElementById('studio-bookmark').onclick=async()=>{const els=MangaCore.sourceElements().filter(e=>e.getBoundingClientRect().height>=150),done=els.filter(e=>['true','empty'].includes(e.dataset.translated)).length;const r=await chrome.runtime.sendMessage({action:'studioBookmark',title:document.title,progress:els.length?done/els.length:0,scroll:window.scrollY});logToHUD(r?.success?'Chapter bookmarked.':r?.error||'Bookmark failed.');};
+  document.getElementById('studio-search').addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.isTrusted)return;const command=e.target.value.trim().toLowerCase();if(command==='start'){if(consent())startTranslation(true,false);e.target.value='';return;}if(command==='cache'){startTranslation(true,true);e.target.value='';return;}const commands={stop:'ctrl-stop-btn',pause:'ctrl-pause-btn',original:'reader-original-btn',bookmark:'studio-bookmark',settings:'hud-settings-btn',center:'studio-center'};const id=commands[e.target.value.trim().toLowerCase()];if(id)document.getElementById(id)?.click();e.target.value='';});
   applyStudio();chrome.runtime.sendMessage({action:'getStudioPrefs'}).then(r=>{if(r?.prefs){studioPrefs=MangaCore.studioPrefs(r.prefs);applyStudio();}}).catch(()=>{});
   syncReaderControls();const rev=prefsRevision;chrome.runtime.sendMessage({action:'getReaderPrefs'}).then(r=>{if(rev===prefsRevision&&r?.prefs){Object.assign(readerPrefs,r.prefs);syncReaderControls();}}).catch(()=>{});
   document.getElementById('reader-original-btn').onclick=()=>{showOriginal=!showOriginal;refreshReader();};
   document.getElementById('reader-edit-btn').onclick=()=>{editMode=!editMode;if(editMode)showOriginal=false;refreshReader();};
   for(const id of ['reader-mode','reader-sfx','reader-font','reader-padding','panel-workers','dark-theme-cb','opacity-slider'])document.getElementById(id).addEventListener('change',changeReaderPrefs);
   updateKeyDisplay();
+  logToHUD("Manga Pro 16.8.0 · Queue controls ready.");
   logToHUD("💡 Tip: Enable Edit bubbles to drag, resize, style or edit. Alt+Shift+T toggles original artwork.", "#8d6e63");
 
   const pMain = document.getElementById("hud-main-panel");
@@ -652,24 +769,7 @@ function initHUD() {
 
   document.getElementById("manage-keys-btn").onclick = () => chrome.runtime.sendMessage({action: "openOptions"}).catch(() => logToHUD("Could not open extension options.", "#ffaaa5"));
 
-  document.getElementById("ctrl-clear-cache").onclick = () => {
-    const imageUrls = Array.from(document.querySelectorAll("img"))
-      .map((img) => getRealImageSrc(img))
-      .filter(Boolean);
-
-    chrome.runtime.sendMessage(
-      {
-        action: "clearChapterCache",
-        pageUrl: window.location.href,
-        imageUrls
-      },
-      (res) => {
-        if(!res?.success)return logToHUD(res?.error||"Cache clear failed.","#ffaaa5");
-        logToHUD("🗑️ Cleared AI cache for this chapter!", "#ffaaa5");
-        restartTranslation();
-      }
-    );
-  };
+  document.getElementById("ctrl-clear-cache").onclick=async e=>{if(!e.isTrusted)return;if(isTranslating||clearingChapterCache){logToHUD('Stop translation before clearing cache.','#fdcb6e');return;}if(!confirm('Permanently delete the cached translations and partial slices for this chapter? This will require new API calls to translate them again.'))return;const btn=e.currentTarget;clearingChapterCache=true;disableAutoScrollWatcher();const auto=document.getElementById('auto-translate-cb');if(auto)auto.checked=false;lockQueueControls(true);document.getElementById('ctrl-start-btn').disabled=true;btn.disabled=true;try{clearTimeout(readingTimer);await checkpointSave;const r=await chrome.runtime.sendMessage({action:'clearChapterCache'});if(!r?.success)throw new Error(r?.error||'Cache clear failed');restartTranslation();logToHUD('Cleared chapter translations and slice checkpoints.','#ffaaa5');}catch(err){logToHUD(err.message,'#ffaaa5');}finally{clearingChapterCache=false;lockQueueControls(false);document.getElementById('ctrl-start-btn').disabled=false;btn.disabled=false;}};
 
   hud.addEventListener("mousedown", (e) => {
     if (e.target.closest("button, input, select, .icon-btn, #hud-logs, .panel-section")) return;
@@ -685,14 +785,14 @@ function initHUD() {
   document.getElementById("hud-close-btn").onclick = closeReaderHUD;
   document.getElementById("hud-minimize-btn").onclick = hideReaderHUD;
   document.getElementById("ctrl-restore-btn").onclick=e=>{if(e.isTrusted)startTranslation(true,true);};
-  document.getElementById("ctrl-start-btn").onclick = e => {if(e.isTrusted&&consent())startTranslation(true);};
+  document.getElementById("ctrl-start-btn").onclick = e => {if(e.isTrusted&&consent())startTranslation(true,false);};
   document.getElementById("ctrl-viewport-btn").onclick = e => {
     if(!e.isTrusted||!consent())return;
     switchPanel("main", true);
-    startTranslation(false);
+    startTranslation(false,false);
   };
   document.getElementById("ctrl-pause-btn").onclick = togglePause;
-  document.getElementById("ctrl-stop-btn").onclick = stopTranslation;
+  document.getElementById("ctrl-stop-btn").onclick = ()=>{logToHUD("Stopped by user; completed translations retained.","#fdcb6e");stopTranslation(true);};
   document.getElementById("ctrl-restart-btn").onclick = restartTranslation;
   document.getElementById("ctrl-lasso-btn").onclick = e => {
     if(!e.isTrusted||!consent())return;
@@ -740,16 +840,17 @@ function initHUD() {
 
 }
 
-function updateKeyDisplay() {
-  chrome.runtime.sendMessage({ action: "getKeyStatus" }, (res) => {
-    if (chrome.runtime.lastError) return;
-    const indicator = document.getElementById("hud-key-indicator");
-    if (indicator && res && res.maskedKey) {
-      indicator.innerText = `[${res.keyIndex}/${res.totalKeys}] ${res.maskedKey}`;
+async function updateKeyDisplay(){
+  try {
+    const res=await chrome.runtime.sendMessage({action:'getKeyStatus'});
+    const indicator=document.getElementById('hud-key-indicator');
+    if(indicator&&res){
+      indicator.textContent=(res.vaultLocked?'Vault locked':(res.totalKeys??0)+' saved')+(res.sessionActive?' + session key':'');
+      indicator.title='Independent panels and slices use idle saved keys. Failed work tries the remaining keys.';
     }
-  });
+    return res;
+  } catch {return null;}
 }
-
 function logToHUD(message, color = "#5d4037") {
   const logs = document.getElementById("hud-logs");
   if (!logs) return;
@@ -782,20 +883,46 @@ function getRealImageSrc(img) {
   const raw=img.complete&&img.naturalWidth>32&&img.currentSrc?img.currentSrc:img.getAttribute('data-src')||img.getAttribute('data-original')||img.getAttribute('data-lazy-src')||img.getAttribute('data-url')||img.currentSrc||img.src;
   try{return raw?new URL(raw,location.href).href:'';}catch{return '';}
 }
+// Keep the old three-canvas peak even when six independent API calls run.
+let activeImageEncodes=0;
+const waitingImageEncodes=[];
 async function getBase64Image(img) {
   if(img.classList.contains('manga-capture-anchor'))return img._captureData||null;
   if(!(img instanceof HTMLImageElement||img instanceof HTMLCanvasElement))return null;
   if(img instanceof HTMLImageElement&&(!img.complete||!img.naturalWidth)){await new Promise(resolve=>{const done=()=>{clearTimeout(timer);img.removeEventListener('load',done);img.removeEventListener('error',done);resolve();};const timer=setTimeout(done,3000);img.addEventListener('load',done,{once:true});img.addEventListener('error',done,{once:true});});}
   const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;if(!w||!h||w*h>8000000||w>12000||h>12000)return null;
-  const canvas=document.createElement('canvas');try{canvas.width=w;canvas.height=h;canvas.getContext('2d').drawImage(img,0,0,w,h);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob||blob.size>16*1024*1024)return null;return await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>resolve(null);reader.readAsDataURL(blob);});}catch{return null;}finally{canvas.width=canvas.height=0;}
+  if(activeImageEncodes>=3)await new Promise(resolve=>waitingImageEncodes.push(resolve));
+  else activeImageEncodes++;
+  const canvas=document.createElement('canvas');
+  try{
+    canvas.width=w;
+    canvas.height=h;
+    canvas.getContext('2d').drawImage(img,0,0,w,h);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    if(!blob||blob.size>16*1024*1024)return null;
+    return await new Promise(resolve=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+      reader.onerror=()=>resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  }catch{return null;}
+  finally{
+    canvas.width=canvas.height=0;
+    const next=waitingImageEncodes.shift();
+    if(next)next();
+    else activeImageEncodes--;
+  }
 }
 
 // ----------------------------------------------------
 // Core Translation Queue
 // ----------------------------------------------------
-async function startTranslation(isFullChapter = true, cacheOnly=false) {
-  if (isTranslating && isPaused) return togglePause();
-  if (isTranslating) return;
+async function startTranslation(isFullChapter = true, cacheOnly=false, source='manual') {
+  if (isTranslating||clearingChapterCache) {logToHUD('Another operation is active. Stop it before starting a different mode.','#fdcb6e');return;}
+  const runMode=cacheOnly?'CACHE ONLY':isFullChapter?'FULL CHAPTER':'VIEWPORT';
+  logToHUD(`Operation: ${runMode} · ${source}.`);
+  lockQueueControls(true);
 
   isTranslating = true;
   isPaused = false;
@@ -807,16 +934,49 @@ async function startTranslation(isFullChapter = true, cacheOnly=false) {
   if (pauseBtn) pauseBtn.disabled = false;
   if (stopBtn) stopBtn.disabled = false;
 
+  let capacity;
+  const operationId=++generation;
+  const stillActive=()=>generation===operationId&&!shouldStop&&isTranslating;
+  if(!cacheOnly){
+    const status=await updateKeyDisplay();
+    capacity=status;
+    if(!stillActive())return;
+    if(!status?.success){
+      logToHUD(status?.error||'Could not read credentials. Reload the extension and page.','#ffaaa5');
+      stopTranslation();
+      return;
+    }
+    if(!status.eligible){
+      const reason=status.vaultLocked?'Unlock the vault or add a session key.':'No Gemini keys configured. Add a key in Control Center.';
+      logToHUD(reason+' No panel generation requests made. To restore existing translations, use Restore cached panels (no API).','#fdcb6e');
+      disableAutoScrollWatcher();const auto=document.getElementById('auto-translate-cb');if(auto)auto.checked=false;
+      stopTranslation();
+      const display=document.getElementById('active-api-display');if(display)display.textContent='Credentials unavailable';
+      return;
+    }
+  }
+  if(cacheOnly){
+    try{
+      const stats=await chrome.runtime.sendMessage({action:'chapterCacheStats'});
+      if(!stillActive())return;
+      if(stats?.success){
+        logToHUD(`Stored: ${stats.chapter.panels} complete records, ${stats.chapter.checkpoints} checkpoints for this URL; ${stats.all.panels} complete / ${stats.all.checkpoints} checkpoints across library.`);
+        if(stats.all.panels===0&&stats.all.checkpoints===0){
+          logToHUD('Cache is empty. Nothing to restore; no panels scanned and no generation requests made. Use Start Translation to translate these panels.','#fdcb6e');
+          stopTranslation();void updateKeyDisplay();return true;
+        }
+        if(!stats.chapter.panels&&!stats.chapter.checkpoints)logToHUD('No records indexed under this exact chapter URL. Check original URL, extension ID and backups.','#fdcb6e');
+      }else logToHUD('Cache diagnostics: '+(stats?.error||'unavailable'),'#fdcb6e');
+    }catch(e){if(!stillActive())return;logToHUD('Cache diagnostics: '+e.message,'#fdcb6e');}
+    if(!stillActive())return;
+  }
   const chapter = MangaCore.sourceElements().filter((img) => {
     if (img.dataset.translatedSrc && img.dataset.translatedSrc !== getRealImageSrc(img)) {
       img._linkedOverlay?.remove(); mountedOverlays.delete(img); delete img._linkedOverlay;
-      for (const k of ["translated", "translationMap", "translatedSrc", "cacheKey"]) delete img.dataset[k];
+      for (const k of ["translated", "translationMap", "translatedSrc", "cacheKey","mpPartial","mpFailed","mpSaved","mpTotal","mpHint"]) delete img.dataset[k];
     }
     if (img.closest("#gemini-manga-hud,.gemini-translation-overlay,.manga-capture-anchor")) return false;
     const rect = img.getBoundingClientRect();
-    const isVisible = isFullChapter
-      ? true
-      : rect.top < window.innerHeight + 2500 && rect.bottom > -2500;
     const src = getRealImageSrc(img);
     if(!(img instanceof HTMLImageElement||img instanceof HTMLCanvasElement)){const style=getComputedStyle(img);if(style.backgroundRepeat!=="no-repeat"||!/^100% 100%$/.test(style.backgroundSize))return false;}
 
@@ -824,17 +984,17 @@ async function startTranslation(isFullChapter = true, cacheOnly=false) {
     const isValidSrc =
       src && (src.startsWith("http") || src.startsWith("blob:") || src.startsWith("data:image/"));
     const status = img.getAttribute("data-translated");
-    return hasSize && isValidSrc && isVisible;
+    return hasSize && isValidSrc;
   });
 
   const numbering=new Map(chapter.map((img,i)=>[img,i+1]));
-  const images=chapter.filter(img=>!img.dataset.translated&&(cacheOnly||isFullChapter||Date.now()>=(retryAfter.get(img)||0)));
+  const from=cacheOnly?1:Math.max(1,Math.floor(Number(document.getElementById('mp-resume-from')?.value)||1));const useContext=Boolean(document.getElementById('context-cb')?.checked);const pending=chapter.filter(img=>numbering.get(img)>=from&&!img.dataset.translated&&(cacheOnly||isFullChapter||(img.getBoundingClientRect().top<window.innerHeight+2500&&img.getBoundingClientRect().bottom>-2500)));const isPartial=img=>img.dataset.mpPartial==='true'||chapterSnapshot?.panels?.[numbering.get(img)]?.state==='partial';for(const img of pending)if(!img.dataset.mpPartial&&isPartial(img))img.dataset.mpHint='partial';const prioritizeViewport=!isFullChapter&&!cacheOnly&&!useContext&&studioPrefs.priority;const images=prioritizeViewport?MangaCore.resumeOrder(pending,isPartial,img=>0,false):pending;
   const done=()=>chapter.filter(img=>['true','empty'].includes(img.dataset.translated)).length;
   updateProgress(done(),chapter.length);
   if (images.length === 0) {
     logToHUD("No new eligible panels found. Try visible-region capture for unusual readers.", "#00b894");
     stopTranslation();
-    return;
+    return true;
   }
 
   images.forEach((img) => img.setAttribute("data-translated", "queued"));
@@ -842,26 +1002,32 @@ async function startTranslation(isFullChapter = true, cacheOnly=false) {
   currentChapterQueue = images;
   queueIndex = 0;
   logToHUD(`${cacheOnly?"Cache restore":"Resume"}: ${done()}/${chapter.length} complete; ${images.length} ${cacheOnly?"to check":"pending"}.`, "#a2cffe");
-  processQueue(++generation, images,chapter,numbering,cacheOnly);
+  logToHUD(`Queue order: ${prioritizeViewport?"viewport / partial first":"chapter order"}; first eligible panel ${numbering.get(images[0])}.`);
+  return processQueue(operationId, images,chapter,numbering,cacheOnly,prioritizeViewport,capacity);
 }
 
-async function processQueue(runId, images,chapter=images,numbering=new Map(images.map((im,i)=>[im,i+1])),cacheOnly=false) {
+async function processQueue(runId, images,chapter=images,numbering=new Map(images.map((im,i)=>[im,i+1])),cacheOnly=false,prioritizeViewport=false,capacity={}) {
   let completedCount = 0;
   let nextIndex = 0;
-  let quotaStopped=false,failedCount=0,cacheHits=0,apiCalls=0,reusedSlices=0,cacheMisses=0,partialCount=0,quotaAt=0;
-  const updateChapter=()=>updateProgress(chapter.filter(img=>["true","empty"].includes(img.dataset.translated)).length,chapter.length);
+  let keysFailed=false,failedCount=0,cacheHits=0,apiCalls=0,reusedSlices=0,cacheMisses=0,partialCount=0;
+  const updateChapter=()=>{updateProgress(chapter.filter(img=>["true","empty"].includes(img.dataset.translated)).length,chapter.length);saveChapterProgress(chapter,numbering,cacheOnly);};
   const live = () => runId === generation && !shouldStop;
   const useContext=Boolean(document.getElementById("context-cb")?.checked);
-  const selectedWorkers=Number(document.getElementById("panel-workers")?.value)||3;
-  const CONCURRENT_PANELS=useContext?1:Math.max(1,Math.min(3,selectedWorkers));
-  logToHUD(`Mode: ${CONCURRENT_PANELS} parallel panel(s)${useContext?" (ordered context)":""}.`,"#a2cffe");
+  const selectedWorkers=Number(document.getElementById("panel-workers")?.value);
+  const available=Math.min(6,capacity.panelLimit||3);
+  const CONCURRENT_PANELS=useContext?1:Math.max(1,Math.min(images.length,available,selectedWorkers||available));
+  const mode=useContext?'1 panel · ordered context':CONCURRENT_PANELS+' parallel panel(s)';
+  const pool=cacheOnly?'': ' · '+(capacity.count||0)+' saved keys · up to '+(capacity.apiLimit||4)+' simultaneous requests';
+  logToHUD('Mode: '+mode+pool+'.',"#a2cffe");
+  if(!cacheOnly && studioPrefs.batch && !useContext)
+    logToHUD('Batching is on. Small panels can share a request and key.');
 
   async function worker() {
-    while (nextIndex < images.length && live() && !quotaStopped) {
+    while (nextIndex < images.length && live() && !keysFailed) {
       while (isPaused && live()) await new Promise((r) => setTimeout(r, 300));
-      if (!live() || quotaStopped || nextIndex >= images.length) break;
+      if (!live() || keysFailed || nextIndex >= images.length) break;
 
-      if(studioPrefs.priority&&!useContext){let best=nextIndex,d=Infinity;for(let i=nextIndex;i<images.length;i++){const r=images[i].getBoundingClientRect();const distance=Math.max(0,r.top-window.innerHeight,-r.bottom);if(distance<d){d=distance;best=i;if(!d)break;}}[images[nextIndex],images[best]]=[images[best],images[nextIndex]];}
+      if(prioritizeViewport&&!useContext){let best=nextIndex,d=Infinity;for(let i=nextIndex;i<images.length;i++){const r=images[i].getBoundingClientRect();const distance=Math.max(0,r.top-window.innerHeight,-r.bottom);const score=distance+(images[i].dataset.mpPartial==='true'||images[i].dataset.mpHint==='partial'?0:1e12);if(score<d){d=score;best=i;if(!score)break;}}[images[nextIndex],images[best]]=[images[best],images[nextIndex]];}
       const currentIdx = nextIndex++;
       const img = images[currentIdx];const panelNo=numbering.get(img)||currentIdx+1;
 
@@ -875,9 +1041,10 @@ async function processQueue(runId, images,chapter=images,numbering=new Map(image
       const activeDisplay = document.getElementById("active-api-display");
       if (activeDisplay) activeDisplay.innerText = `⚙️ ${activeEngineName}`;
 
-      logToHUD(`⏳ Processing Panel ${panelNo}/${chapter.length}...`);
+      logToHUD(`${cacheOnly?"🔎 Checking cache for":"⏳ Processing"} Panel ${panelNo}/${chapter.length}...`);
 
       const originalSrc = getRealImageSrc(img);
+      const progress=cacheOnly?null:startPanelProgress(img,originalSrc,panelNo,live);
       try {
         const b64Data = await getBase64Image(img);
 
@@ -885,6 +1052,7 @@ async function processQueue(runId, images,chapter=images,numbering=new Map(image
         if (originalSrc !== getRealImageSrc(img) || !img.isConnected) { img.removeAttribute("data-translated"); completedCount++;updateChapter();continue; }
         const response = await chrome.runtime.sendMessage({
           action: "translateImage",
+          progressId: progress?.id,
           imageUrl: originalSrc,
           base64Data: b64Data,
           api: apiChoice,
@@ -900,21 +1068,23 @@ async function processQueue(runId, images,chapter=images,numbering=new Map(image
         if (!live()) return;
         if (originalSrc !== getRealImageSrc(img) || !img.isConnected) { img.removeAttribute("data-translated"); completedCount++;updateChapter();continue; }
         apiCalls+=Number(response?.apiCalls)||0;reusedSlices+=Number(response?.reusedSlices)||0;
-        if(response?.fromCache)cacheHits++;
+        if(response?.fromCache)cacheHits++;if(response?.restoredAlternateProfile)logToHUD(`Panel ${panelNo}: restored exact image using previous processing settings.`,"#a2cffe");if(response?.cacheLookupMiss&&!response.cacheMiss)cacheMisses++;
         if(response?.cacheMiss){cacheMisses++;img.removeAttribute('data-translated');completedCount++;updateChapter();continue;}
-        if(response?.rateLimited&&!cacheOnly){quotaAt=Math.max(quotaAt,Number(response.retryAt)||0);if(!quotaStopped){quotaStopped=true;disableAutoScrollWatcher();const auto=document.getElementById('auto-translate-cb');if(auto)auto.checked=false;logToHUD(`Quota paused${quotaAt?'; retry after '+new Date(quotaAt).toLocaleString():''}. Completed work retained. Use Restore cache without API.`,'#fdcb6e');}}
+        if(response?.keysFailed&&!cacheOnly&&!keysFailed){
+          keysFailed=true;
+          disableAutoScrollWatcher();
+          const auto=document.getElementById('auto-translate-cb');
+          if(auto)auto.checked=false;
+          logToHUD(response.warning||'Access refused for the available keys. Completed work retained.','#fdcb6e');
+        }
         if (response?.cacheKey) {
           img.dataset.cacheKey = response.cacheKey;
         }
         img.dataset.translatedSrc = originalSrc;
 
         if (response?.error) {
-          img.removeAttribute("data-translated");retryAfter.set(img,Date.now()+60000);
-          failedCount++;
-          if(response.rateLimited){
-            if(!quotaStopped){quotaStopped=true;disableAutoScrollWatcher();const auto=document.getElementById('auto-translate-cb');if(auto)auto.checked=false;logToHUD('⏸ API quota reached. Queue paused after active jobs; successful panels retained. Check AI Studio and press Start to retry remaining panels.','#fdcb6e');}
-            if(response.retryAt)retryAfter.set(img,Math.max(Date.now()+60000,response.retryAt));
-          }
+          img.removeAttribute("data-translated");
+          failedCount++;img.dataset.mpFailed='true';
           logToHUD(`❌ Panel ${panelNo} Error: ${response.error}`, "#ffaaa5");
         } else if (
           response &&
@@ -936,7 +1106,7 @@ async function processQueue(runId, images,chapter=images,numbering=new Map(image
           mountTranslations(img, response.translations, null);
 
           if (response.partial || response.truncated) {
-            partialCount++;img.removeAttribute("data-translated");
+            partialCount++;img.removeAttribute("data-translated");img.dataset.mpPartial="true";delete img.dataset.mpHint;delete img.dataset.mpFailed;img.dataset.mpTotal=String(response.totalSlices||0);img.dataset.mpSaved=String(Math.max(0,(response.totalSlices||0)-(response.failedSlices?.length||0)));
             logToHUD(
               `⚠️ Panel ${panelNo}: ${
                 response.warning || "Partial translation. Retry this panel."
@@ -944,7 +1114,7 @@ async function processQueue(runId, images,chapter=images,numbering=new Map(image
               "#fdcb6e"
             );
           } else {
-            img.setAttribute("data-translated", "true");
+            img.setAttribute("data-translated", "true");delete img.dataset.mpPartial;delete img.dataset.mpHint;delete img.dataset.mpFailed;
             logToHUD(
               response.fromCache
                 ? `🗂️ Panel ${panelNo}: Cached!`
@@ -954,22 +1124,30 @@ async function processQueue(runId, images,chapter=images,numbering=new Map(image
           }
         } else if (response && response.isEmpty && !response.unconfirmedEmpty && !response.partial && !response.truncated) {
           // Mark verified silent/artwork panels as "empty" so Auto-Scroll doesn't infinite-loop
-          img.setAttribute("data-translated", "empty");
+          img.setAttribute("data-translated", "empty");delete img.dataset.mpPartial;delete img.dataset.mpHint;delete img.dataset.mpFailed;
           logToHUD(
             `⚪ Panel ${panelNo}: No dialogue detected (artwork panel).`,
             "#b2bec3"
           );
         } else {
-          img.removeAttribute("data-translated");retryAfter.set(img,Date.now()+60000);
+          img.removeAttribute("data-translated");
+          if(response?.partial){
+            partialCount++;
+            img.dataset.mpPartial='true';
+            img.dataset.mpTotal=String(response.totalSlices||0);
+            img.dataset.mpSaved=String(Math.max(0,(response.totalSlices||0)-(response.failedSlices?.length||0)));
+          }
           logToHUD(
-            `⚠️ Panel ${panelNo}: No confirmed dialogue result. Available for retry.`,
+            `⚠️ Panel ${panelNo}: ${response?.warning||"No confirmed dialogue result. Available for retry."}`,
             "#fdcb6e"
           );
         }
       } catch (err) {
         if (!live()) return;
-        img.removeAttribute("data-translated");retryAfter.set(img,Date.now()+60000);
-        failedCount++;logToHUD(`❌ Panel ${panelNo} Failed: ${err.message}`, "#ffaaa5");
+        img.removeAttribute("data-translated");
+        failedCount++;img.dataset.mpFailed='true';logToHUD(`❌ Panel ${panelNo} Failed: ${err.message}`, "#ffaaa5");
+      } finally {
+        progress?.finish();
       }
 
       completedCount++;
@@ -990,11 +1168,12 @@ async function processQueue(runId, images,chapter=images,numbering=new Map(image
     });
   } else {
     const totalDone=chapter.filter(img=>['true','empty'].includes(img.dataset.translated)).length;
-    logToHUD(`${cacheOnly?'Cache restore':quotaStopped?'Quota paused':'Batch finished'}: ${totalDone}/${chapter.length} complete; ${chapter.length-totalDone} remaining. Cache hits ${cacheHits}; misses ${cacheMisses}; reused slices ${reusedSlices}; API generation calls ${apiCalls}${failedCount?'; failed '+failedCount:''}${partialCount?'; partial '+partialCount:''}.`,quotaStopped||failedCount||partialCount?'#fdcb6e':'#00b894');
+    logToHUD(`${cacheOnly?'Cache restore':keysFailed?'Gemini access refused':'Batch finished'}: ${totalDone}/${chapter.length} complete; ${chapter.length-totalDone} remaining. Cache hits ${cacheHits}; misses ${cacheMisses}; reused slices ${reusedSlices}; API generation calls ${apiCalls}${failedCount?'; failed '+failedCount:''}${partialCount?'; partial '+partialCount:''}.`,keysFailed||failedCount||partialCount?'#fdcb6e':'#00b894');
+    if(cacheOnly&&!cacheHits&&totalDone===0)logToHUD('No matching translations. Check stored record counts above; use the original chapter URL, target language and Context setting, or import your backup. No generation requests made.','#fdcb6e');
     const activeDisplay = document.getElementById("active-api-display");
     if (activeDisplay) activeDisplay.innerText = `⚙️ Status: Idle`;
   }
-  stopTranslation();
+  saveChapterProgress(chapter,numbering,cacheOnly);chrome.runtime.sendMessage({action:'studioBookmark',recent:true,title:document.title,progress:chapter.length?chapter.filter(i=>['true','empty'].includes(i.dataset.translated)).length/chapter.length:0,scroll:window.scrollY}).catch(()=>{});stopTranslation();void updateKeyDisplay();return true;
 }
 
 function togglePause() {
@@ -1021,7 +1200,9 @@ function togglePause() {
   }
 }
 
-function stopTranslation() {
+function stopTranslation(manual=false) {
+  for(const progress of panelProgress.values())progress.finish();
+  if(manual){disableAutoScrollWatcher();const auto=document.getElementById("auto-translate-cb");if(auto)auto.checked=false;}
   generation++;
   chrome.runtime.sendMessage({action:"cancelJobs"}).catch(()=>{});
   for (const img of currentChapterQueue) if (img.dataset.translated === "queued") delete img.dataset.translated;
@@ -1034,7 +1215,8 @@ function stopTranslation() {
   const stopBtn = document.getElementById("ctrl-stop-btn");
   const activeDisplay = document.getElementById("active-api-display");
 
-  if (startBtn) startBtn.disabled = false;
+  lockQueueControls(clearingChapterCache);
+  if (startBtn) startBtn.disabled = clearingChapterCache;
   if (pb) {
     pb.disabled = true;
     pb.innerText = "⏸ Pause";
@@ -1045,7 +1227,7 @@ function stopTranslation() {
 }
 
 function restartTranslation() {
-  stopTranslation();
+  stopTranslation(true);
   if (globalSyncLoopId) {
     cancelAnimationFrame(globalSyncLoopId);
     globalSyncLoopId = null;
@@ -1055,10 +1237,10 @@ function restartTranslation() {
   document.querySelectorAll(".gemini-translation-overlay,.manga-capture-anchor").forEach((el) => el.remove());
   MangaCore.sourceElements().forEach((img) => {
     img.removeAttribute("data-translated");
-    img.removeAttribute("data-translation-map");
+    img.removeAttribute("data-translation-map");for(const k of ["mpPartial","mpFailed","mpSaved","mpTotal","mpHint"])delete img.dataset[k];
     delete img._linkedOverlay;
   });
-  const bar = document.getElementById("hud-progress-bar");
+  chapterSnapshot=null;const cards=document.getElementById("mp-checkpoint-list");if(cards)cards.replaceChildren();const summary=document.getElementById("mp-checkpoint-summary");if(summary)summary.textContent="Checkpoint reset";const bar = document.getElementById("hud-progress-bar");
   if (bar) bar.style.width = "0%";
   logToHUD("🔄 Canvas reset.", "#dcd3ff");
 }
@@ -1091,7 +1273,7 @@ function saveTranslationsState(imgElement) {
       text_type: box.dataset.textType || "dialogue",
       manualBox: box.dataset.manualBox === "true",
       surface:MangaCore.validSurface(Number(box.dataset.surface))?Number(box.dataset.surface):undefined,
-      renderMode:box.dataset.renderMode||undefined,glyphMask:box.dataset.manualBox!=="true"?JSON.parse(box.dataset.glyphMask||"[]"):undefined
+      renderMode:box.dataset.renderMode||undefined,glyphMask:box.dataset.manualBox!=="true"?JSON.parse(box.dataset.glyphMask||"[]"):undefined,boundaryMask:box.dataset.manualBox!=="true"?JSON.parse(box.dataset.boundaryMask||"[]"):undefined
     };
     if (box.dataset.customFontSize) {
       entry.customFontSize = parseFloat(box.dataset.customFontSize);
@@ -1130,11 +1312,11 @@ function fitBubbleElement(boundingBox, textBubble, imgW, imgH) {
   boundingBox.dataset.renderHidden=String(visual.mode==='original');
   const bg=visual.mode==='cover'?visual.background.replace(/^rgb\(([^)]+)\)$/,'rgba($1,'+Math.min(readerPrefs.opacity,visual.maxOpacity??1)+')'):visual.background;
   textBubble.style.backgroundColor=visual.mode==='cover'&&!visual.background.startsWith('rgb')? (readerPrefs.dark?'rgba(45,52,54,'+readerPrefs.opacity+')':'rgba(255,255,255,'+readerPrefs.opacity+')'):bg;
-  textBubble.style.color=visual.color;textBubble.style.fontWeight=visual.stroke?'600':'400';textBubble.style.textShadow=visual.stroke?'0 1px 2px #000,1px 0 #000,-1px 0 #000,0 -1px #000':'none';textBubble.style.borderRadius=['caption','topcaption'].includes(visual.mode)?'4px':'0';
+  textBubble.style.fontFamily=document.body.style.getPropertyValue("--manga-font")||MangaCore.fontPacks[studioPrefs.fontPack][1];textBubble.style.color=visual.color;textBubble.style.fontWeight=visual.stroke?'600':'400';textBubble.style.textShadow=visual.stroke?'0 1px 2px #000,1px 0 #000,-1px 0 #000,0 -1px #000':'none';textBubble.style.borderRadius=['caption','topcaption'].includes(visual.mode)?'4px':'0';
   const oldMask=boundingBox.querySelector(':scope > .manga-glyph-layer');oldMask?.remove();
-  let maskRows=[];try{maskRows=JSON.parse(boundingBox.dataset.glyphMask||'[]');}catch{}
-  if(studioPrefs.mask&&visual.mode==='cover'&&(boundingBox.dataset.renderMode||readerPrefs.mode)==='smart'&&boundingBox.dataset.manualBox!=='true'&&MangaCore.validMask(maskRows)&&MangaCore.validSurface(Number(boundingBox.dataset.surface))&&readerPrefs.padding===0){
-    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('manga-glyph-layer');svg.setAttribute('viewBox','0 0 1 1');svg.setAttribute('preserveAspectRatio','none');Object.assign(svg.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none',zIndex:'-1'});const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',MangaCore.polygonMask(maskRows));path.setAttribute('fill',visual.background);path.setAttribute('opacity',String(readerPrefs.opacity));svg.append(path);boundingBox.prepend(svg);boundingBox.style.isolation='isolate';textBubble.style.backgroundColor='transparent';
+  let maskRows=[],boundary=[];try{maskRows=JSON.parse(boundingBox.dataset.glyphMask||'[]');boundary=JSON.parse(boundingBox.dataset.boundaryMask||'[]');}catch{}
+  const selectedMode=boundingBox.dataset.renderMode||readerPrefs.mode;const useGlyph=studioPrefs.mask&&selectedMode==='smart'&&MangaCore.validMask(maskRows);const useBoundary=studioPrefs.boundary&&['smart','soft'].includes(selectedMode)&&MangaCore.validBoundary(boundary);if((useGlyph||useBoundary)&&visual.mode==='cover'&&boundingBox.dataset.manualBox!=='true'&&MangaCore.validSurface(Number(boundingBox.dataset.surface))&&readerPrefs.padding===0){
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('manga-glyph-layer');svg.setAttribute('viewBox','0 0 1 1');svg.setAttribute('preserveAspectRatio','none');Object.assign(svg.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none',zIndex:'-1'});const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',useGlyph?MangaCore.polygonMask(maskRows):MangaCore.boundaryPath(boundary));path.setAttribute('fill',visual.background);path.setAttribute('opacity',String(Math.min(readerPrefs.opacity,visual.maxOpacity??1)));svg.append(path);boundingBox.prepend(svg);boundingBox.style.isolation='isolate';textBubble.style.backgroundColor='transparent';
   }
   textBubble.style.visibility=visual.mode==='original'&&!editMode?'hidden':'visible';
   boundingBox.style.left=`${(rect.x+rect.width/2)/imgW*100}%`;
@@ -1144,10 +1326,10 @@ function fitBubbleElement(boundingBox, textBubble, imgW, imgH) {
   Object.assign(textBubble.style,{width:"100%",height:"100%",maxWidth:"100%",maxHeight:"100%",minWidth:"0",minHeight:"0",padding:`${pad}px`,overflow:"hidden"});
   let span=textBubble.querySelector(".manga-dialogue-text");
   if(!span){const text=textBubble.textContent;span=document.createElement("span");span.className="manga-dialogue-text";span.textContent=text;textBubble.replaceChildren(span);}
-  Object.assign(span.style,{display:"block",width:"100%",minWidth:"0",maxWidth:"100%",flex:"0 1 100%",whiteSpace:"pre-wrap",overflowWrap:"anywhere",wordBreak:"normal",textWrap:"balance",lineHeight:"1.15",textAlign:"center"});
+  Object.assign(span.style,{display:"block",width:"100%",minWidth:"0",maxWidth:"100%",flex:"0 1 100%",whiteSpace:"pre-wrap",overflowWrap:"anywhere",wordBreak:"normal",textWrap:"balance",lineHeight:"1.12",textAlign:"center"});
   const custom=Number(boundingBox.dataset.customFontSize);
-  let lo=4,hi=Math.max(4,Math.min(64,rect.height*.75,rect.width*.65,imgW*.045)*readerPrefs.font);
-  if(custom>0)hi=Math.max(4,Math.min(hi,custom));
+  let lo=3,hi=Math.max(3,Math.min(52,rect.height*.65,rect.width*.55,imgW*.038)*readerPrefs.font*(boundingBox.dataset.textType==='sfx'?studioPrefs.sfxScale:1));
+  if(custom>0)hi=Math.max(3,Math.min(hi,custom));
   const fits=size=>{textBubble.style.fontSize=`${size}px`;return span.scrollHeight<=Math.max(0,textBubble.clientHeight-2*pad)+1&&span.scrollWidth<=Math.max(0,textBubble.clientWidth-2*pad)+1;};
   for(let i=0;i<9;i++){const m=(lo+hi)/2;if(fits(m))lo=m;else hi=m;}
   if(!fits(lo)){textBubble.style.overflow=editMode?"auto":"hidden";textBubble.style.alignItems="flex-start";}
@@ -1380,7 +1562,7 @@ function attachBubbleInteractions(boundingBox, textBubble, overlayContainer, img
   });
 }
 
-function mountTranslations(imgElement, translations, cropOffset = null) {
+function mountTranslations(imgElement, translations, cropOffset = null, preview = false) {
   injectOverlayStyles();
 
   if (!cropOffset && imgElement._linkedOverlay && imgElement._linkedOverlay.parentNode) {
@@ -1450,7 +1632,7 @@ function mountTranslations(imgElement, translations, cropOffset = null) {
     boundingBox.dataset.textType = item.text_type || "dialogue";
     if(MangaCore.validSurface(item.surface))boundingBox.dataset.surface=String(item.surface);
     if(item.renderMode)boundingBox.dataset.renderMode=item.renderMode;
-    if(MangaCore.validMask(item.glyphMask))boundingBox.dataset.glyphMask=JSON.stringify(item.glyphMask);
+    if(MangaCore.validMask(item.glyphMask))boundingBox.dataset.glyphMask=JSON.stringify(item.glyphMask);if(MangaCore.validBoundary(item.boundaryMask))boundingBox.dataset.boundaryMask=JSON.stringify(item.boundaryMask);
     if (item.manualBox) boundingBox.dataset.manualBox = "true";
     if (item.customFontSize) boundingBox.dataset.customFontSize = item.customFontSize;
 
@@ -1485,7 +1667,7 @@ function mountTranslations(imgElement, translations, cropOffset = null) {
     boundingBox.appendChild(textBubble);
     overlayContainer.appendChild(boundingBox);
 
-    attachBubbleInteractions(boundingBox, textBubble, overlayContainer, imgElement);
+    if(!preview)attachBubbleInteractions(boundingBox, textBubble, overlayContainer, imgElement);
     fitBubbleElement(boundingBox, textBubble, imgW, imgH);
   });
 
@@ -1792,11 +1974,11 @@ async function bakeAndSaveImages(exportFormat) {
         if(!item.manualBox&&(visual.mode==='caption'||visual.mode==='outline'||visual.mode==='topcaption')){const h=Math.max(1,Math.min(r.height,Math.max(18*scaleFactor,r.height*.42)));if(visual.mode!=='topcaption')r.y+=r.height-h;r.height=h;}
         const pad=Math.max(1,Math.min(6*scaleFactor,r.height*.055,r.width*.035));
         const availableW=Math.max(1,r.width-2*pad),availableH=Math.max(1,r.height-2*pad);
-        let lo=1,hi=Math.max(1,Math.min(64*scaleFactor,r.height*.75,r.width*.65,canvas.width*.045,item.customFontSize?item.customFontSize*scaleFactor:Infinity)*readerPrefs.font);
-        function layout(size){ctx.font=`${visual.stroke?600:400} ${size}px ${customFontFamily}`;return wrapCanvasTextLines(ctx,item.translated,availableW);}
+        let lo=1,hi=Math.max(1,Math.min(52*scaleFactor,r.height*.65,r.width*.55,canvas.width*.038,item.customFontSize?item.customFontSize*scaleFactor:Infinity)*readerPrefs.font*(item.text_type==='sfx'?studioPrefs.sfxScale:1));
+        function layout(size){ctx.font=`${visual.stroke?600:400} ${size}px ${document.body.style.getPropertyValue("--manga-font")||MangaCore.fontPacks[studioPrefs.fontPack][1]}`;return wrapCanvasTextLines(ctx,item.translated,availableW);}
         for(let j=0;j<12;j++){const m=(lo+hi)/2;const lines=layout(m);if(lines.length*m*1.15<=availableH&&lines.every(l=>ctx.measureText(l).width<=availableW))lo=m;else hi=m;}
         const lines=layout(lo),lineHeight=lo*1.15;
-        if(!visual.stroke){ctx.save();ctx.globalAlpha=visual.mode==="cover"?Math.min(readerPrefs.opacity,visual.maxOpacity??1):1;ctx.fillStyle=visual.background;if(studioPrefs.mask&&visual.mode==='cover'&&(item.renderMode||readerPrefs.mode)==='smart'&&!item.manualBox&&readerPrefs.padding===0&&MangaCore.validMask(item.glyphMask)&&MangaCore.validSurface(item.surface)){for(let y=0;y<16;y++)for(let x=0;x<16;x++)if(item.glyphMask[y]&(1<<x))ctx.fillRect(r.x+x*r.width/16,r.y+y*r.height/16,r.width/16+.2,r.height/16+.2);}else ctx.fillRect(r.x,r.y,r.width,r.height);ctx.restore();}
+        if(!visual.stroke){ctx.save();ctx.globalAlpha=visual.mode==="cover"?Math.min(readerPrefs.opacity,visual.maxOpacity??1):1;ctx.fillStyle=visual.background;const chosen=item.renderMode||readerPrefs.mode;const mask=studioPrefs.mask&&chosen==='smart'&&MangaCore.validMask(item.glyphMask)?item.glyphMask:studioPrefs.boundary&&['smart','soft'].includes(chosen)&&MangaCore.validBoundary(item.boundaryMask)?item.boundaryMask:null;if(mask&&visual.mode==='cover'&&!item.manualBox&&readerPrefs.padding===0&&MangaCore.validSurface(item.surface)){for(let y=0;y<16;y++)for(let x=0;x<16;x++)if(mask[y]&(1<<x))ctx.fillRect(r.x+x*r.width/16,r.y+y*r.height/16,r.width/16+.2,r.height/16+.2);}else ctx.fillRect(r.x,r.y,r.width,r.height);ctx.restore();}
         ctx.save();ctx.beginPath();ctx.rect(r.x,r.y,r.width,r.height);ctx.clip();
         ctx.fillStyle=visual.color;ctx.textAlign="center";ctx.textBaseline="middle";
         const startY=r.y+(r.height-lines.length*lineHeight)/2+lineHeight/2;
@@ -1894,3 +2076,5 @@ function getRenderedImageRect(img) {
     right: rect.left + bL + pL + contentW
   };
 }
+// Auto injection is only registered for explicitly opted-in origins; exact chapter policy checked in worker.
+void autoResumeBoot();
