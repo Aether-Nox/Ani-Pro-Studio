@@ -62,7 +62,7 @@ var MangaCore;
     function cleanTranslations(input) {
         if (!Array.isArray(input))
             return [];
-        return input.slice(0, 120).filter(x => x && validBox(x.box_2d) && typeof x.translated === 'string' && x.translated.trim().length > 0).map(x => ({ box_2d: x.box_2d, original_text: String(x.original_text ?? '').slice(0, 2000), translated: x.translated.slice(0, 2000), text_type: x.text_type === 'sfx' ? 'sfx' : 'dialogue', manualBox: x.manualBox === true, surface: validSurface(x.surface) ? x.surface : undefined, glyphMask: MangaCore.validMask(x.glyphMask) ? x.glyphMask : undefined, renderMode: ['smart', 'cover', 'outline', 'caption', 'topcaption', 'fulloutline', 'soft', 'original'].includes(x.renderMode) ? x.renderMode : undefined, customFontSize: typeof x.customFontSize === 'number' && Number.isFinite(x.customFontSize) ? Math.max(6, Math.min(200, x.customFontSize)) : undefined }));
+        return input.slice(0, 120).filter(x => x && validBox(x.box_2d) && typeof x.translated === 'string' && x.translated.trim().length > 0).map(x => ({ box_2d: x.box_2d, original_text: String(x.original_text ?? '').slice(0, 2000), translated: x.translated.slice(0, 2000), text_type: x.text_type === 'sfx' ? 'sfx' : 'dialogue', manualBox: x.manualBox === true, surface: validSurface(x.surface) ? x.surface : undefined, glyphMask: MangaCore.validMask(x.glyphMask) ? x.glyphMask : undefined, boundaryMask: MangaCore.validBoundary(x.boundaryMask) ? x.boundaryMask : undefined, renderMode: ['smart', 'cover', 'outline', 'caption', 'topcaption', 'fulloutline', 'soft', 'original'].includes(x.renderMode) ? x.renderMode : undefined, customFontSize: typeof x.customFontSize === 'number' && Number.isFinite(x.customFontSize) ? Math.max(6, Math.min(200, x.customFontSize)) : undefined }));
     }
     MangaCore.cleanTranslations = cleanTranslations;
     async function digest(blob) {
@@ -194,15 +194,15 @@ var MangaCore;
     } if (xs.length * ys.length > 32)
         throw new Error('High-detail image needs more than 32 tiles. Select smaller regions.'); for (const y of ys)
         for (const x of xs)
-            result.push({ index: result.length, sx: sx + x, sy: sy + y, sw: spanX, sh: spanY, relX: x, relY: y, requestsMade: 0, maxBudget: 6 }); return result; }
+            result.push({ index: result.length, sx: sx + x, sy: sy + y, sw: spanX, sh: spanY, relX: x, relY: y }); return result; }
     MangaCore.detailTiles = detailTiles;
     let database;
-    function db() { return database ??= new Promise((resolve, reject) => { const r = indexedDB.open('manga-pro-v15', 3); r.onupgradeneeded = () => { for (const name of ['cache', 'checkpoints'])
+    function db() { return database ??= new Promise((resolve, reject) => { const r = indexedDB.open('manga-pro-v15', 4); r.onupgradeneeded = () => { for (const name of ['cache', 'checkpoints'])
         if (!r.result.objectStoreNames.contains(name)) {
             const s = r.result.createObjectStore(name);
             s.createIndex('page', '__pageUrl');
             s.createIndex('access', '__lastAccessed');
-        } for (const name of ['library', 'stats', 'fingerprints', 'offline', 'glossary'])
+        } for (const name of ['library', 'stats', 'fingerprints', 'offline', 'glossary', 'resume'])
         if (!r.result.objectStoreNames.contains(name))
             r.result.createObjectStore(name); }; r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); database = undefined; }; resolve(r.result); }; r.onerror = () => { database = undefined; reject(r.error); }; r.onblocked = () => { database = undefined; reject(new Error("Cache upgrade blocked; close old extension pages.")); }; }); }
     async function cacheGet(key) { const d = await db(); return new Promise((resolve, reject) => { const tx = d.transaction('cache', 'readwrite'), s = tx.objectStore('cache'), r = s.get(key); let item = null; r.onsuccess = () => { if (r.result) {
@@ -211,6 +211,26 @@ var MangaCore;
         s.put(item, key);
     } }; tx.oncomplete = () => resolve(item); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); }); }
     MangaCore.cacheGet = cacheGet;
+    async function cacheRecoveryLookup(keys) {
+        if (keys.length > 12 || keys.some(k => !/^mstudio_v152_[a-f0-9]{64}$/.test(k)))
+            throw new Error('Invalid recovery keys');
+        const d = await db();
+        return new Promise((resolve, reject) => {
+            const tx = d.transaction(['cache', 'checkpoints'], 'readonly'), cache = tx.objectStore('cache'), cp = tx.objectStore('checkpoints'), out = {};
+            for (const key of keys) {
+                const row = out[key] = { complete: null, partial: null, tiles: 0 };
+                const a = cache.get(key), b = cp.get(key + ':partial'), c = cp.count(IDBKeyRange.bound(key + ':tile:', key + ':tile:\uffff'));
+                a.onsuccess = () => { row.complete = a.result || null; };
+                b.onsuccess = () => { row.partial = b.result || null; };
+                c.onsuccess = () => { row.tiles = c.result; };
+            }
+            tx.oncomplete = () => resolve(out);
+            tx.onerror = tx.onabort = () => reject(tx.error || new Error('Cache recovery transaction failed'));
+        });
+    }
+    MangaCore.cacheRecoveryLookup = cacheRecoveryLookup;
+    async function chapterCacheStats(page) { const d = await db(); return new Promise((resolve, reject) => { const tx = d.transaction(['cache', 'checkpoints'], 'readonly'), a = tx.objectStore('cache').index('page').count(IDBKeyRange.only(page)), b = tx.objectStore('checkpoints').index('page').count(IDBKeyRange.only(page)); tx.oncomplete = () => resolve({ panels: a.result, checkpoints: b.result }); tx.onerror = tx.onabort = () => reject(tx.error || new Error('Chapter cache count failed')); }); }
+    MangaCore.chapterCacheStats = chapterCacheStats;
     async function cachePut(key, value) { const d = await db(); return new Promise((resolve, reject) => { const tx = d.transaction('cache', 'readwrite'), s = tx.objectStore('cache'); s.put({ ...value, __lastAccessed: Date.now() }, key); const count = s.count(); count.onsuccess = () => { let excess = count.result - 1000; if (excess > 0) {
         const r = s.index('access').openCursor();
         r.onsuccess = () => { const c = r.result; if (c && excess-- > 0) {
@@ -270,10 +290,10 @@ var MangaCore;
         return { key, value: { translations, detectedLanguage: String(value.detectedLanguage || 'Unknown').slice(0, 100), __pageUrl: page, partial, truncated, confirmedEmpty, isEmpty: confirmedEmpty, unconfirmedEmpty: false, warning: typeof value.warning === 'string' ? value.warning.slice(0, 500) : null, totalSlices: Math.max(0, Math.min(32, Number(value.totalSlices) || 0)), failedSlices: Array.isArray(value.failedSlices) ? value.failedSlices.filter((n) => Number.isInteger(n) && Number(n) >= 1 && Number(n) <= 32).slice(0, 32) : [] } };
     }
     MangaCore.validatedBackupRow = validatedBackupRow;
-    async function exportCacheBackup() { const d = await db(); return new Promise((resolve, reject) => { const tx = d.transaction(['cache', 'checkpoints'], 'readonly'), result = { version: 1, panels: [], checkpoints: [] }; let size = 0, oversize = false; for (const name of ['cache', 'checkpoints']) {
-        const r = tx.objectStore(name).openCursor();
+    async function exportCacheBackup(page) { const d = await db(); return new Promise((resolve, reject) => { const tx = d.transaction(['cache', 'checkpoints'], 'readonly'), result = { version: 1, panels: [], checkpoints: [] }; let size = 0, oversize = false; for (const name of ['cache', 'checkpoints']) {
+        const store = tx.objectStore(name), r = page ? store.index('page').openCursor(IDBKeyRange.only(page)) : store.openCursor();
         r.onsuccess = () => { const c = r.result; if (c) {
-            const row = validatedBackupRow({ key: c.key, value: c.value }, name === 'checkpoints');
+            const row = validatedBackupRow({ key: c.primaryKey, value: c.value }, name === 'checkpoints');
             if (row) {
                 size += JSON.stringify(row).length * 3;
                 if (size > 24 * 1024 * 1024) {
@@ -362,15 +382,40 @@ var MangaCore;
         ['E-Ink Reader', '#e9e6de', '#faf8f1', '#575750', '#252421', '▧', '3px', 'serif']
     ];
     MangaCore.layouts = ['Floating HUD', 'Compact bar', 'Side dock', 'Command palette', 'Developer console', 'Distraction-free'];
-    function studioPrefs(v) { return { theme: Math.max(0, Math.min(15, Number.isInteger(v?.theme) ? v.theme : 0)), layout: Math.max(0, Math.min(5, Number.isInteger(v?.layout) ? v.layout : 0)), batch: v?.batch === true, priority: v?.priority !== false, mask: v?.mask === true, reducedMotion: v?.reducedMotion !== false }; }
+    MangaCore.iconPacks = ['Studio line', 'Sakura', 'Midnight', 'Neon', 'Manga ink', 'Glass', 'Zen', 'Arcade', 'Royal', 'Chibi', 'Nord', 'Minimal'];
+    MangaCore.toolbarModes = ['Elegant', 'Compact', 'Anime', 'Chibi', 'Floating dock', 'Minimal'];
+    MangaCore.fontPacks = [['Clean sans', 'Arial, sans-serif'], ['Manga rounded', '"Comic Sans MS", Arial, sans-serif'], ['Editorial serif', 'Georgia, serif'], ['Condensed', '"Arial Narrow", Arial, sans-serif'], ['Humanist', '"Segoe UI", sans-serif'], ['Monospace', 'Consolas, monospace'], ['Japanese fallback', '"Yu Gothic", Meiryo, sans-serif'], ['Korean fallback', '"Malgun Gothic", Arial, sans-serif']];
+    function studioPrefs(v) { return { theme: Math.max(0, Math.min(15, Number.isInteger(v?.theme) ? v.theme : 0)), layout: Math.max(0, Math.min(5, Number.isInteger(v?.layout) ? v.layout : 0)), icons: Math.max(0, Math.min(MangaCore.iconPacks.length - 1, Number.isInteger(v?.icons) ? v.icons : 0)), toolbar: Math.max(0, Math.min(MangaCore.toolbarModes.length - 1, Number.isInteger(v?.toolbar) ? v.toolbar : 0)), fontPack: Math.max(0, Math.min(MangaCore.fontPacks.length - 1, Number.isInteger(v?.fontPack) ? v.fontPack : 0)), sfxScale: Math.max(.35, Math.min(1, typeof v?.sfxScale === 'number' && Number.isFinite(v.sfxScale) ? v.sfxScale : .65)), boundary: v?.boundary !== false, batch: v?.batch === true, priority: v?.priority !== false, mask: v?.mask === true, reducedMotion: v?.reducedMotion !== false }; }
     MangaCore.studioPrefs = studioPrefs;
+    function validBoundary(m) { return Array.isArray(m) && m.length === 16 && m.every(v => Number.isInteger(v) && v >= 0 && v <= 65535) && m.some(Boolean); }
+    MangaCore.validBoundary = validBoundary;
+    function boundaryPath(m) { if (!validBoundary(m))
+        return ''; const paths = []; for (let y = 0; y < 16; y++)
+        for (let x = 0; x < 16; x++)
+            if (m[y] & (1 << x))
+                paths.push(`M${x / 16} ${y / 16}h.0625v.0625h-.0625Z`); return paths.join(''); }
+    MangaCore.boundaryPath = boundaryPath;
+    function resumeRecord(v) { const n = Math.max(0, Math.min(500, Math.floor(Number(v?.total) || 0))); const panels = {}; if (v?.panels && typeof v.panels === 'object')
+        for (const [i, r] of Object.entries(v.panels)) {
+            if (!/^\d{1,3}$/.test(i) || Number(i) < 1 || Number(i) > n || !['complete', 'partial', 'failed', 'pending'].includes(r?.state))
+                continue;
+            const total = Math.max(0, Math.min(32, Math.floor(Number(r.total) || 0)));
+            panels[i] = { state: r.state, total, saved: Math.max(0, Math.min(total, Math.floor(Number(r.saved) || 0))) };
+        } const q = v?.settings; const settings = q && typeof q.lang === 'string' && q.lang.length <= 40 && ['cascade', 'gemini-flash', 'gemini-flash-lite'].includes(q.api) ? { lang: q.lang, api: q.api, slicing: q.slicing === true, detail: q.detail === true, context: q.context === true } : undefined; return { title: String(v?.title || 'Chapter').slice(0, 200), total: n, panels, settings, at: typeof v?.at === 'number' && Number.isFinite(v.at) ? Math.max(0, Math.min(Date.now(), v.at)) : Date.now(), scroll: Math.max(0, Math.min(1e8, Number(v?.scroll) || 0)) }; }
+    MangaCore.resumeRecord = resumeRecord;
+    function resumeOrder(items, isPartial, distance, priority) { return [...items].sort((a, b) => Number(isPartial(b)) - Number(isPartial(a)) || (priority ? distance(a) - distance(b) : 0)); }
+    MangaCore.resumeOrder = resumeOrder;
     function applyTheme(el, input) { const p = studioPrefs(input), t = MangaCore.themes[p.theme]; for (const [i, k] of ['--mp-bg', '--mp-panel', '--mp-accent', '--mp-ink', '--mp-symbol', '--mp-radius', '--mp-font'].entries())
-        el.style.setProperty(k, t[i + 1]); el.dataset.studioLayout = String(p.layout); el.dataset.studioTheme = String(p.theme); el.dataset.studioReduced = String(p.reducedMotion); }
+        el.style.setProperty(k, t[i + 1]); el.dataset.studioLayout = String(p.layout); el.dataset.studioTheme = String(p.theme); el.dataset.studioReduced = String(p.reducedMotion); el.dataset.iconPack = String(p.icons); el.dataset.toolbarMode = String(p.toolbar); }
     MangaCore.applyTheme = applyTheme;
+    function validGeminiKey(value) { return typeof value === 'string' && /^(?:[A-Za-z0-9_-]{20,512}|AQ\.[A-Za-z0-9_-]{17,509})$/.test(value); }
+    MangaCore.validGeminiKey = validGeminiKey;
+    function credentialFormatCounts(keys) { return { legacy: keys.filter(k => k.startsWith('AIza')).length, auth: keys.filter(k => k.startsWith('AQ.')).length, other: keys.filter(k => !k.startsWith('AIza') && !k.startsWith('AQ.')).length }; }
+    MangaCore.credentialFormatCounts = credentialFormatCounts;
     const byteArray = (v, n, max = n) => Array.isArray(v) && v.length >= n && v.length <= max && v.every(x => Number.isInteger(x) && x >= 0 && x <= 255);
     async function vaultKey(password, salt, iterations) { if (typeof password !== 'string' || password.length < 12 || password.length > 1024)
         throw new Error('Use a passphrase of at least 12 characters.'); const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(salt).buffer, iterations }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); }
-    async function sealKeys(keys, password) { if (!Array.isArray(keys) || keys.length > 1000 || keys.some(k => typeof k !== 'string' || !/^[A-Za-z0-9_-]{20,512}$/.test(k)))
+    async function sealKeys(keys, password) { if (!Array.isArray(keys) || keys.length > 1000 || keys.some(k => !validGeminiKey(k)))
         throw new Error('Invalid credential list'); const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), iterations = 600000, key = await vaultKey(password, salt, iterations); const bytes = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode('Manga Pro vault v1') }, key, new TextEncoder().encode(JSON.stringify(keys))); return { version: 1, iterations, salt: Array.from(salt), iv: Array.from(iv), cipher: Array.from(new Uint8Array(bytes)) }; }
     MangaCore.sealKeys = sealKeys;
     async function openKeys(v, password) { if (!v || v.version !== 1 || v.iterations !== 600000 || !byteArray(v.salt, 16) || !byteArray(v.iv, 12) || !byteArray(v.cipher, 16, 550000))
@@ -379,7 +424,7 @@ var MangaCore;
     }
     catch {
         throw new Error('Incorrect passphrase or damaged vault.');
-    } if (!Array.isArray(keys) || keys.length > 1000 || keys.some(k => typeof k !== 'string' || !/^[A-Za-z0-9_-]{20,512}$/.test(k)))
+    } if (!Array.isArray(keys) || keys.length > 1000 || keys.some(k => !validGeminiKey(k)))
         throw new Error('Invalid vault contents'); return keys; }
     MangaCore.openKeys = openKeys;
     function differenceHash(data) { if (data.length !== 9 * 8 * 4)

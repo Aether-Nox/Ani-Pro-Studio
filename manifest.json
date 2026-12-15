@@ -1,13 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Manga Pro",
-  "version": "16.3.0",
-  "description": "Manga, manhwa and manhua translation, local reading studio and artwork-aware rendering",
-  "minimum_chrome_version": "102",
+  "version": "18.1.0",
+  "description": "Translate comics and video subtitles with Gemini, optional WebGPU speech recognition and on-device speaker labels.",
+  "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",
     "scripting",
-    "storage"
+    "storage",
+    "tabCapture",
+    "offscreen"
   ],
   "host_permissions": [
     "https://generativelanguage.googleapis.com/*"
@@ -17,7 +19,7 @@
     "https://*/*"
   ],
   "background": {
-    "service_worker": "dist/background.js"
+    "service_worker": "dist/tri.js"
   },
   "action": {
     "default_title": "Open Manga Pro",
@@ -26,8 +28,21 @@
       "32": "icons/icon32.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
-    }
+    },
+    "default_popup": "popup.html"
   },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "dist/pcm.js",
+        "dist/v17-pcm.js"
+      ],
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ]
+    }
+  ],
   "options_page": "options.html",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"

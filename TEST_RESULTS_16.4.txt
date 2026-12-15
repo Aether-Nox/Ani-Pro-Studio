@@ -1,0 +1,41 @@
+Manga Pro 16.4 verification
+v22.16.0
+Version 5.8.3
+
+  ---
+  duration_ms: 2.827502
+  type: 'test'
+  ...
+1..43
+# tests 43
+# suites 0
+# pass 43
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1498.558923
+
+Control Center: 16 themes, six layouts, analytics, save preferences verified with mocked messaging.
+Injected HUD: theme/layout switching and minimize verified.
+Rendered SVG glyph masks; known quota pause issued only cache-only requests in mocked fixture.
+Local reader: image selection, validation message and rendering verified.
+Bounded CBZ import verified with local fixture.
+Page errors: []
+
+
+> manga-pro-16@16.4.0 prepackage
+> npm run build
+
+
+> manga-pro-16@16.4.0 build
+> node scripts/build.mjs
+
+Build complete. Rust/WASM file absent (TypeScript fallback).
+
+> manga-pro-16@16.4.0 package
+> node scripts/package.mjs
+
+Created release/Manga-Pro-store.zip (runtime files only)
+
+IndexedDB migration browser test blocked by Chromium administrator policy (ERR_BLOCKED_BY_ADMINISTRATOR). Rust compiler unavailable; existing Rust code retained. Live API and installed extension integration not verified.

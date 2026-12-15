@@ -1,2 +1,22 @@
-
+# Dependencies
 node_modules/
+
+# Rust build artifacts
+**/target/
+
+# Bundled / compiled extension output
+dist/
+
+# Packaged release archives
+release/*.zip
+
+# Downloaded / trimmed ONNX & Whisper runtime assets
+vendor/ai18/
+vendor/gpu18/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local project tree snapshot
+PROJECT_TREE.md
