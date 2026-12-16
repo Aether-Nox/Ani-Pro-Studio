@@ -37,3 +37,5 @@ try {
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
+
+await import('./build-storage.mjs');

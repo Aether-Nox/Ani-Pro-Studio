@@ -48,7 +48,12 @@ function labelCues(session,cues,windows){
   const centers=session.centers??=[];
   const segments=windows.map(w=>({...w,n:voiceNumber(centers,w.vector)}));
   return cues.map(c=>{
-    const voices=new Set(segments.filter(w=>Math.min(c.end,w.end)-Math.max(c.start,w.start)>.25).map(w=>w.n));
+    // A single embedding cannot resolve two replies inside one window.
+    // Require a majority of a window as evidence for the speaking cue.
+    const overlaps=w=>Math.min(c.end,w.end)-Math.max(c.start,w.start);
+    const candidates=segments.filter(w=>overlaps(w)>.25);
+    if(!candidates.some(w=>overlaps(w)>(w.end-w.start)*.55))return c;
+    const voices=new Set(candidates.map(w=>w.n));
     return voices.size===1 && !voices.has(0)?{...c,voice:[...voices][0]}:c;
   });
 }

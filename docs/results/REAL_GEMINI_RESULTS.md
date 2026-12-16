@@ -2,7 +2,7 @@
 
 15 December 2026 · Chrome · one real Gemini key · Japanese and Korean to English
 
-The original [18.2.0 build](release/Manga-Pro-18.2.0.zip) failed to show Look ahead captions on both public videos in the initial runs. After changes to model selection, retries and chunk boundaries, both produced captions. **Names and speech across chunk boundaries still need review.** These are individual observations from a small development set. There is no independent accuracy score or sustained throughput estimate.
+The original [18.2.0 build](../../release/history/Manga-Pro-18.2.0.zip) failed to show Look ahead captions on both public videos in the initial runs. After changes to model selection, retries and chunk boundaries, both produced captions. **Names and speech across chunk boundaries still need review.** These are individual observations from a small development set. There is no independent accuracy score or sustained throughput estimate.
 
 ## Video results
 
@@ -45,7 +45,7 @@ The third Japanese page originally took 51.103 s and finished partially after a 
 
 ## Reproducing the checks
 
-[tests/real18.cjs](tests/real18.cjs) runs in a temporary Chrome profile with a loopback server and an instrumented copy of the runtime. Install Playwright Core and set CHROMIUM_PATH to Chrome. Place the linked public fixtures in node_modules/mp18runtime/real as ja.webm, ko.webm, manga.jpg, manhwa0.png, ja1.jpg through ja3.jpg and kr1.jpg through kr3.jpg. No fixtures or credentials are included in the extension ZIP.
+[tests/real18.cjs](../../tests/real18.cjs) runs in a temporary Chrome profile with a loopback server and an instrumented copy of the runtime. Install Playwright Core and set CHROMIUM_PATH to Chrome. Place the linked public fixtures in node_modules/mp18runtime/real as ja.webm, ko.webm, manga.jpg, manhwa0.png, ja1.jpg through ja3.jpg and kr1.jpg through kr3.jpg. No fixtures or credentials are included in the extension ZIP.
 
 Run the two local checks first. Only enable the remaining checks if you authorize billable requests. They use the first supported key from the project .env in temporary session storage.
 

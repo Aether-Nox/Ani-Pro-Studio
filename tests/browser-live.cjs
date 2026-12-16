@@ -160,7 +160,7 @@ async function extensionSmoke(url) {
   let ctx;
   try {
     if(process.env.MANGA_RELEASE){
-      const zip=await require('../vendor/jszip.min.js').loadAsync(fs.readFileSync(path.join(root,'release/Manga-Pro-store.zip')));
+      const zip=await require('../vendor/jszip.min.js').loadAsync(fs.readFileSync(path.join(root,'release/latest/Manga-Pro-store.zip')));
       for(const file of Object.values(zip.files)){
         if(file.dir)continue;
         if(!/^[\w./-]+$/.test(file.name)||file.name.startsWith('/')||file.name.includes('..'))throw Error('Invalid test file name');

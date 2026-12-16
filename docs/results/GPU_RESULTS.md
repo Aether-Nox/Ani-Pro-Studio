@@ -1,6 +1,6 @@
 # Manga Pro 18.1.0 · v18.gpu
 
-Tested on Windows with a Core i5-13500H, 16 GB RAM and an NVIDIA RTX 4050 Laptop GPU with 6 GB VRAM. Chrome and Brave were tested in disposable profiles. See [installation and settings](README.md#using-v18gpu) and the [v18.0 results](V18_RESULTS.md). The original readers remain selectable. No extension permissions were added.
+Tested on Windows with a Core i5-13500H, 16 GB RAM and an NVIDIA RTX 4050 Laptop GPU with 6 GB VRAM. Chrome and Brave were tested in disposable profiles. See [installation and settings](../../README.md#using-v18gpu) and the [v18.0 results](../../docs/results/V18_RESULTS.md). The original readers remain selectable. No extension permissions were added.
 
 ## Speech recognition
 
@@ -22,7 +22,7 @@ These samples are read speech. They do not establish accuracy for anime, noisy s
 - [Whisper Small](https://huggingface.co/Xenova/whisper-small) runs locally in full precision through WebGPU. Half precision returned empty transcriptions in testing. The export drops unused attention outputs, saving about 1.3 GB of encoder output per clip. Weights and segment timing remain intact. There is no word-level alignment. If the GPU fails, the recognizer switches to local Whisper Base for that session.
 - [WeSpeaker](https://huggingface.co/onnx-community/wespeaker-voxceleb-resnet34-LM) runs in a separate CPU worker alongside Whisper. It assigns up to eight anonymous numbers per session. Voice analysis gets up to 60 ms after recognition to finish. Late, short or ambiguous samples can go unlabeled. The checks cover normalized vectors from recorded speech, matching and rejection rules, a synthetic single voice and exported labels. There was no labeled multi-speaker accuracy benchmark.
 - The settings test uses a bundled sample and warms both models. Opening v18.gpu on a video can start loading the selected models. No user audio is needed for warm-up. GPU speech weights expire after five minutes idle. Actual speaker data is discarded when a session ends.
-- Gemini still reads and translates comic images and translates speech transcripts when required. This leaves the local GPU available for recognition and vision. There is no additional local Gemma or GPT-OSS language model. See [model credits](vendor/gpu18/NOTICE.md).
+- Gemini still reads and translates comic images and translates speech transcripts when required. This leaves the local GPU available for recognition and vision. There is no additional local Gemma or GPT-OSS language model. See [model credits](../../vendor/gpu18/NOTICE.md).
 
 ## Manhwa
 
@@ -45,7 +45,7 @@ Both browsers also passed profile hint rendering, one-request reuse for three id
 
 ## Release integrity
 
-The [GPU ZIP](release/Manga-Pro-18.1.0.zip) contains 90 runtime files (1,145,585,150 bytes). Its SHA-256 is `9484c0804582a1dda7dc668ea8f90cc91cecddd0a557ba261082323af7899631`. Verification also matched the v16.8 and v17.1 engines to their archived bytes. The manifest and shared version picker changed. Standard v18 shares parts of its runtime with the GPU option. The [standalone v18.0.0 build](release/Manga-Pro-18.0.0.zip) retains its original checksum.
+The [GPU ZIP](../../release/history/Manga-Pro-18.1.0.zip) contains 90 runtime files (1,145,585,150 bytes). Its SHA-256 is `9484c0804582a1dda7dc668ea8f90cc91cecddd0a557ba261082323af7899631`. Verification also matched the v16.8 and v17.1 engines to their archived bytes. The manifest and shared version picker changed. Standard v18 shares parts of its runtime with the GPU option. The [standalone v18.0.0 build](../../release/history/Manga-Pro-18.0.0.zip) retains its original checksum.
 
 ## Reproduction
 

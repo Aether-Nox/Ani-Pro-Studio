@@ -8,7 +8,8 @@ node_modules/
 dist/
 
 # Packaged release archives
-release/*.zip
+release/**/*.zip
+release/**/*.partial
 
 # Downloaded / trimmed ONNX & Whisper runtime assets
 vendor/ai18/

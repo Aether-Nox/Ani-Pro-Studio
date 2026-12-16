@@ -4,6 +4,7 @@ module.exports=async({ctx,p,worker,assert})=>{
     const pop=await ctx.newPage();
     await p.bringToFront();
     await pop.goto(new URL('../popup.html',worker.url()).href);
+    await pop.click('[data-ui=original]');
     await pop.click('#'+id);
     try{await p.waitForFunction(t=>document.querySelector('#hud-logs')?.innerText.includes(t),text);}
     catch(e){if(!pop.isClosed())console.log(await pop.innerText('body'));throw e;}

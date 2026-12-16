@@ -6,6 +6,7 @@ module.exports=async({ctx,p,worker,url,assert,checkSix})=>{
     popup.setDefaultTimeout(6000);
     await popup.goto(new URL('../popup.html',worker.url()).href);
     try{
+      await popup.click('[data-ui=original]');
       await popup.click(number===16?'#stable':number===17?'#next':'#local');
       await p.waitForFunction(n=>document.querySelector('#hud-logs')?.innerText.includes('Manga Pro '+n+'.'),number);
     }catch(e){

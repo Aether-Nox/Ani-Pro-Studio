@@ -1,0 +1,90 @@
+/* Storage follows the same Ink tokens as the rest of the control center. */
+#ink-storage{--soft:color-mix(in srgb,var(--red) 8%,var(--surface))}
+#ink-storage [hidden]{display:none!important}
+#ink-storage :is(.is-header,.is-tools,.is-pages,.is-danger,.is-actions){display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+#ink-storage h2{font-size:clamp(26px,3vw,35px);letter-spacing:-1.3px;margin:0}
+#ink-storage .is-description{color:var(--muted);margin:4px 0 24px}
+#ink-storage .is-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+#ink-storage .card{margin:0;padding:15px 18px}
+#ink-storage .card strong{display:block;font-size:23px;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+#ink-storage .is-browser{padding:0;overflow:hidden}
+#ink-storage .is-search{display:grid;grid-template-columns:minmax(150px,1fr) auto auto;gap:8px;padding:18px}
+#ink-storage .is-search>*{max-width:100%;min-width:0}
+#ink-storage .is-tools{background:var(--paper);border-block:1px solid var(--line);justify-content:flex-start;padding:9px 18px}
+#ink-storage .is-tools label{cursor:pointer;margin:0 auto 0 0;font-weight:600;font-size:13px}
+#ink-storage input[type=checkbox]{cursor:pointer}
+#ink-storage .is-tools button{padding:6px 10px}
+#ink-storage .is-status:not(:empty){background:var(--soft);padding:12px 20px;overflow-wrap:anywhere}
+#ink-storage .is-item{display:flex;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding:0 18px}
+#ink-storage .is-item input{margin:0;flex:none}
+#ink-storage .is-item:hover{background:var(--paper)}
+#ink-storage .is-item:has(:checked){background:var(--soft)}
+#ink-storage .is-item button.is-view{display:flex;text-align:left;flex:1;min-width:0;align-items:center;gap:12px;background:none;border:0;padding:14px 0;border-radius:0}
+#ink-storage .is-view svg{flex:none;color:var(--muted)}
+#ink-storage .is-title{flex:1;min-width:0}
+#ink-storage :is(.is-title,.is-meta)>*{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#ink-storage .is-title b{font-size:14.5px;font-weight:600}
+#ink-storage .is-view small{font-size:12px;font-weight:400;margin-top:3px}
+#ink-storage .is-meta{text-align:right}
+#ink-storage .is-meta b{font-weight:600;color:var(--red);font-size:12px}
+#ink-storage .is-pages{padding:14px 18px;color:var(--muted);font-size:13px}
+#ink-storage .is-empty{text-align:center;padding:28px}
+#ink-storage .is-danger>div{flex:1;min-width:min(200px,100%)}
+#ink-storage :is(.is-danger,.is-privacy) p:last-child{margin-bottom:0}
+#ink-storage :is([data-action=remove],[data-action=erase]){color:var(--danger)}
+#ink-storage dialog button.is-delete{color:white;background:#b02a28;border-color:transparent}
+#ink-storage dialog{width:min(540px,92vw);max-height:84dvh;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:16px;padding:24px;box-shadow:0 25px 75px #08071036;overflow:auto;overflow-wrap:anywhere}
+#ink-storage dialog::backdrop{background:#0c0a115e;backdrop-filter:blur(3px)}
+#ink-storage dialog h3{padding-right:72px}
+#ink-storage dialog p{color:var(--muted)}
+#ink-storage .is-close{position:absolute;right:14px;top:14px}
+#ink-storage dialog input{display:block;width:100%;margin-top:6px}
+#ink-storage .is-actions{justify-content:flex-end;margin-top:22px}
+#ink-storage .is-pair{border-top:1px solid var(--line);padding:10px 0}
+#ink-storage summary{cursor:pointer;font-weight:600;padding:10px 0}
+#ink-storage pre{font:12px/1.6 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:15px;background:var(--paper);border-radius:10px}
+@media(max-width:1100px){
+  #ink-storage .is-search{grid-template-columns:1fr 1fr}
+  #ink-storage .is-search input{grid-column:1/-1}
+}
+@media(max-width:720px){
+  #ink-storage .is-metrics{grid-template-columns:1fr 1fr}
+  #ink-storage .card{padding:12px}
+  #ink-storage .is-search{display:flex;flex-direction:column;padding:12px}
+  #ink-storage :is(.is-pages,.is-tools,.is-item){padding-inline:12px;gap:6px}
+  #ink-storage .is-pages button{padding:7px}
+  #ink-storage .is-item{gap:12px}
+  #ink-storage .is-item button.is-view{flex-direction:column;align-items:stretch;gap:5px}
+  #ink-storage .is-meta{display:flex;align-items:center;gap:8px;text-align:left;flex-wrap:wrap}
+  #ink-storage .is-meta small{margin:0}
+  #ink-storage .is-view svg{display:none}
+}
+
+#ink-storage .is-privacy button{margin:4px 0}
+#ink-storage .is-item button.is-view:hover{background:none;border:0}
+#ink-storage .is-tools button[data-action=remove],#ink-storage .is-danger button[data-action=erase]{color:var(--danger)}
+
+#ink-storage .is-counts{max-height:130px;overflow:auto;background:var(--paper);border-radius:9px;padding:10px 16px;list-style:none;font-size:13px}
+#ink-storage .is-pair{white-space:pre-wrap;overflow-wrap:anywhere}
+#ink-storage .is-tools button:is([data-action=clear],[data-action=matches]){background:none;border-color:transparent;color:var(--red)}
+#ink-storage .is-tools button:is([data-action=clear],[data-action=matches]):hover{text-decoration:underline}
+
+#ink-storage .engine2{padding:16px 20px}
+#ink-storage .engine2 :is(.e-head,.e-buttons,.e-index){display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#ink-storage .e-head b{font-size:16px;letter-spacing:-.4px}
+#ink-storage .e-head span{font-size:12px;font-weight:650;color:var(--red);padding:4px 9px;border-radius:7px;background:var(--soft)}
+#ink-storage .e-head button{margin-left:auto}
+#ink-storage .engine2 output:not(:empty){display:block;font-size:13px;padding:12px 0;color:var(--muted)}
+#ink-storage .engine2 summary{color:var(--red);font-size:13px}
+#ink-storage .e-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#ink-storage .e-grid :is(select,input){display:block;width:100%;margin-top:5px}
+#ink-storage .e-config{border-block:1px solid var(--line);margin:4px 0 18px;padding:8px 0 18px}
+#ink-storage .e-report b{font-size:13px}
+#ink-storage .e-report details>div{border-top:1px solid var(--line);padding:8px 0}
+#ink-storage .e-meter{display:grid;align-items:center;grid-template-columns:1fr 1fr 1fr;gap:10px;font-size:13px}
+#ink-storage .e-meter progress{accent-color:var(--red)}
+#ink-storage .e-meter small{text-align:right}
+@media(max-width:620px){
+ #ink-storage .engine2 .e-grid{grid-template-columns:1fr;gap:0}
+ #ink-storage .e-head button{margin:0;width:100%}
+}
