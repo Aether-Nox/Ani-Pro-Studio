@@ -213,6 +213,12 @@ module.exports=async({ctx,p,worker,assert,checkSix})=>{
     await p.click('#mp-live');
     const [cloudFile]=await Promise.all([p.waitForEvent('download'),p.click('#mp18-export')]);
     assert.match(require('node:fs').readFileSync(await cloudFile.path(),'utf8'),/The train is here\./);
+    const nameBox=p.locator('#mp18-names');
+    await nameBox.locator('..').locator('summary').click();
+    await nameBox.fill('train = express');
+    const [edited]=await Promise.all([p.waitForEvent('download'),p.click('#mp18-export')]);
+    assert.match(require('node:fs').readFileSync(await edited.path(),'utf8'),/The express is here\./);
+    await nameBox.fill('');
     const frames=await worker.evaluate(()=>globalThis.cloudFrames);
     assert(frames>=12,frames);
     console.log('Gemini Live simulation, 20 ms audio, initial buffering, incremental captions and SRT passed.',frames,'frames');

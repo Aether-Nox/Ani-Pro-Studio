@@ -1,6 +1,6 @@
 # Manga Pro 18.0.0 verification
 
-Tested on 15 December 2026 in Windows and headless Microsoft Edge. The [release](release/Manga-Pro-18.0.0.zip) contains 72 verified files, including the local models. Its size is 150,062,357 bytes and its SHA-256 is `e74a4e8f4227feb8ace2a7aed4edaecccbf0e2559774a376aaac789d1b1ff01f`.
+Tested on 15 December 2026 in Windows and headless Microsoft Edge. The [release](../../release/history/Manga-Pro-18.0.0.zip) contains 72 verified files, including the local models. Its size is 150,062,357 bytes and its SHA-256 is `e74a4e8f4227feb8ace2a7aed4edaecccbf0e2559774a376aaac789d1b1ff01f`.
 
 ## What the measurements show
 
@@ -46,7 +46,7 @@ In the CPU test PaddleOCR returned no regions on an unlettered gradient and one 
 - The release test extracted the ZIP to an isolated temporary profile, restricted host permissions to the local fixture, injected only synthetic audio for the capture test, and mocked Gemini responses. It exercised switching among all three versions, separate data stores, six simultaneous keys, series memory and character profiles, actual local detection, manual repair and Undo, compact responses, selective correction, subtitle export, cache replay and PNG/CBZ imports. The original browser suite also passed its Russian, timing, seek and audio checks.
 - The older Python browser fixtures were exercised through an equivalent local JavaScript Playwright harness because Python Playwright was unavailable. The database upgrade preserved bookmarks, panel cache and checkpoints. Appearance, mask rendering, cache-only restoration, minimizing and local import checks passed.
 - Cancellation coverage includes a late speech reply after seeking and an unrelated image job that must survive speech cancellation. The local audio path sends text only when translation is requested and stops on a recognition failure.
-- All original runtime files match [v16.8](release/Manga-Pro-16.8.0.zip) and [v17.1](release/Manga-Pro-17.1.0.zip). Only the shared manifest and three popup files changed among the files in the v17.1 archive. The v18 worker, reader, controls, local models and version router are additional files. Host and extension permissions are unchanged.
+- All original runtime files match [v16.8](../../release/history/Manga-Pro-16.8.0.zip) and [v17.1](../../release/history/Manga-Pro-17.1.0.zip). Only the shared manifest and three popup files changed among the files in the v17.1 archive. The v18 worker, reader, controls, local models and version router are additional files. Host and extension permissions are unchanged.
 - No real Gemini key, paid competitor, real tab permission prompt, production video site, DRM stream, independent translation reviewer or hardware GPU benchmark was used. Industry leadership and universal quality improvements have not been demonstrated.
 
 ## Repeating the tests
@@ -60,4 +60,4 @@ Run `npm test`, `npm run package` and `python scripts/verify18.py` at the projec
 | `MANGA_MODELS=1` | Direct CPU model fixtures |
 | `MANGA_SPEECH=1` | Run `python tests/fleurs18.py` first to fetch public test samples, then evaluate the bundled speech model |
 
-Other speech models can be tested by setting `MANGA_ASR_COMPARE` to `tiny` or `small` with the corresponding local Transformers.js model files under `node_modules/mp18runtime/<size>`. This changes the temporary test copy only. Model source details appear in the [third-party notices](vendor/ai18/NOTICE.md).
+Other speech models can be tested by setting `MANGA_ASR_COMPARE` to `tiny` or `small` with the corresponding local Transformers.js model files under `node_modules/mp18runtime/<size>`. This changes the temporary test copy only. Model source details appear in the [third-party notices](../../vendor/ai18/NOTICE.md).

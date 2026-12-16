@@ -14,11 +14,12 @@ def sha(data):
 
 
 def verify(tag, expected_hash=None):
-    path = RELEASE / ('Manga-Pro-' + (tag or 'store') + '.zip')
+    folder = RELEASE / ('history' if tag else 'latest')
+    path = folder / ('Manga-Pro-' + (tag or 'store') + '.zip')
     fingerprint = sha(path.read_bytes())
     if expected_hash:
         assert fingerprint == expected_hash, path
-    listing = RELEASE / ('SHA256SUMS' + ('-' + tag if tag else '') + '.txt')
+    listing = folder / ('SHA256SUMS' + ('-' + tag if tag else '') + '.txt')
     expected = {}
     for row in listing.read_text(encoding='utf8').splitlines():
         checksum, name = row.split('  ', 1)
@@ -49,9 +50,25 @@ stable, _ = verify('18.0.0','e74a4e8f4227feb8ace2a7aed4edaecccbf0e2559774a376aaa
 prev_gpu, _ = verify('18.1.0','9484c0804582a1dda7dc668ea8f90cc91cecddd0a557ba261082323af7899631')
 previous, _ = verify('18.2.0','1f1e502ae9a3c7d344bd6c8e4a67bb8865bdd629df63b47e73e320da510076de')
 verify('18.2.1','1b0fe8d6e77cce3ec2cc0c90addec9a2c7a6a90ceccd2f83a61210be09548c3a')
+base, baseline = verify('18.2.2','5001217c2d29b527734b0cad46589c7a9e39e90b6df8475488153589fecc5863')
 files, current = verify('')
-assert {n for n in original if original[n] != files[n]} == {'manifest.json'}
-assert {n for n in prior if prior[n] != files[n]} == {'manifest.json', 'popup.js', 'popup.css', 'popup.html'}
+# Strip only the single optional presentation hook before checking page bytes.
+pages = {prefix + tag + '.html' for prefix in ('reader','options') for tag in ('','17','18')} | {'gpu.html'}
+loader = b'<script defer src="dist/ink-pages.js"></script>'
+for n in pages:
+    raw = (ROOT / n).read_bytes()
+    assert raw.count(loader) == 1 and sha(raw.replace(loader,b'')) == base[n], n
+audio = (ROOT / 'inference18.html').read_bytes()
+arc_loader = b'<script src="dist/arc-audio.js"></script>'
+assert audio.count(arc_loader)==1 and sha(audio.replace(arc_loader,b''))==base['inference18.html']
+assert {n for n in base if files[n] != base[n]} == pages | {'inference18.html','manifest.json','popup.js','popup.css','popup.html','dist/tri.js'}
+assert {k:v for k,v in baseline.items() if k not in ('icons','action')} == {k:v for k,v in current.items() if k not in ('icons','action')}
+for icon in current['icons'].values():
+    assert icon in files
+assert current['icons'] == current['action']['default_icon']
+assert current['action']['default_popup'] == baseline['action']['default_popup']
+assert {n for n in original if original[n] != files[n]} == {'manifest.json','options.html','reader.html'}
+assert {n for n in prior if prior[n] != files[n]} == {'manifest.json', 'popup.js', 'popup.css', 'popup.html'} | (pages & set(prior))
 assert current['background']['service_worker'] == 'dist/tri.js'
 for field in ('permissions', 'host_permissions', 'optional_host_permissions'):
     assert first[field] == second[field] == current[field], field
@@ -60,10 +77,27 @@ assert {key: files[key] for key in files if key.startswith('vendor/ai18/')} == m
 gpu = json.loads((ROOT / 'scripts/gpu18-files.json').read_text(encoding='utf8'))
 assert {key: files[key] for key in files if key.startswith('vendor/gpu18/')} == gpu
 assert set(files) - set(prior) == set(models) | set(gpu) | {
-    'dist/live18-pcm.js','gpu.html','gpu.css','dist/gpu-settings.js','dist/gpu18.mjs','dist/voices18.mjs',
+    'dist/arc3-content.js','dist/arc-content.js','dist/arc-audio.js','dist/live18-pcm.js','gpu.html','gpu.css','dist/gpu-settings.js','dist/gpu18.mjs','dist/voices18.mjs',
     'dist/tri.js', 'dist/core18.js', 'dist/v18-worker.js', 'dist/v18-content.js',
     'dist/options18.js', 'dist/studio-options18.js', 'dist/memory-options18.js',
     'dist/reader18.js', 'dist/inference18.js', 'dist/ai18.mjs', 'inference18.html',
-    'options18.html', 'reader18.html'
+    'options18.html', 'reader18.html',
+    'dist/storage.wasm','dist/storage-policy.js','dist/storage-worker.js','dist/storage17.js','dist/storage18.js',
+    'dist/ink-hud.js','dist/ink-icons.js','dist/ink-pages.js','dist/ink-pages.css',
+    'icons/ink16.png','icons/ink32.png','icons/ink48.png','icons/ink128.png','icons/skyline.jpg'
 }
 print('Older engines match the archives. Permissions and release allowlist verified.')
+
+for v in (17,18):
+    hook=f"inkPolicy.install(MangaCore,'manga-pro-v{v}');\n".encode()
+    if v==18:
+        hook+=b';(()=>{\n'+b'\n'.join((ROOT/f'src/arc/{name}.js').read_bytes() for name in ('requests','panels','captions','v3'))+b'\n})();\n'
+    runtime=(ROOT/f'dist/storage{v}.js').read_bytes()
+    if v==18:
+        marker=b'policies[url]={mode,...(request.arc===true?{arc:request.arc3===true?3:true}:{}),gpu:'
+        assert runtime.count(marker)==1
+        runtime=runtime.replace(marker,b'policies[url]={mode,gpu:')
+        frame=b"request.arc3?'arc3':request.arc?'arc':request.gpu?'18.gpu':18,frame.frameId"
+        assert runtime.count(frame)==1
+        runtime=runtime.replace(frame,b"request.gpu?'18.gpu':18,frame.frameId")
+    assert runtime.count(hook)==1 and sha(runtime.replace(hook,b''))==files[f'dist/v{v}-worker.js']

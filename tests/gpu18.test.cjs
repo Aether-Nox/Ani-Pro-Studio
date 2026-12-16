@@ -10,7 +10,7 @@ function fixture(){
   return c;
 }
 test('GPU release preserves original v18 rollback, pins models and isolates profile',()=>{
-  const hash=crypto.createHash('sha256').update(fs.readFileSync('release/Manga-Pro-18.0.0.zip')).digest('hex');
+  const hash=crypto.createHash('sha256').update(fs.readFileSync('release/history/Manga-Pro-18.0.0.zip')).digest('hex');
   assert.equal(hash,'e74a4e8f4227feb8ace2a7aed4edaecccbf0e2559774a376aaac789d1b1ff01f');
   const models=Object.keys(require('../scripts/gpu18-files.json'));
   assert.equal(models.filter(k=>k.endsWith('.onnx')).length,3);

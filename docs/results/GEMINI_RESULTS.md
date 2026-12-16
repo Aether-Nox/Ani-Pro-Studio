@@ -1,6 +1,6 @@
 # Gemini subtitles and manhwa in 18.2
 
-Use **Use v18** and leave **Recognize audio locally** unchecked. This is the default for standard v18. **Use v18.gpu** remains a separate choice with its own local speech preference. See the [setup guide](README.md#using-gemini-in-v1821). There is no change to a saved GPU preference or automatic switch from local recognition to cloud audio.
+Use **Use v18** and leave **Recognize audio locally** unchecked. This is the default for standard v18. **Use v18.gpu** remains a separate choice with its own local speech preference. See the [setup guide](../../README.md#using-gemini-in-v1822). There is no change to a saved GPU preference or automatic switch from local recognition to cloud audio.
 
 ## What changed in subtitles
 
@@ -29,7 +29,7 @@ Continuous runs ranged from 1,714â€“2,149 ms with the previous layout and 1,519â
 
 ## Verification and limitations
 
-All 128 automated tests passed. Chrome and Brave both passed the packaged extension checks, including the simulated live audio stream, subtitle exports, seekable video, matching captions, number correction, parallel requests and older readers. The 3.4-second clip took 1,093 ms in Chrome and 1,108 ms in Brave in these final runs. The ZIP has 91 runtime files, no new browser permissions, and the archived v16.8 and v17.1 engines match byte for byte. The [previous 18.1.0 ZIP](release/Manga-Pro-18.1.0.zip) is available separately. The [18.2.0 ZIP](release/Manga-Pro-18.2.0.zip) has SHA-256 `1f1e502ae9a3c7d344bd6c8e4a67bb8865bdd629df63b47e73e320da510076de`.
+All 128 automated tests passed. Chrome and Brave both passed the packaged extension checks, including the simulated live audio stream, subtitle exports, seekable video, matching captions, number correction, parallel requests and older readers. The 3.4-second clip took 1,093 ms in Chrome and 1,108 ms in Brave in these final runs. The ZIP has 91 runtime files, no new browser permissions, and the archived v16.8 and v17.1 engines match byte for byte. The [previous 18.1.0 ZIP](../../release/history/Manga-Pro-18.1.0.zip) is available separately. The [18.2.0 ZIP](../../release/history/Manga-Pro-18.2.0.zip) has SHA-256 `1f1e502ae9a3c7d344bd6c8e4a67bb8865bdd629df63b47e73e320da510076de`.
 
 No personal Gemini key, real provider call, production video or human-rated translation was used in these tests. They establish local processing behavior and simulated outcomes. The reported video was unavailable for reproduction. The earlier GPU recognition measurements do not establish real-world subtitle availability.
 

@@ -1,0 +1,189 @@
+/* Selectors are scoped by the build to the injected reader alone. */
+@HUD{
+  --ink:#21211e;--paper:#fcfaf6;--line:#dedad2;--red:#cd3517;--muted:#69675f;
+  --card:#fff;--hover:#f0ece6;--foot:#f5f2ed;--on-red:white;--danger:#aa301b;
+  --complete:#146442;--partial:#854e00;--failed:#af2333;--pending:#605f68;
+  background:var(--paper)!important;color:var(--ink)!important;backdrop-filter:none!important;
+  border:1px solid var(--line)!important;border-radius:17px!important;box-shadow:0 18px 56px #1f19142b,0 3px 12px #17141216!important;
+  padding:0!important;width:min(362px,calc(100vw - 24px));max-width:calc(100vw - 24px)!important;
+  min-width:min(314px,calc(100vw - 24px))!important;min-height:min(255px,90vh)!important;
+  max-height:calc(100dvh - 34px)!important;resize:both!important;box-sizing:border-box!important;
+  text-align:left!important;direction:ltr!important;color-scheme:light!important;isolation:isolate;
+}
+@HUD:not([hidden]){display:flex!important;flex-direction:column!important;gap:0!important}
+@HUD[hidden],@HUD [hidden],@HUD>#hud-main-panel,@HUD #hud-header>div:first-child,@HUD #hud-tools-btn,@HUD #hud-settings-btn,@HUD #studio-symbol,@HUD #hud-lang-badge{display:none!important}
+@HUD, @HUD *:not(svg,path){
+  font:normal 13px/1.45 'Segoe UI',system-ui,sans-serif!important;
+  box-sizing:border-box!important;letter-spacing:normal!important;text-shadow:none!important;text-transform:none!important;
+  color:var(--ink)!important;animation:none!important;
+}
+@HUD :is(svg,path){flex:none;fill:none;stroke:currentColor;pointer-events:none}
+@HUD button,@HUD input,@HUD textarea,@HUD select{margin:0!important;min-width:0!important;max-width:100%!important;height:auto!important;outline-offset:2px!important;box-shadow:none!important;transform:none!important}
+@HUD button{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px!important;padding:8px 10px!important;background:var(--card)!important;font-weight:600!important;font-size:12.5px!important;border:1px solid var(--line)!important;border-radius:8px!important;cursor:pointer!important;line-height:1.35!important;transition:background .14s,color .14s!important;white-space:normal!important}
+@HUD button:disabled{opacity:.48!important;cursor:default!important}
+@HUD :is(button,summary):hover:not(:disabled){background:var(--hover)!important}
+@HUD :focus-visible{outline:2px solid var(--red)!important;outline-offset:1px!important}
+@HUD :is(label,summary){cursor:pointer!important}
+@HUD :is(label,strong,b){font-weight:600!important}
+@HUD :is(p,small,output,.ink-latest,#mp-live-status,#hud-key-indicator,#mp18-count,#mp17-count){color:var(--muted)!important;font-size:12px!important;line-height:1.5!important;overflow-wrap:anywhere}
+@HUD small{display:block!important;margin:3px 0!important}
+@HUD :is(textarea,select,input:not([type=checkbox],[type=range])){background:var(--card)!important;padding:9px!important;border:1px solid var(--line)!important;border-radius:8px!important;width:100%!important;min-height:37px!important;display:block!important;font-weight:500!important;margin:4px 0 0!important;text-align:left!important}
+@HUD select{appearance:auto!important;cursor:pointer!important}
+@HUD input[type=checkbox]{appearance:auto!important;accent-color:var(--red)!important;width:15px!important;height:15px!important;vertical-align:-2px!important;margin-right:5px!important}
+@HUD input[type=range]{accent-color:var(--red)!important;vertical-align:middle}
+@HUD textarea{resize:vertical!important;min-height:67px!important}
+@HUD #hud-header{order:-1;cursor:grab!important;min-height:58px;flex:none!important;background:transparent!important;margin:0!important;padding:12px 15px!important;border:0!important;gap:8px}
+@HUD #hud-header>div:nth-child(2){margin-left:auto;gap:4px!important}
+@HUD #hud-header .mp-icon{width:29px!important;height:29px!important;padding:5px!important;border:0!important;background:transparent!important}
+@HUD #hud-header .mp-icon:hover{background:var(--hover)!important}
+@HUD .ink-brand{display:flex;gap:8px;align-items:center;order:-1}
+@HUD .ink-brand b{font-size:17px!important;font-weight:750!important;letter-spacing:-.6px!important}
+@HUD .ink-mark{display:grid!important;place-items:center!important;background:var(--red);width:27px;height:27px;border-radius:7px;color:var(--on-red)!important}
+@HUD .ink-version{padding:2px 6px;border-radius:5px;font-size:11px!important;font-weight:650!important;color:var(--muted)!important;background:var(--hover)}
+@HUD .ink-root{display:flex;flex-direction:column;min-height:0;flex:1}
+@HUD .ink-nav{display:flex;align-items:stretch;flex:none;border-bottom:1px solid var(--line);padding:0 10px}
+@HUD .ink-nav button{min-height:55px;flex:1;flex-direction:column;gap:4px!important;border-radius:0!important;border:0!important;border-bottom:2px solid transparent!important;background:none!important;color:var(--muted)!important;font-size:11.5px!important;padding:6px 3px 9px!important}
+@HUD .ink-nav button[aria-pressed=true]{color:var(--red)!important;border-bottom-color:var(--red)!important}
+@HUD .ink-body{min-height:0;flex:auto;overflow:auto!important;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted) 50%,transparent) transparent;padding:16px}
+@HUD :is(.ink-pane,.ink-stack,#hud-tools-panel,#hud-settings-panel){display:flex!important;flex-direction:column!important;gap:10px;overflow:visible!important;padding:0!important}
+@HUD .ink-fields{display:grid;grid-template-columns:1fr 1.55fr;gap:9px;margin-bottom:14px}
+@HUD .ink-fields label{min-width:0}
+@HUD[data-ink=subtitles] .ink-fields{grid-template-columns:1fr}
+@HUD[data-ink=subtitles] .ink-fields label+label{display:none}
+@HUD .ink-actions{display:grid;grid-template-columns:1fr auto auto;gap:6px}
+@HUD .ink-actions button{min-height:42px}
+@HUD :is(#ctrl-start-btn,#mp-live){background:var(--red)!important;border-color:var(--red)!important;color:var(--on-red)!important;font-size:13px!important;min-height:42px!important}
+@HUD :is(#ctrl-start-btn,#mp-live):hover:not(:disabled){background:color-mix(in srgb,var(--red) 87%,var(--ink))!important}
+@HUD #ctrl-stop-btn:not(:disabled),@HUD #ctrl-clear-cache{color:var(--danger)!important}
+@HUD .ink-edit{display:flex;gap:8px;margin-bottom:4px}
+@HUD .ink-edit button{flex:1}
+@HUD .ink-progress>div:first-child{margin:0 0 2px!important}
+@HUD .ink-progress>div:first-child>div:has(>#active-api-display){border:0!important;background:none!important;padding:0!important;gap:4px;flex-wrap:wrap}
+@HUD .ink-progress span{font-size:12px!important;color:var(--muted)!important}
+@HUD .ink-progress>div:first-child>div:has(>#hud-progress-bar){border:none!important;background:var(--line)!important;box-shadow:none!important;height:5px!important}
+@HUD #hud-progress-bar{background:var(--red)!important}
+@HUD :is(.panel-section,details){background:var(--card)!important;border:1px solid var(--line)!important;border-radius:10px!important;box-shadow:none!important;padding:12px!important;margin:0!important;overflow-wrap:anywhere}
+@HUD details>summary{display:list-item!important;list-style:revert!important;padding:10px 11px!important;margin:-12px!important;font-weight:600!important;border-radius:9px;background:var(--card)!important}
+@HUD summary::marker{color:var(--red)!important;font-size:11px!important}
+@HUD details[open]>summary{margin-bottom:10px!important;border-bottom:1px solid var(--line);border-radius:9px 9px 0 0}
+@HUD details[open]>:not(summary){margin-top:9px!important}
+@HUD #hud-logs{max-height:215px!important;height:155px;min-height:100px;padding:7px!important;background:var(--foot)!important;border:0!important;border-radius:7px!important;overflow:auto!important}
+@HUD #hud-logs *{font:11.5px/1.5 Consolas,monospace!important;white-space:pre-wrap;overflow-wrap:anywhere}
+@HUD .ink-footer{border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;background:var(--foot);padding:8px 14px}
+@HUD #studio-center{background:none!important;border:none!important;padding:5px 2px!important}
+@HUD #studio-center svg{width:14px!important;height:14px!important}
+@HUD #hud-key-indicator{max-width:54%;text-align:right}
+@HUD #mp-live-controls{padding:0!important;border:none!important;background:none!important}
+@HUD #mp-live-controls>label{margin:10px 0!important}
+@HUD #mp-live{width:100%!important}
+@HUD #mp-live-status{margin:8px 0!important}
+@HUD #mp-live-controls small{font-weight:400!important}
+@HUD :is(#hud-tools-panel,#hud-settings-panel) .panel-section{display:flex!important;flex-direction:column!important;gap:8px!important}
+@HUD :is(#hud-tools-panel,#hud-settings-panel) .panel-section>div{margin:0!important;flex-wrap:wrap}
+@HUD #hud-settings-panel .panel-section>label{margin:1px 0!important}
+@HUD #hud-settings-panel .preferences-options{display:grid!important;grid-template-columns:1fr 1fr!important}
+@HUD#gemini-manga-hud .ink-pane[hidden],@HUD .ink-fields[hidden],@HUD .ink-root [hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){@HUD *{transition:none!important}}
+@HUD #studio-search{display:block!important}
+@HUD .ink-nav button[aria-pressed=true]:hover{background:var(--hover)!important}
+@HUD .ink-stack #hud-logs{display:block!important}
+@HUD .ink-root :is(.ink-latest,.ink-fields,.ink-pane)[hidden]{display:none!important}
+
+@HUD .ink-keys{display:flex;align-items:center;gap:6px}
+@HUD .ink-keys svg{width:14px;opacity:.6}
+@HUD .ink-keys #hud-key-indicator{max-width:134px}
+@HUD .ink-latest:not([hidden]){padding:7px 0 1px;max-height:80px;overflow:auto}
+@HUD #hud-settings-panel input[type=range]::-webkit-slider-thumb{background:var(--red)!important;border-color:var(--paper)!important}
+@HUD #hud-settings-panel input[type=range]::-webkit-slider-runnable-track{background:var(--line)!important;border:none!important}
+@HUD[data-ink-scheme=dark]{
+  color-scheme:dark!important;
+  --paper:#19191d;--ink:#f6f3ee;--line:#3b3b43;--red:#ff906f;--muted:#b6b4be;
+  --card:#232329;--hover:#303039;--foot:#202025;--on-red:#30160f;--danger:#ff958a;
+  --complete:#70dbac;--partial:#f8c365;--failed:#ff919c;--pending:#bebdca;
+  box-shadow:0 20px 60px #09081055,0 3px 10px #08070b33!important;
+}
+/* Keep custom Studio colors on matching surfaces. A palette chosen for
+   the other brightness still tints the accent without losing contrast. */
+@HUD[data-studio-theme]:not([data-studio-theme="0"]){
+  --red:color-mix(in srgb,var(--mp-accent) 35%,var(--ink));
+}
+@HUD[data-ink-scheme=dark]:is([data-studio-theme="1"],[data-studio-theme="2"],[data-studio-theme="5"],[data-studio-theme="8"],[data-studio-theme="9"],[data-studio-theme="10"],[data-studio-theme="11"],[data-studio-theme="14"]),
+@HUD[data-ink-scheme=light]:is([data-studio-theme="3"],[data-studio-theme="4"],[data-studio-theme="6"],[data-studio-theme="7"],[data-studio-theme="12"],[data-studio-theme="13"],[data-studio-theme="15"]){
+ --paper:var(--mp-bg);--ink:var(--mp-ink);--card:var(--mp-panel);--red:var(--mp-accent);--on-red:var(--mp-bg);
+ --line:color-mix(in srgb,var(--mp-ink) 21%,var(--mp-panel));
+ --hover:color-mix(in srgb,var(--mp-accent) 13%,var(--mp-panel));
+ --foot:var(--mp-panel);--muted:color-mix(in srgb,var(--mp-ink) 83%,var(--mp-panel));
+}
+@HUD .ink-version{white-space:nowrap}
+@HUD .ink-body select{padding:9px 6px!important}
+@HUD .ink-fields+div{min-width:0}
+@HUD .ink-pane .ink-fold[open]>.ink-stack{display:flex!important}
+
+@HUD #hud-header .ink-appearance{position:relative;display:grid;place-items:center;width:29px;height:29px;border-radius:8px}
+@HUD #hud-header .ink-appearance:hover{background:var(--hover)}
+@HUD #hud-header .ink-appearance:focus-within{outline:2px solid var(--red)}
+@HUD #hud-header .ink-appearance select{
+  position:absolute!important;inset:0!important;opacity:0!important;min-height:0!important;
+  width:100%!important;height:100%!important;margin:0!important;padding:0!important
+}
+@HUD .ink-progress{min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+@HUD #chapter-progress-label{font-weight:650!important;color:var(--ink)!important}
+@HUD #mp-panel-progress:not(:empty){
+  display:grid!important;grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;
+  margin:10px 0 0!important;padding:0 10px!important;background:var(--card)!important;
+  border:1px solid var(--line)!important;border-radius:10px!important;
+}
+@HUD #mp-panel-progress>div{
+  position:relative!important;height:auto!important;min-height:30px!important;min-width:0;
+  padding:6px 0 6px 14px!important;margin:0!important;white-space:normal!important;
+  font-size:12px!important;font-variant-numeric:tabular-nums!important;line-height:1.5!important;
+  overflow-wrap:anywhere!important;text-align:left!important;
+}
+@HUD #mp-panel-progress>div+div{border-top:1px solid var(--line)!important}
+@HUD #mp-panel-progress>div:before{
+  content:'';position:absolute;top:13px;left:0;width:5px;height:5px;border-radius:50%;background:var(--red)
+}
+@HUD #mp-checkpoint-details #mp-checkpoint-list{
+  grid-template-columns:repeat(auto-fill,minmax(min(49px,100%),1fr));gap:5px;
+  padding:3px;max-height:201px;scrollbar-width:thin;
+}
+@HUD #mp-checkpoint-details #mp-checkpoint-summary{margin:0!important}
+@HUD #mp-checkpoint-details:has(.ink-filters:not([hidden])) #mp-checkpoint-summary{display:none!important}
+@HUD #mp-checkpoint-details .ink-filters:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:6px}
+@HUD #mp-checkpoint-details .ink-filters button[data-state]{justify-content:flex-start!important;padding:7px 10px!important;gap:7px!important;font-size:12px!important}
+@HUD #mp-checkpoint-details button[data-state]:focus-visible{outline:2px solid var(--ink)!important}
+@HUD #mp-checkpoint-details [data-state=complete]{--tone:var(--complete);--symbol:'✓'}
+@HUD #mp-checkpoint-details [data-state=partial]{--tone:var(--partial);--symbol:'◐'}
+@HUD #mp-checkpoint-details [data-state=failed]{--tone:var(--failed);--symbol:'!'}
+@HUD #mp-checkpoint-details [data-state=pending]{--tone:var(--pending);--symbol:'○'}
+@HUD #mp-checkpoint-details button[data-state]{
+  color:var(--tone)!important;border:1px solid color-mix(in srgb,var(--tone) 35%,var(--card))!important;
+  background:color-mix(in srgb,var(--tone) 10%,var(--card))!important;
+  font-variant-numeric:tabular-nums!important;min-height:34px;gap:4px!important;
+  padding:2px 1px!important;font-size:12px!important;overflow-wrap:anywhere
+}
+@HUD #mp-checkpoint-details button[data-state]::before{content:var(--symbol);text-align:center!important;min-width:10px;font:700 13px/1 'Segoe UI Symbol',sans-serif!important}
+@HUD #mp-checkpoint-details #mp-checkpoint-list button{min-height:45px!important}
+@HUD #mp-checkpoint-list button:has(>.ink-saved){flex-wrap:wrap!important;align-content:center!important;row-gap:0!important}
+@HUD #mp-checkpoint-list .ink-saved{flex-basis:100%;font-size:11px!important;line-height:1.2!important;text-align:center!important;color:var(--tone)!important}
+@HUD #mp-checkpoint-details .ink-clear-filter:not([hidden]){width:100%;padding:5px!important}
+@HUD #mp-checkpoint-details button[data-state=pending]{border-style:dashed!important;background:var(--paper)!important}
+@HUD #mp-checkpoint-details button[data-state]:is(:hover:not(:disabled),[aria-pressed=true]){
+  border:1px solid var(--tone)!important;background:color-mix(in srgb,var(--tone) 19%,var(--card))!important
+}
+@HUD #mp-checkpoint-details button[data-state]:is([aria-current=true],[aria-pressed=true]){
+  box-shadow:inset 0 0 0 1px var(--tone)!important;border:1px solid var(--tone)!important
+}
+@HUD #mp-checkpoint-list[data-ink-filter=complete] button:not([data-state=complete]),
+@HUD #mp-checkpoint-list[data-ink-filter=partial] button:not([data-state=partial]),
+@HUD #mp-checkpoint-list[data-ink-filter=failed] button:not([data-state=failed]),
+@HUD #mp-checkpoint-list[data-ink-filter=pending] button:not([data-state=pending]){display:none!important}
+@HUD #mp-checkpoint-details label{display:block!important;margin:12px 0 0!important}
+@HUD #mp-checkpoint-details #mp-jump{width:100%!important}
+@HUD .ink-body :is(input,textarea)::placeholder{opacity:1;color:var(--muted)}
+@media(max-width:350px){
+  @HUD .ink-version{display:none}
+  @HUD #mp-checkpoint-details .ink-filters button[data-state]{padding:6px!important;gap:3px!important}
+  @HUD .ink-body{padding:10px}
+  @HUD .ink-footer{padding:6px 10px}
+}

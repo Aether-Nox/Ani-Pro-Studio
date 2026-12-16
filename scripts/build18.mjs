@@ -147,3 +147,49 @@ u('For seekable videos. Briefly pauses to translate ahead. Uses extra bandwidth.
 u('    status.textContent=descriptions[modes.value];', "    status.textContent=modes.value!=='track'&&hud.querySelector('#mp18-local').checked?'Local Whisper · uncheck local recognition to use Gemini audio.':descriptions[modes.value];");
 u('  modes.onchange=resetControls;', "  hud.querySelector('#mp18-local').addEventListener('change',resetControls);\n  modes.onchange=resetControls;");
 writeFileSync('dist/v18-content.js',scoped(ui));
+// Reuse the editor, capture controls and export formats. Route inference independently.
+let arcUI=patch(scoped(ui),'globalThis.__mp18Injected=true;', 'globalThis.__mpArcInjected=true;globalThis.__mp18Injected=true;');
+arcUI=patch(arcUI,"{action:'mp18',data:{...data,gpu:", "{action:data.action==='translateImage'?'mpArc':'mp18',data:{...data,gpu:");
+arcUI=patch(arcUI,"name:'subtitles18:'+language","name:'subtitlesARC:'+language");
+arcUI=patch(arcUI,'Manga Pro 18.2.2 · Queue controls ready.', 'Manga Pro ARC · Queue controls ready.');
+arcUI=patch(arcUI,'const data=[mode,native,', "const data=['ARC1',mode,native,");
+arcUI=patch(arcUI,'...data,gpu:globalThis.__mpGPU===true','...data,arc:true,gpu:globalThis.__mpGPU===true');
+arcUI=patch(arcUI,'<label><input type="checkbox" id="studio-batch"> Batch 2–3 small panels (experimental)</label>', '<input type="checkbox" hidden id="studio-batch"><small>ARC schedules panels individually.</small>');
+arcUI=patch(arcUI,'Manga Pro ARC · Queue','Manga Pro ARC 2.0 · Queue');
+arcUI=patch(arcUI,"  if(!cacheOnly && studioPrefs.batch && !useContext)\n    logToHUD('Batching is on. Small panels can share a request and key.');",'');
+arcUI=patch(arcUI,'async function worker() {\n    while (nextIndex < images.length && live() && !keysFailed) {',
+  read('src/arc/queue.js')+'\n  async function worker(lane,retry=null) {\n    let once=true;\n    while ((retry?once:nextIndex < images.length) && live() && !keysFailed) {\n      once=false;');
+arcUI=patch(arcUI,'if (!live() || keysFailed || nextIndex >= images.length) break;',
+  'if (!live() || keysFailed || arcBlocked || lane>=arcLimit || (!retry&&nextIndex>=images.length)) break;');
+arcUI=patch(arcUI,'if(prioritizeViewport&&!useContext)','if(!retry&&prioritizeViewport&&!useContext)');
+arcUI=patch(arcUI,'const currentIdx = nextIndex++;\n      const img = images[currentIdx];',
+  'const currentIdx=retry?images.indexOf(retry):nextIndex++;\n      const img=retry||images[currentIdx];\n      if(retry&&(!img.isConnected||(arcRetries.has(img)&&arcRetries.get(img)!==getRealImageSrc(img)))){img.removeAttribute("data-translated");return;}');
+arcUI=patch(arcUI,'report17(response,panelNo);','if(observeArc(response,img,originalSrc))continue;\n        report17(response,panelNo);');
+arcUI=patch(arcUI,'completedCount++;\n      updateChapter();\n    }\n  }\n\n  const workers = Array.from({ length: CONCURRENT_PANELS }, () => worker());\n  await Promise.all(workers);',
+  'completedCount++;\n      updateChapter();\n      if(retry)return;\n    }\n  }\n\n  await runArc();');
+arcUI=patch(arcUI,"keysFailed?'Gemini access refused':'Batch finished'","arcPaused?'Rate limited':keysFailed?'Gemini access refused':'Batch finished'");
+writeFileSync('dist/arc-content.js',arcUI);
+const {buildArc3}=await import('./arc3.mjs');
+writeFileSync('dist/arc3-content.js',buildArc3(arcUI,patch,read));
+writeFileSync('dist/arc-audio.js',read('src/arc/audio.js'));
+const arcWorker=';(()=>{\n'+['requests','panels','captions','v3'].map(n=>read('src/arc/'+n+'.js')).join('\n')+'\n})();\n';
+
+const storageBase=['storage','codec'].map(n=>read('src/ink/'+n+'.js')).join('\n');
+writeFileSync('dist/storage-worker.js',storageBase+'\n'+read('src/ink/index-worker.js'));
+const policy=storageBase+'\n'+read('src/ink/policy.js');
+writeFileSync('dist/storage-policy.js',policy);
+for(const v of [17,18]){
+  // Use the immutable worker with one binding for its closure-local core.
+  let body=read('dist/v'+v+'-worker.js');
+  if(v===18)body=patch(body,'policies[url]={mode,gpu:', 'policies[url]={mode,...(request.arc===true?{arc:request.arc3===true?3:true}:{}),gpu:');
+  if(v===18)body=patch(body,"request.gpu?'18.gpu':18,frame.frameId","request.arc3?'arc3':request.arc?'arc':request.gpu?'18.gpu':18,frame.frameId");
+  const marker='const wasmReady';
+  writeFileSync('dist/storage'+v+'.js',patch(body,marker,"inkPolicy.install(MangaCore,'manga-pro-v"+v+"');\n"+(v===18?arcWorker:'')+marker));
+}
+// The shared interface ships outside the versioned engine bundles.
+writeFileSync('dist/ink-icons.js',read('src/ink/icons.js'));
+writeFileSync('dist/ink-pages.js',read('src/ink/icons.js')+'\n'+policy+'\n'+read('src/ink/portable.js')+'\n'+read('src/ink/engine-view.js')+'\n'+read('src/ink/storage-view.js')+'\n'+read('src/ink/pages.js'));
+writeFileSync('dist/ink-pages.css',read('src/ink/pages.css')+'\n'+read('src/ink/storage.css'));
+const panelStyle=read('src/ink/hud.css').replaceAll('@HUD','#gemini-manga-hud#gemini-manga-hud[data-ink]');
+writeFileSync('dist/ink-hud.js','(()=>{if(globalThis.__mpInk)return;\n'+read('src/ink/icons.js')+
+  '\nconst inkCSS='+JSON.stringify(panelStyle)+';\n'+read('src/ink/hud.js')+'\n})();');

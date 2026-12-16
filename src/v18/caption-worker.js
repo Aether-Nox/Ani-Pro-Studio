@@ -26,7 +26,7 @@ function captionRequest(session,window) {
     if(!Number.isFinite(window.duration)||window.duration<=0||window.duration>12||
        typeof window.wav!=='string'||window.wav.length>520000||!/^UklGR[A-Za-z0-9+/]+=*$/.test(window.wav))throw Error('Invalid audio window');
     parts[0].text+=' In each cue, first write the exact original spoken words in source, then translate those words in text. Cover every sentence including fragments. Preserve dates, places, and personal names as pronounced. Never invent a name or family relationship. Only output speech audible in THIS clip. Never complete a thought from context or repeat previous translations. Split at changes of speaker and sentence boundaries. Aim for readable 1-4 second cues, not a paragraph. Do not translate a jingle as speech.';
-    if(session.voices)parts[0].text+=' Split dialogue at each change of speaker. Do not insert labels, timestamps or names in the text.';
+    if(session.voices)parts[0].text+=' Split dialogue at each change of speaker. Keep spoken names. Do not add speaker labels, inferred names or timestamps to the translation.';
     parts.push({text:'Transcribe and translate spoken dialogue only. Return short subtitle phrases, with startMs and endMs in integer milliseconds RELATIVE to this clip (0 to '+
       Math.round(window.duration*1000)+'). Match speech onset and end. Return an empty cues list for silence, effects or music without speech.'},
       {inlineData:{mimeType:'audio/wav',data:window.wav}});
@@ -195,7 +195,7 @@ async function translateCaptionWindow(session,window) {
       let last;
       for(const model of models) {
         try {
-          const post=(body,timeout=session.mode==='live'?5500:session.mode==='ahead'&&!local?8000:12000)=>fetchTextWithTimeout('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
+          const post=(body,timeout=session.mode==='live'?5500:session.mode==='ahead'&&!local?(!session.preferredModel && model===models[0]?5500:8000):12000)=>fetchTextWithTimeout('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
             method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body,timeout
           },job);
           // Newer Flash models default to reasoning that can exceed a video window.
@@ -231,13 +231,13 @@ async function translateCaptionWindow(session,window) {
             session.modelChecks?.delete(key);
             modelLists.delete(key);
           }
-          // Only extend the cascade for a temporary provider failure at the
-          // end of the list. Never retry a block or a quota/billing failure.
-          if(session.mode==='ahead' && !local && model===models.at(-1) && models.length===2 &&
+          // On a temporary outage, try another advertised Flash Lite before
+          // waiting on full Flash. No parallel uploads or persistent ranking.
+          if(session.mode==='ahead' && !local && models.length===2 &&
              (e.isTimeout||e.networkFailure||e.status>=500) && typeof modelLists!=='undefined'){
             const other=(modelLists.get(key)||[]).filter(m=>/^gemini-\d+(?:\.\d+)?-flash-lite$/.test(m)&&!models.includes(m))
               .sort((a,b)=>parseFloat(b.slice(7))-parseFloat(a.slice(7)))[0];
-            if(other)models.push(other);
+            if(other)models.splice(models.indexOf(model)+1,0,other);
           }
           last=modelFailure(e,last);
           if(e.invalidKey || !(e.status===400||e.status===404||e.status>=500||e.isTimeout||e.networkFailure||e.isMalformedOutput))break;

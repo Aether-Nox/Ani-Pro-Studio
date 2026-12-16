@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 
 exports.installBaseline=async(root,dir)=>{
-  const zip=fs.readFileSync(path.join(root,'release/Manga-Pro-17.0.0.zip'));
+  const zip=fs.readFileSync(path.join(root,'release/history/Manga-Pro-17.0.0.zip'));
   assert.equal(require('node:crypto').createHash('sha256').update(zip).digest('hex'),
     'f62a0790918dae7cf5624baac0cc76b2158012748eac2c2d5c22950732f644f5');
   const prev=await require('../vendor/jszip.min.js').loadAsync(zip);

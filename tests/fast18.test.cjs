@@ -183,3 +183,28 @@ test('bubble recovery always uses a bounded crop request, including on otherwise
   assert.match(src,/nearbyDialogue\(box,accepted\)\+note\|\|" Translate only the single visible bubble/);
   assert.match(src,/timeout:neighborText\?7000:lastError&&base64Image.length<600000\?14000:/);
 });
+
+test('one blended speaker vector cannot label two short replies as the same person',()=>{
+  const c=context(),vector=[1,...Array(255).fill(0)];
+  const cues=c.labelCues({},[{start:0,end:1.3},{start:1.3,end:2.5}],[{start:0,end:2.8,vector}]);
+  assert(cues.every(c=>!c.voice));
+});
+test('temporary Look ahead outage tries advertised Lite fallback before full Flash and keeps spoken names',async()=>{
+  const c=context(),sent=[],calls=[];
+  const s=c.liveSession={keys:['k'],voices:true,source:'Korean',language:'English',mode:'ahead',memory:{},ui:{postMessage:m=>sent.push(m)}};
+  c.inferLocal=async()=>({rows:[]});
+  c.discoverModels=async()=>['gemini-3.5-flash-lite','gemini-3.8-flash'];
+  c.modelLists.set('k',['gemini-3.1-flash-lite']);
+  c.modelFailure=e=>e;
+  c.fetchTextWithTimeout=async(url,o)=>{
+    calls.push([url,o.timeout]);
+    assert(o.body.includes('Keep spoken names'));
+    if(calls.length===1)throw Object.assign(Error('timeout'),{isTimeout:true});
+    return response([{startMs:0,endMs:900,source:'유나',text:'Yuna'}]);
+  };
+  await c.translateCaptionWindow(s,{id:1,duration:1,wav:'UklGRABC'});
+  assert.equal(calls.length,2);
+  assert.equal(calls[0][1],5500);
+  assert.match(calls[1][0],/3\.1-flash-lite/);
+  assert.equal(sent[0].cues[0].text,'Yuna');
+});
