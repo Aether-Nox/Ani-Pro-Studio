@@ -19,15 +19,15 @@ function scope(){
     vm.runInContext(read(f),c,{filename:f});
   return c;
 }
-test('v17.1 archive and all older engine assets are byte-for-byte intact',()=>{
+test('v17.1 archive matches with pinned image access and shared UI changes',()=>{
   assert.equal(hash('release/history/Manga-Pro-17.1.0.zip'),'aece08acccbf5d3cb335470bb298e542d39bf0e2f71038d30456a4b6ca6db36f');
   for(const line of read('release/history/SHA256SUMS-17.1.0.txt').trim().split(/\r?\n/)){
     const [expected,name]=line.split('  ');
     if(/^(?:options|reader)(?:17)?\.html$/.test(name)){
       const source=read(name);
-      assert(source.includes('<script defer src="dist/ink-pages.js"></script></head>'));
-      assert.equal(crypto.createHash('sha256').update(source.replace('<script defer src="dist/ink-pages.js"></script>','')).digest('hex'),expected,name);
-    }else if(!['manifest.json','popup.html','popup.css','popup.js'].includes(name))assert.equal(hash(name),expected,name);
+      assert(source.includes('<script defer blocking="render" src="dist/ink-pages.js"></script></head>'));
+      assert.equal(crypto.createHash('sha256').update(source.replace('<script defer blocking="render" src="dist/ink-pages.js"></script>','')).digest('hex'),expected,name);
+    }else if(!['manifest.json','popup.html','popup.css','popup.js'].includes(name))assert.equal(hash(name),require('../scripts/image-access-hashes.json')[name]??expected,name);
   }
   const m=JSON.parse(read('manifest.json'));
   assert.equal(m.version,'18.2.2');

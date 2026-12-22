@@ -61,7 +61,10 @@ const root=path.join(__dirname,'..');
         if(m.action==='studioAnalytics')return {success:true,totals:{},engine:{},decodedBytes:0};
         return {success:true,count:1,mode:'off',prefs:{}};
       }};
-      window.chrome.storage={local:{get:async()=>({})}};
+      window.chrome.storage={
+        local:{get:async()=>({})},session:{get:async()=>({inkExperiment:true})},
+        onChanged:event('storageChanged')
+      };
     });
     await p.goto(url+'/options.html');
     await p.click('[data-tab="credentials"]');
@@ -170,7 +173,7 @@ async function extensionSmoke(url) {
       }
     }else{
       for (const sub of ['dist','vendor','icons'])fs.cpSync(path.join(root,sub),path.join(dir,sub),{recursive:true});
-      for(const file of ['gpu.html','gpu.css','inference18.html','options18.html','reader18.html','options.html','options17.html','reader.html','reader.css','reader.js','capture.html','reader17.html','options.js','studio-options.js','studio.css','popup.html','popup.js','popup.css'])fs.copyFileSync(path.join(root,file),path.join(dir,file));
+      for(const file of ['welcome.html','welcome.css','welcome.js','gpu.html','gpu.css','inference18.html','options18.html','reader18.html','options.html','options17.html','reader.html','reader.css','reader.js','capture.html','reader17.html','options.js','studio-options.js','studio.css','popup.html','popup.js','popup.css'])fs.copyFileSync(path.join(root,file),path.join(dir,file));
     }
     const manifest=JSON.parse(fs.readFileSync(path.join(process.env.MANGA_RELEASE?dir:root,'manifest.json'),'utf8'));
     manifest.host_permissions=['http://127.0.0.1/*'];
@@ -198,9 +201,12 @@ async function extensionSmoke(url) {
       await devtools.detach();
     }
     const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker',{timeout:7000});
+    if(process.env.MANGA_BENCH!=='baseline')await require('./tour.cjs').skip(ctx,worker);
     if(process.env.MANGA_SPEECH)return await require('./speech18.cjs')(ctx,worker);
     if(process.env.MANGA_MODELS)return await require('./models18.cjs')(ctx,worker);
     const p=ctx.pages()[0];
+    // This fixture exercises the original version-specific forms directly.
+    await worker.evaluate(()=>chrome.storage.session.set({inkExperiment:true}));
     const settings=await ctx.newPage();
     settings.setDefaultTimeout(9000);
     await settings.goto(new URL('../options.html',worker.url()).href);

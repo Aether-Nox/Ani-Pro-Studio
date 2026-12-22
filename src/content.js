@@ -54,7 +54,13 @@ function startPanelProgress(img,src,panelNo,live){
   return progress;
 }
 
+// Only denied origins, never chapter URLs. This set disappears with the document.
+const missingImageHosts=new Set();
 chrome.runtime.onMessage.addListener((request, sender, respond) => {
+  if(request.action==='readerImageHosts'&&sender.id===chrome.runtime.id&&
+     sender.url?.startsWith(chrome.runtime.getURL(''))){
+    respond([...missingImageHosts]);return;
+  }
   if(request.action==='panelProgress' && sender.id===chrome.runtime.id){
     panelProgress.get(request.progressId)?.receive(request);
     return;
@@ -308,9 +314,104 @@ function startGlobalOverlaySync() {
   globalSyncLoopId = requestAnimationFrame(tick);
 }
 
+// Window capture cannot see clicks delivered to a different document.
+// Recognize empty interstitial links and injected, full-viewport blank frames
+// only above artwork. Never examine cross-origin documents or dismiss dialogs.
+function watchPanelShields(hud){
+  if(window!==window.top||!/^https?:$/.test(location.protocol))return;
+  const toggle=hud.querySelector('#mp-guard-art'),marked=new Set();
+  const style=document.createElement('style');
+  style.textContent='[data-mp-panel-shield],[data-mp-panel-shield] *{pointer-events:none!important;visibility:hidden!important}';
+  let timer;
+  const enabled=()=>hud.isConnected&&!hud.hidden&&toggle.checked&&
+    (!hud.dataset.ink||hud.dataset.ink==='comics');
+  const protectedUI='dialog,[role=dialog],[aria-modal=true],#onetrust-consent-sdk,[id^="onetrust-"],form,button,input,video,audio';
+  function shield(el){
+    if(!el?.isConnected||el.closest(protectedUI)||el.closest('#gemini-manga-hud'))return;
+    const frame=el.tagName==='IFRAME';
+    const layer=frame&&getComputedStyle(el).position!=='fixed'?el.parentElement:el;
+    if(!layer||layer===document.body||layer===document.documentElement)return;
+    const css=getComputedStyle(layer);
+    if(css.position!=='fixed'||!(Number(css.zIndex)>=100000)||css.backgroundImage!=='none'||
+       css.backgroundColor!=='rgba(0, 0, 0, 0)'||layer.querySelector(protectedUI))return;
+    const r=el.getBoundingClientRect();
+    if(r.left>4||r.top>4||r.right<innerWidth-24||r.bottom<innerHeight-24)return;
+    if(frame){
+      if((el.getAttribute('src')||'about:blank')!=='about:blank'||el.hasAttribute('srcdoc')||
+         !/^(?:offer|ad|advertisement)?$/i.test(el.title.trim())||el.hasAttribute('aria-label')||
+         (layer!==el&&layer.childElementCount!==1))return;
+      const doc=el.contentDocument;
+      if(!doc?.body||doc.URL!=='about:blank'||doc.querySelector(protectedUI+',textarea,select,canvas,iframe')||
+         doc.body.innerText.length>160||/consent|privacy|cookies|sign in|verify|age gate/i.test(doc.body.innerText))return;
+    }else if(el.tagName!=='A'||el.textContent.trim()||el.children.length||!el.href)return;
+    return layer;
+  }
+  function scan(){
+    timer=0;
+    for(const el of marked)if(!el.isConnected)marked.delete(el);
+    if(!enabled())return;
+    for(const fx of [.35,.55]){
+      const stack=document.elementsFromPoint(innerWidth*fx,innerHeight*.5);
+      const art=stack.findIndex(el=>el.matches('img,canvas')&&el.width>=200&&el.height>=150);
+      if(art<=0)continue;
+      for(const el of stack.slice(0,art)){
+        if(!el.matches('a,iframe'))continue;
+        const layer=shield(el);
+        if(!layer||marked.size>=12)continue;
+        layer.setAttribute('data-mp-panel-shield','');
+        marked.add(layer);
+      }
+    }
+  }
+  function schedule(){if(!timer)timer=setTimeout(scan,120);}
+  const changes=new MutationObserver(records=>{
+    if(!hud.isConnected)return sync();
+    if(records.some(r=>!hud.contains(r.target)&&r.addedNodes.length))schedule();
+  });
+  function sync(){
+    changes.disconnect();
+    clearTimeout(timer);timer=0;
+    for(const el of marked)el.removeAttribute('data-mp-panel-shield');
+    marked.clear();style.remove();
+    window.removeEventListener('scroll',schedule,true);
+    document.removeEventListener('load',schedule,true);
+    if(!enabled())return;
+    (document.head||document.documentElement).append(style);
+    changes.observe(document.body,{childList:true,subtree:true});
+    window.addEventListener('scroll',schedule,{capture:true,passive:true});
+    document.addEventListener('load',schedule,true);
+    scan();
+  }
+  toggle.addEventListener('change',sync);
+  new MutationObserver(sync).observe(hud,{attributes:true,attributeFilter:['hidden','data-ink']});
+  sync();
+}
+
+// Keep page click handlers and linked ad overlays off comic-sized artwork.
+// Leave controls, bubble editing, selection, modified clicks and scrolling alone.
+function guardPanelClick(event){
+  if(!event.isTrusted||event.button!==0||event.ctrlKey||event.shiftKey||event.altKey||event.metaKey||
+     isLassoActive||editMode||hudDragState.isDragging)return;
+  const hud=document.getElementById('gemini-manga-hud');
+  if(!hud||hud.hidden||(hud.dataset.ink&&hud.dataset.ink!=='comics')||!hud.querySelector('#mp-guard-art')?.checked)return;
+  const target=event.target;
+  if(!target?.closest||target.closest('#gemini-manga-hud,.gemini-translation-overlay,button,input,textarea,select,[contenteditable],video,audio,dialog,[role=dialog],[aria-modal=true],#onetrust-consent-sdk'))return;
+  const art=document.elementsFromPoint(event.clientX,event.clientY).find(el=>{
+    if(!el.matches('img,canvas,[data-translated-src]'))return false;
+    const r=el.getBoundingClientRect();
+    return r.width>=150&&r.height>=150&&(r.width>=200||r.height>=300);
+  });
+  if(!art)return;
+  event.stopImmediatePropagation();
+  if(event.cancelable)event.preventDefault();
+}
 function bindGlobalHUDListenersOnce() {
   if (hudGlobalListenersBound) return;
   hudGlobalListenersBound = true;
+  if(/^https?:$/.test(location.protocol)){
+    for(const type of ['pointerdown','mousedown','pointerup','mouseup','click','dblclick'])
+      window.addEventListener(type,guardPanelClick,true);
+  }
   document.addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||!e.altKey||!e.shiftKey||e.target?.closest?.('input,textarea,select,[contenteditable]'))return;if(e.code==='KeyT'){e.preventDefault();showOriginal=!showOriginal;refreshReader();}else if(e.code==='KeyM'){e.preventDefault();const hud=document.getElementById('gemini-manga-hud');if(hud&&!hud.hidden)hideReaderHUD();else initHUD();}});
 
   document.addEventListener("mousemove", (e) => {
@@ -688,6 +789,10 @@ function initHUD() {
       <div class="panel-section">
         <strong style="display:block; font-size:12px; margin-bottom:8px;">✨ Preferences</strong>
         <div class="preferences-options" style="font-size:12px; font-weight:bold;">
+          <label for="mp-guard-art" title="Block ordinary clicks on comic images while this HUD is open. Turn off for click-to-advance readers.">
+            <input type="checkbox" id="mp-guard-art" checked>
+            <span>Block panel clicks</span>
+          </label>
           <label for="auto-translate-cb">
             <input type="checkbox" id="auto-translate-cb">
             <span>Auto-Scroll</span>
@@ -726,6 +831,7 @@ function initHUD() {
   `;
 
   document.body.appendChild(hud);
+  watchPanelShields(hud);
   MangaCore.themes.forEach((t,i)=>document.getElementById('studio-theme').add(new Option(t[0],String(i))));MangaCore.layouts.forEach((t,i)=>document.getElementById('studio-layout').add(new Option(t,String(i))));
   for(const [id,items] of [['studio-icons',MangaCore.iconPacks],['studio-toolbar',MangaCore.toolbarModes],['studio-fontpack',MangaCore.fontPacks.map(x=>x[0])]])items.forEach((t,i)=>document.getElementById(id).add(new Option(t,String(i))));
   for(const id of ['studio-theme','studio-layout','studio-batch','studio-priority','studio-mask','studio-motion','studio-icons','studio-toolbar','studio-fontpack','studio-sfxscale','studio-boundary'])document.getElementById(id).addEventListener('change',changeStudio);
@@ -771,6 +877,9 @@ function initHUD() {
 
   document.getElementById("ctrl-clear-cache").onclick=async e=>{if(!e.isTrusted)return;if(isTranslating||clearingChapterCache){logToHUD('Stop translation before clearing cache.','#fdcb6e');return;}if(!confirm('Permanently delete the cached translations and partial slices for this chapter? This will require new API calls to translate them again.'))return;const btn=e.currentTarget;clearingChapterCache=true;disableAutoScrollWatcher();const auto=document.getElementById('auto-translate-cb');if(auto)auto.checked=false;lockQueueControls(true);document.getElementById('ctrl-start-btn').disabled=true;btn.disabled=true;try{clearTimeout(readingTimer);await checkpointSave;const r=await chrome.runtime.sendMessage({action:'clearChapterCache'});if(!r?.success)throw new Error(r?.error||'Cache clear failed');restartTranslation();logToHUD('Cleared chapter translations and slice checkpoints.','#ffaaa5');}catch(err){logToHUD(err.message,'#ffaaa5');}finally{clearingChapterCache=false;lockQueueControls(false);document.getElementById('ctrl-start-btn').disabled=false;btn.disabled=false;}};
 
+  // Page-wide bubble handlers must not treat our controls as ad clicks.
+  for(const type of ['pointerdown','mousedown','click','dblclick'])
+    hud.addEventListener(type,e=>e.stopPropagation());
   hud.addEventListener("mousedown", (e) => {
     if (e.target.closest("button, input, select, .icon-btn, #hud-logs, .panel-section")) return;
     const rect = hud.getBoundingClientRect();
@@ -889,7 +998,9 @@ const waitingImageEncodes=[];
 async function getBase64Image(img) {
   if(img.classList.contains('manga-capture-anchor'))return img._captureData||null;
   if(!(img instanceof HTMLImageElement||img instanceof HTMLCanvasElement))return null;
-  if(img instanceof HTMLImageElement&&(!img.complete||!img.naturalWidth)){await new Promise(resolve=>{const done=()=>{clearTimeout(timer);img.removeEventListener('load',done);img.removeEventListener('error',done);resolve();};const timer=setTimeout(done,3000);img.addEventListener('load',done,{once:true});img.addEventListener('error',done,{once:true});});}
+  if(img instanceof HTMLImageElement&&!img.complete){await new Promise(resolve=>{const done=()=>{clearTimeout(timer);img.removeEventListener('load',done);img.removeEventListener('error',done);resolve();};const timer=setTimeout(done,3000);img.addEventListener('load',done,{once:true});img.addEventListener('error',done,{once:true});});}
+  // Do not encode a lazy loader's tiny placeholder as the real panel.
+  if(img instanceof HTMLImageElement&&(!img.naturalWidth||img.currentSrc!==getRealImageSrc(img)))return null;
   const w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;if(!w||!h||w*h>8000000||w>12000||h>12000)return null;
   if(activeImageEncodes>=3)await new Promise(resolve=>waitingImageEncodes.push(resolve));
   else activeImageEncodes++;
@@ -975,7 +1086,7 @@ async function startTranslation(isFullChapter = true, cacheOnly=false, source='m
       img._linkedOverlay?.remove(); mountedOverlays.delete(img); delete img._linkedOverlay;
       for (const k of ["translated", "translationMap", "translatedSrc", "cacheKey","mpPartial","mpFailed","mpSaved","mpTotal","mpHint"]) delete img.dataset[k];
     }
-    if (img.closest("#gemini-manga-hud,.gemini-translation-overlay,.manga-capture-anchor")) return false;
+    if (img.closest("#gemini-manga-hud,.gemini-translation-overlay,.manga-capture-anchor,#onetrust-consent-sdk,[id^='onetrust-'],[data-mp-panel-shield]")) return false;
     const rect = img.getBoundingClientRect();
     const src = getRealImageSrc(img);
     if(!(img instanceof HTMLImageElement||img instanceof HTMLCanvasElement)){const style=getComputedStyle(img);if(style.backgroundRepeat!=="no-repeat"||!/^100% 100%$/.test(style.backgroundSize))return false;}
@@ -1009,6 +1120,8 @@ async function startTranslation(isFullChapter = true, cacheOnly=false, source='m
 async function processQueue(runId, images,chapter=images,numbering=new Map(images.map((im,i)=>[im,i+1])),cacheOnly=false,prioritizeViewport=false,capacity={}) {
   let completedCount = 0;
   let nextIndex = 0;
+  const deniedHosts=new Map();
+  let skippedImages=0;
   let keysFailed=false,failedCount=0,cacheHits=0,apiCalls=0,reusedSlices=0,cacheMisses=0,partialCount=0;
   const updateChapter=()=>{updateProgress(chapter.filter(img=>["true","empty"].includes(img.dataset.translated)).length,chapter.length);saveChapterProgress(chapter,numbering,cacheOnly);};
   const live = () => runId === generation && !shouldStop;
@@ -1041,15 +1154,25 @@ async function processQueue(runId, images,chapter=images,numbering=new Map(image
       const activeDisplay = document.getElementById("active-api-display");
       if (activeDisplay) activeDisplay.innerText = `⚙️ ${activeEngineName}`;
 
-      logToHUD(`${cacheOnly?"🔎 Checking cache for":"⏳ Processing"} Panel ${panelNo}/${chapter.length}...`);
+
 
       const originalSrc = getRealImageSrc(img);
-      const progress=cacheOnly?null:startPanelProgress(img,originalSrc,panelNo,live);
+      const imageHost=/^https?:/.test(originalSrc)?new URL(originalSrc).host:'';
+      const denied=imageHost&&deniedHosts.get(imageHost)>=3;
+      if(!denied)logToHUD(`${cacheOnly?"🔎 Checking cache for":"⏳ Processing"} Panel ${panelNo}/${chapter.length}...`);
+      const progress=cacheOnly||denied?null:startPanelProgress(img,originalSrc,panelNo,live);
       try {
         const b64Data = await getBase64Image(img);
 
         if (!live()) return;
         if (originalSrc !== getRealImageSrc(img) || !img.isConnected) { img.removeAttribute("data-translated"); completedCount++;updateChapter();continue; }
+        const host=b64Data?'':imageHost;
+        if(host&&deniedHosts.get(host)>=3){
+          img.removeAttribute('data-translated');
+          skippedImages++;
+          completedCount++;
+          continue;
+        }
         const response = await chrome.runtime.sendMessage({
           action: "translateImage",
           progressId: progress?.id,
@@ -1067,6 +1190,24 @@ async function processQueue(runId, images,chapter=images,numbering=new Map(image
 
         if (!live()) return;
         if (originalSrc !== getRealImageSrc(img) || !img.isConnected) { img.removeAttribute("data-translated"); completedCount++;updateChapter();continue; }
+        if(host){
+          const origin=new URL(originalSrc).origin;
+          if(response?.error?.startsWith('CDN permission required')){
+            if(missingImageHosts.size<40)missingImageHosts.add(origin);
+          }else missingImageHosts.delete(origin);
+          if(/^(CDN permission required|Image Fetch HTTP (401|403)\b)/.test(response?.error||'')){
+            const n=(deniedHosts.get(host)||0)+1;
+            deniedHosts.set(host,n);
+            if(n===3){
+              disableAutoScrollWatcher();
+              const auto=document.getElementById('auto-translate-cb');
+              if(auto)auto.checked=false;
+              const tip=response.error.startsWith('CDN')?'Use Control Center → Data & privacy to allow the image host.':
+                'Reload the chapter to refresh image links, or use Tools → Translate visible region.';
+              logToHUD('Image access denied by '+host+'. Skipping further downloads there for this run. '+tip,'#fdcb6e');
+            }
+          }else if(!(deniedHosts.get(host)>=3))deniedHosts.delete(host);
+        }
         apiCalls+=Number(response?.apiCalls)||0;reusedSlices+=Number(response?.reusedSlices)||0;
         if(response?.fromCache)cacheHits++;if(response?.restoredAlternateProfile)logToHUD(`Panel ${panelNo}: restored exact image using previous processing settings.`,"#a2cffe");if(response?.cacheLookupMiss&&!response.cacheMiss)cacheMisses++;
         if(response?.cacheMiss){cacheMisses++;img.removeAttribute('data-translated');completedCount++;updateChapter();continue;}
@@ -1167,6 +1308,8 @@ async function processQueue(runId, images,chapter=images,numbering=new Map(image
       }
     });
   } else {
+    if(missingImageHosts.size)logToHUD('Image hosts need permission. Open Control center → Data & privacy → Review blocked hosts, then retry.','#fdcb6e');
+    if(skippedImages)logToHUD(skippedImages+' blocked downloads left pending. Press Start to retry. Completed work retained.','#fdcb6e');
     const totalDone=chapter.filter(img=>['true','empty'].includes(img.dataset.translated)).length;
     logToHUD(`${cacheOnly?'Cache restore':keysFailed?'Gemini access refused':'Batch finished'}: ${totalDone}/${chapter.length} complete; ${chapter.length-totalDone} remaining. Cache hits ${cacheHits}; misses ${cacheMisses}; reused slices ${reusedSlices}; API generation calls ${apiCalls}${failedCount?'; failed '+failedCount:''}${partialCount?'; partial '+partialCount:''}.`,keysFailed||failedCount||partialCount?'#fdcb6e':'#00b894');
     if(cacheOnly&&!cacheHits&&totalDone===0)logToHUD('No matching translations. Check stored record counts above; use the original chapter URL, target language and Context setting, or import your backup. No generation requests made.','#fdcb6e');

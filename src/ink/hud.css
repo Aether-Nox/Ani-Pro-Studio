@@ -121,11 +121,6 @@
 
 @HUD #hud-header .ink-appearance{position:relative;display:grid;place-items:center;width:29px;height:29px;border-radius:8px}
 @HUD #hud-header .ink-appearance:hover{background:var(--hover)}
-@HUD #hud-header .ink-appearance:focus-within{outline:2px solid var(--red)}
-@HUD #hud-header .ink-appearance select{
-  position:absolute!important;inset:0!important;opacity:0!important;min-height:0!important;
-  width:100%!important;height:100%!important;margin:0!important;padding:0!important
-}
 @HUD .ink-progress{min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 @HUD #chapter-progress-label{font-weight:650!important;color:var(--ink)!important}
 @HUD #mp-panel-progress:not(:empty){
@@ -186,4 +181,120 @@
   @HUD #mp-checkpoint-details .ink-filters button[data-state]{padding:6px!important;gap:3px!important}
   @HUD .ink-body{padding:10px}
   @HUD .ink-footer{padding:6px 10px}
+}
+
+/* Ink reader surfaces */
+@HUD:not([data-studio-theme]),@HUD[data-studio-theme="0"]{
+ --ink:#1b202c;--muted:#576073;--paper:#f6f7fa;--hover:#eaeef5;--card:#fff;--foot:#fff;
+ --red:#bc3518;--line:#dbe0e9;--on-red:white
+}
+@HUD[data-ink-scheme=dark]:is(:not([data-studio-theme]),[data-studio-theme="0"]){
+ --ink:#f6f7fb;--muted:#b6bfd0;--paper:#13161e;--card:#1d212b;--hover:#2a3140;--foot:#191d26;
+ --red:#ff9775;--on-red:#34180d;--line:#353c4b
+}
+@HUD{
+ --accent-wash:color-mix(in srgb,var(--red) 11%,var(--card));
+ --lift:0 1px 2px #0f162008,0 3px 8px #0f162003;
+ border-radius:20px!important;box-shadow:0 22px 70px #0e142538,0 4px 16px #0e142518!important
+}
+@HUD #hud-header{min-height:60px;background:var(--foot)!important;padding:12px 16px!important}
+@HUD .ink-brand{gap:9px}
+@HUD .ink-brand b{font-family:'Segoe UI Variable Display','Segoe UI',sans-serif!important;font-size:18px!important}
+@HUD .ink-version{border-radius:6px;padding:3px 7px;background:var(--hover);font-variant-numeric:tabular-nums}
+@HUD .ink-mark{background:linear-gradient(135deg,#fd5929,#c92e0b);color:white!important;box-shadow:0 2px 5px #b631171c,inset 0 1px #fff3;border-radius:9px;width:29px;height:29px}
+@HUD .ink-mark svg{stroke-width:2}
+@HUD #hud-header :is(.mp-icon,.ink-appearance){color:var(--muted)!important}
+@HUD #hud-header #hud-close-btn:hover{color:var(--danger)!important;background:var(--accent-wash)!important}
+@HUD .ink-nav{background:var(--foot);gap:4px;padding:0 11px 10px}
+@HUD .ink-nav button{border:1px solid transparent!important;border-radius:11px!important;min-height:50px;gap:3px!important;padding:6px 2px!important}
+@HUD .ink-nav button[aria-pressed=true],@HUD .ink-nav button[aria-pressed=true]:hover{background:var(--accent-wash)!important;border-color:color-mix(in srgb,var(--red) 21%,transparent)!important}
+@HUD .ink-nav button[aria-pressed=true] svg{stroke-width:2}
+@HUD .ink-body{padding:15px;scrollbar-gutter:auto}
+@HUD .ink-fields{margin-bottom:12px}
+@HUD .ink-fields label,@HUD #mp-live-controls>div>label{color:var(--muted)!important;font-size:12px!important}
+@HUD .ink-body select,@HUD .ink-body :is(input[type=text],input[type=search]){box-shadow:var(--lift)!important;border-radius:10px!important}
+@HUD .ink-body :is(input,select,textarea):focus-visible{outline:2px solid var(--red)!important;outline-offset:1px!important}
+@HUD .ink-actions button,@HUD .ink-edit button,@HUD #mp-live{border-radius:10px!important;box-shadow:var(--lift)!important}
+@HUD :is(#ctrl-start-btn,#mp-live){font-size:13.5px!important;font-weight:650!important;background:linear-gradient(113deg,color-mix(in srgb,var(--red) 91%,#ff722f),var(--red))!important;box-shadow:0 2px 6px color-mix(in srgb,var(--red) 14%,transparent),inset 0 1px #ffffff21!important}
+@HUD :is(#ctrl-start-btn,#mp-live):enabled:hover{filter:brightness(1.06)}
+@HUD .ink-actions :disabled{background:var(--hover)!important;color:var(--muted)!important;border-color:var(--line)!important;opacity:.79!important;box-shadow:none!important}
+@HUD .ink-progress{padding:4px 2px}
+@HUD .ink-progress:has(#mp-panel-progress:not(:empty)){padding:12px;background:var(--card);border:1px solid var(--line);border-radius:13px}
+@HUD .ink-progress #mp-panel-progress:not(:empty){border:0!important;border-radius:0!important;padding:0!important;margin-top:6px!important}
+@HUD #mp-panel-progress>div:before{box-shadow:0 0 0 3px var(--accent-wash);left:3px}
+@HUD #mp-panel-progress>div{padding-left:16px!important}
+@HUD .ink-latest:not([hidden]){border-top:1px solid var(--line);margin-top:6px;padding-top:8px}
+@HUD .ink-progress #hud-progress-bar{border-radius:999px!important}
+@HUD .ink-body details{border-radius:12px!important;box-shadow:var(--lift)!important}
+@HUD .ink-pane>details>summary{display:flex!important;gap:10px;align-items:center;list-style:none!important;padding:11px 13px!important;border-radius:11px;line-height:1.5!important;font-size:13px!important}
+@HUD .ink-pane>details[open]>summary{border-radius:11px 11px 0 0;background:var(--foot)!important}
+@HUD .ink-pane>details>summary:hover{background:var(--hover)!important}
+@HUD .ink-pane>details>summary:after{content:'';width:6px;height:6px;flex:none;margin:0 4px 3px auto;border-right:1.6px solid var(--muted);border-bottom:1.6px solid var(--muted);transform:rotate(45deg);transition:transform .16s}
+@HUD .ink-pane>details[open]>summary:after{transform:rotate(225deg);margin-bottom:-3px}
+@HUD .ink-glyph{height:16px!important;width:16px!important;color:var(--muted)}
+@HUD .ink-pane>details[open]>summary .ink-glyph{color:var(--red)}
+@HUD .ink-footer{padding:9px 15px}
+@HUD #studio-center:hover{color:var(--red)!important}
+@HUD #mp-live-status{margin:8px 0 10px!important}
+@HUD #mp-live-controls>label:not([hidden]){padding:10px 12px!important;border:1px solid var(--line);background:var(--card);border-radius:11px;box-shadow:var(--lift)}
+@HUD #mp-live-controls>label:has(input:checked){border-color:color-mix(in srgb,var(--red) 45%,var(--line))}
+@HUD #mp-live-controls>label small{margin-bottom:0!important}
+@HUD .ink-body button:active:not(:disabled){filter:brightness(.95)}
+@media(max-width:370px){
+ @HUD .ink-body{padding:10px}
+ @HUD .ink-brand{gap:6px}
+ @HUD .ink-brand b{font-size:15px!important}
+ @HUD .ink-edit button{padding-inline:4px!important}
+ @HUD .ink-nav{gap:1px;padding-inline:6px}
+}
+
+@media(max-width:350px){
+ @HUD #hud-header{padding-inline:9px!important;gap:4px!important}
+ @HUD .ink-version{padding-inline:4px}
+ @HUD .ink-brand{gap:4px}
+ @HUD .ink-brand b{font-size:14px!important;white-space:nowrap}
+ @HUD .ink-actions button{padding-inline:4px!important}
+ @HUD .ink-fields{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:6px}
+ @HUD .ink-footer{padding-inline:9px}
+ @HUD .ink-keys{gap:3px}
+}
+@media(max-width:310px){
+ @HUD .ink-brand .ink-mark{display:none!important}
+ @HUD .ink-fields{grid-template-columns:minmax(0,1fr)}
+ @HUD .ink-footer{flex-wrap:wrap}
+}
+
+@HUD #hud-header button.ink-find{
+  width:28px!important;height:29px!important;padding:4px!important;background:none!important;border:0!important;order:-1;color:var(--muted)!important
+}
+@HUD #hud-header button.ink-find:hover{background:var(--hover)!important}
+@HUD #hud-header button.ink-find svg{width:16px!important}
+@HUD .ink-root .ink-expand:not([hidden]){
+  width:100%!important;margin:0 0 10px!important;color:var(--red)!important;background:var(--accent-wash)!important;border:0!important
+}
+@HUD[data-ink-focus] .ink-root :is(.ink-fields,.ink-pane>details,.ink-edit),
+@HUD[data-ink-focus][data-ink=subtitles] #mp-live-controls>:not(#mp-live,#mp-live-status,#mp-shift-row){display:none!important}
+@HUD[data-ink-focus] .ink-root .ink-body{padding-top:10px!important}
+@HUD[data-ink-focus] .ink-root .ink-keys{min-width:0}
+@HUD .ink-body .ink-assist{order:-1}
+@HUD #hud-header{container-type:inline-size}
+@container(max-width:302px){
+ @HUD .ink-brand{gap:5px!important}
+ @HUD .ink-brand b{font-size:15px!important;white-space:nowrap}
+ @HUD #hud-header>div:nth-child(2){gap:1px!important}
+ @HUD .ink-brand .ink-mark{display:none!important}
+}
+@container(max-width:245px){
+ @HUD .ink-brand .ink-version{display:none!important}
+}
+@media(max-height:420px){
+ @HUD #hud-header{min-height:43px!important;padding-block:6px!important}
+ @HUD .ink-nav{padding-block:4px!important}
+ @HUD .ink-footer{padding-block:3px!important}
+ @HUD .ink-body{padding-block:7px!important}
+}
+@media(max-height:310px){
+ @HUD .ink-nav button svg{display:none!important}
+ @HUD .ink-nav button{min-height:26px!important;padding-block:3px!important}
+ @HUD{min-height:0!important}
 }

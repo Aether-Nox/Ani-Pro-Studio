@@ -38,9 +38,9 @@ exports.run=async({ctx,worker,base,origin,output})=>{
   await tab.goto(origin);await tab.bringToFront();await pop.goto(base+'popup.html');
   await pop.waitForSelector('[data-index="2"]:enabled');
   assert.equal(await pop.getAttribute('[data-family=mana]','aria-pressed'),'true');
-  await pop.click(third?'[data-family=arc3]':'[data-family=arc]');await pop.click('[data-ui=original]');
+  await pop.click(third?'[data-family=arc3]':'[data-family=arc]');
   assert(await pop.isVisible('#arc-start'));assert(!await pop.isVisible('#stable'));
-  await pop.click('[data-ui=ink]');await pop.reload();
+  await pop.reload();
   await pop.waitForSelector('#arc-start:enabled');
   await pop.locator('body').screenshot({path:path.join(output,'arc.png')});
   await tab.bringToFront();await pop.click('#arc-start');

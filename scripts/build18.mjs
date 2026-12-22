@@ -79,7 +79,7 @@ u("  const canvas=document.createElement('canvas');\n  try{\n    canvas.width=w;
 u('    canvas.width=canvas.height=0;\n    const next=waitingImageEncodes.shift();', '    if(!direct)canvas.width=canvas.height=0;\n    const next=waitingImageEncodes.shift();');
 u('  logToHUD("Manga Pro 17.1.0 · Queue controls ready.");', '  logToHUD(globalThis.__mpGPU?"Manga Pro 18.gpu · Queue controls ready.":"Manga Pro 18.2.2 · Queue controls ready.");');
 u('        if (msg.stopped) return endLiveCaptions(msg.message);', "        if(msg.gpuStatus && globalThis.__mpGPU){hud.querySelector('#mp18-adapter').textContent=msg.gpuStatus;return;}\n        if (msg.stopped) return endLiveCaptions(msg.message);");
-u('let activeSeries=null;', "const gpuDocument18=crypto.randomUUID();\n"+src('tools')+'\n'+src('gpu-ui')+'\nlet activeSeries=null;');
+u('let activeSeries=null;', "const gpuDocument18=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');\n"+src('tools')+'\n'+src('gpu-ui')+'\nlet activeSeries=null;');
 u('  bind17(hud);','  bind17(hud);\n  bind18(hud);');
 u("data:{...data,series:", "data:{...data,gpu:globalThis.__mpGPU===true,gpuRun:gpuDocument18+'-'+generation,boost:document.getElementById('mp18-long')?.checked,deepScan:data.action==='translateImage'&&!!document.getElementById('mp18-deep')?.checked,series:");
 u('function report17(result,n){','function report17(result,n){\n  formatReview(result,n);');
@@ -187,9 +187,11 @@ for(const v of [17,18]){
   writeFileSync('dist/storage'+v+'.js',patch(body,marker,"inkPolicy.install(MangaCore,'manga-pro-v"+v+"');\n"+(v===18?arcWorker:'')+marker));
 }
 // The shared interface ships outside the versioned engine bundles.
-writeFileSync('dist/ink-icons.js',read('src/ink/icons.js'));
-writeFileSync('dist/ink-pages.js',read('src/ink/icons.js')+'\n'+policy+'\n'+read('src/ink/portable.js')+'\n'+read('src/ink/engine-view.js')+'\n'+read('src/ink/storage-view.js')+'\n'+read('src/ink/pages.js'));
+const inkControls=read('src/ink/icons.js')+'\n'+read('src/ink/finish.js')+'\n'+read('src/ink/extras.js')+
+  '\nconst inkFinishCSS='+JSON.stringify(read('src/ink/finish.css')+'\n'+read('src/ink/extras.css'))+';\n';
+writeFileSync('dist/ink-icons.js',inkControls);
+writeFileSync('dist/ink-pages.js',inkControls+'\n'+policy+'\n'+read('src/ink/portable.js')+'\n'+read('src/ink/engine-view.js')+'\n'+read('src/ink/storage-view.js')+'\n'+read('src/ink/dashboard.js')+'\n'+read('src/ink/pages.js'));
 writeFileSync('dist/ink-pages.css',read('src/ink/pages.css')+'\n'+read('src/ink/storage.css'));
 const panelStyle=read('src/ink/hud.css').replaceAll('@HUD','#gemini-manga-hud#gemini-manga-hud[data-ink]');
-writeFileSync('dist/ink-hud.js','(()=>{if(globalThis.__mpInk)return;\n'+read('src/ink/icons.js')+
+writeFileSync('dist/ink-hud.js','(()=>{if(globalThis.__mpInk)return;\n'+inkControls+
   '\nconst inkCSS='+JSON.stringify(panelStyle)+';\n'+read('src/ink/hud.js')+'\n})();');

@@ -39,6 +39,7 @@
       const svg=inkIcon(name);el.prepend(svg);added.push(svg);
     };
     const link=add('link',document.head);
+    link.onload=link.onerror=()=>{if(link.isConnected)document.documentElement.style.removeProperty('visibility');};
     link.rel='stylesheet';link.href='dist/ink-pages.css';
     body.dataset.inkPage=type;
     const head=q('header'),logo=add('div',head,'i-identity');
@@ -50,12 +51,9 @@
     if(type!=='gpu'){
       const open=add('a',controls,'',type==='options'?'Local reader':'Control center');
       open.href=(type==='options'?'reader':'options')+pageSuffix+'.html';
-      open.target='_blank';open.rel='noopener';
+      open.target='_blank';open.rel='noopener';open.title=open.textContent;open.setAttribute('aria-label',open.title);
       icon(open,type==='options'?'book':'settings');
     }
-    const change=add('button',controls,'i-revert','Original UI');
-    change.title='Switch to the original interface';
-    change.onclick=()=>chrome.storage.local.set({mpInterface:'original'});
     function hero(parent,overline,title){
       const div=add('div',parent,'i-hero');
       add('span',div,'',overline);add('h1',div,'',title);
@@ -73,11 +71,183 @@
       }
       const label=add('span',nav,'i-label','Control center');nav.prepend(label);
       moves.push(inkStorageView(nav));
+      const grant=q('#grant');
+      if(grant){
+        // Query only running reader scripts. The user reviews exact hosts before
+        // Chrome is asked for any optional permission. No URL history is stored.
+        const review=add('div',grant.parentNode,'i-host-review');
+        grant.before(review);
+        const scan=add('button',review,'','Review blocked hosts');
+        scan.type='button';
+        const choices=add('div',review,'i-host-choices');
+        const approve=add('button',review,'','Allow selected hosts');
+        approve.type='button';approve.hidden=true;approve.disabled=true;
+        const message=add('output',review);
+        message.setAttribute('role','status');
+        const selected=()=>[...choices.querySelectorAll('input:checked')].map(c=>c.value);
+        choices.onchange=()=>{approve.disabled=!selected().length;};
+        scan.onclick=async e=>{
+          if(!e.isTrusted||scan.disabled)return;
+          scan.disabled=true;approve.hidden=true;approve.disabled=true;
+          choices.replaceChildren();
+          try{
+            const tabs=await chrome.tabs.query({currentWindow:true});
+            const found=await Promise.all(tabs.map(t=>chrome.tabs.sendMessage(t.id,{action:'readerImageHosts'},{frameId:0}).catch(()=>[])));
+            const origins=new Set();
+            for(const raw of found.flat()){
+              if(typeof raw!=='string'||!/^https?:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(raw))continue;
+              const site=new URL(raw);
+              origins.add(site.protocol+'//'+site.hostname);
+            }
+            for(const origin of origins){
+              if(await chrome.permissions.contains({origins:[origin+'/*']}))continue;
+              const label=document.createElement('label'),input=document.createElement('input');
+              input.type='checkbox';input.value=origin+'/*';
+              label.append(input,document.createTextNode(origin));choices.append(label);
+            }
+            approve.hidden=!choices.childElementCount;
+            message.textContent=approve.hidden?'No pending image permissions in open readers in this window.':
+              'Only select hosts you trust. Access applies to all paths and ports on the selected hosts.';
+          }catch{message.textContent='Could not read open readers. You can still enter one image host below.';}
+          finally{scan.disabled=false;}
+        };
+        approve.onclick=async e=>{
+          const origins=selected();
+          if(!e.isTrusted||!origins.length||approve.disabled)return;
+          scan.disabled=true;approve.disabled=true;
+          try{
+            const ok=await chrome.permissions.request({origins});
+            if(ok){
+              for(const input of choices.querySelectorAll('input'))if(origins.includes(input.value))input.parentElement.remove();
+              approve.hidden=!choices.childElementCount;
+            }
+            message.textContent=ok?'Access granted. Press Start in the reader to retry.':'Access was not granted.';
+          }catch{message.textContent='Check the browser’s site permissions and try again.';}
+          finally{scan.disabled=false;choices.onchange();}
+        };
+        const form=add('form',grant.parentNode,'i-host-access');
+        grant.before(form);
+        const label=add('label',form,'','Allow one image host');
+        const field=add('input',label);
+        field.required=true;field.type='url';field.placeholder='https://images.example.org';
+        field.autocomplete='off';field.spellcheck=false;
+        const allow=add('button',form,'','Allow host');
+        allow.type='submit';
+        const result=add('output',form);
+        result.setAttribute('role','status');
+        form.onsubmit=async e=>{
+          e.preventDefault();
+          if(!e.isTrusted||allow.disabled)return;
+          let site;
+          try{
+            if(!/^https?:\/\/[a-z0-9.-]+(?::\d+)?\/?$/i.test(field.value))throw Error();
+            site=new URL(field.value);
+            if(!/^https?:$/.test(site.protocol)||site.username||site.password||site.hostname.includes('*')||
+               site.pathname!=='/'||site.search||site.hash)throw Error();
+          }catch{
+            result.textContent='Enter just the image origin shown in the reader, including https:// or http://.';
+            return;
+          }
+          const host=site.protocol+'//'+site.hostname;
+          allow.disabled=true;
+          try{
+            const ok=await chrome.permissions.request({origins:[host+'/*']});
+            result.textContent=ok?'Access granted for '+host+'. Press Start in the reader to retry.':'Access was not granted.';
+          }catch{result.textContent='Could not request access. Check the browser’s site permissions.';}
+          finally{allow.disabled=false;}
+        };
+      }
       if(code==='18'){
         const gpu=add('a',nav,'i-gpu','GPU settings');gpu.href='gpu.html';icon(gpu,'chip');
       }
+      // The experiment flag is never read from an imported local preference.
+      const trial=add('button',nav,'','Experimentation');
+      trial.type='button';trial.dataset.tab='ink-trial';icon(trial,'flask');
+      const panel=add('section',q('main'),'section');
+      panel.id='ink-trial';
+      add('h2',panel,'','Experimentation');
+      const card=add('form',panel,'panel i-trial-card');
+      add('h3',card,'','Try the original interface');
+      add('p',card,'','Switch all open Manga Pro panels and pages for this browser session. Your engine, saved translations and storage settings stay the same. Return to Ink from the launcher at any time.');
+      const promptLabel=add('label',card,'','Type REVERT to continue');
+      const codeInput=add('input',promptLabel);
+      codeInput.type='text';codeInput.autocomplete='off';codeInput.spellcheck=false;
+      codeInput.setAttribute('autocapitalize','off');
+      const apply=add('button',card,'primary','Switch interface');
+      apply.type='submit';apply.disabled=true;
+      const feedback=add('p',card);feedback.setAttribute('role','status');
+      const reset=()=>{codeInput.value='';apply.disabled=true;feedback.textContent='';};
+      codeInput.oninput=()=>{apply.disabled=codeInput.value!=='REVERT';};
+      trial.onclick=()=>{
+        for(const b of nav.querySelectorAll('button[data-tab]'))b.setAttribute('aria-selected',String(b===trial));
+        for(const p of document.querySelectorAll('main .section'))p.classList.toggle('active',p===panel);
+        reset();window.scrollTo(0,0);
+      };
+      nav.addEventListener('click',event=>{
+        reset();
+        const item=event.target.closest('[data-tab]');
+        if(item&&nav.scrollWidth>nav.clientWidth){
+          const box=nav.getBoundingClientRect(),tab=item.getBoundingClientRect();
+          nav.scrollLeft+=tab.left+tab.width/2-box.left-box.width/2;
+        }
+      },{signal:events.signal});
+      card.onsubmit=async event=>{
+        event.preventDefault();
+        if(!event.isTrusted||!panel.classList.contains('active')||codeInput.value!=='REVERT'||apply.disabled)return;
+        reset();
+        try{await chrome.storage.session.set({inkExperiment:true});}
+        catch{feedback.textContent='Could not switch the interface. Please try again.';}
+      };
+      moves.push(()=>{if(panel.classList.contains('active'))nav.querySelector('[data-tab=dashboard]').click();});
+      // Search only the navigation labels and public synonyms. The finder
+      // never reads keys, private records, file names or browsing history.
+      const hints={dashboard:'overview analytics metrics activity usage statistics',
+        appearance:'font theme settings colors',credentials:'api vault unlock password session keys',
+        library:'bookmark chapter series',resume:'progress resume chapter',history:'panels translations recent',
+        vocabulary:'dictionary names terms',storage:'privacy data cleanup delete',
+        'ink-trial':'experimentation','ink-storage':'records database backups delete export encrypted captions subtitle storage'};
+      moves.push(inkCommands(body,controls,()=>[
+        ...[...nav.querySelectorAll('button[data-tab],a.i-gpu')].map(target=>{
+          const key=target.dataset.tab;
+          return [labels[key]?.[0]||(key==='ink-trial'?'flask':key?'data':'chip'),target.textContent.trim(),hints[key]||'',()=>{
+            target.click();if(key)target.focus({preventScroll:true});
+          }];
+        }),
+        ['book','Open local reader','comic chapter',()=>controls.querySelector('a').click()],
+        ['play','Replay tour','welcome help demo',()=>q('.i-replay').click()],
+        ['motion',body.hasAttribute('data-ink-still')?'Use system motion':'Reduce motion','animations',()=>q('.i-comfort input').click()]
+      ]));
       hero(q('#dashboard'),'Overview','Translation activity');
+      moves.push(inkDashboard(q('#dashboard .i-hero'),nav,code));
+      const replay=add('a',q('#dashboard .i-hero'),'i-replay','Replay tour');
+      replay.href='welcome.html';replay.target='_blank';replay.rel='noopener';icon(replay,'play');
+      const preferences=add('div',q('#appearance'),'i-comfort');
+      q('#appearance h2')?.after(preferences);
+      const reduce=add('label',preferences,'','Reduce Ink motion');
+      const checkbox=add('input',reduce);
+      checkbox.type='checkbox';reduce.prepend(checkbox);
+      const follow=new MutationObserver(()=>{checkbox.checked=body.hasAttribute('data-ink-still');});
+      follow.observe(body,{attributes:true,attributeFilter:['data-ink-still']});
+      moves.push(()=>follow.disconnect());
+      checkbox.checked=body.hasAttribute('data-ink-still');
+      checkbox.onchange=async()=>{
+        try{await chrome.storage.local.set({mpInkMotion:checkbox.checked?'reduced':'system'});}
+        catch{checkbox.checked=body.hasAttribute('data-ink-still');}
+      };
+      add('small',preferences,'','Ink also follows your device’s reduced motion setting.');
+      moves.push(inkSceneSettings(body,preferences));
+      if(location.hash==='#credentials')nav.querySelector('[data-tab=credentials]').click();
       const a=q('#analytics');
+      const decorate=()=>{
+        const symbols=['panels','check','layers','pulse'];
+        [...a.children].slice(0,4).forEach((card,i)=>{
+          if(card.querySelector('.i-metric-icon'))return;
+          const glyph=inkIcon(symbols[i]);glyph.classList.add('i-metric-icon');card.prepend(glyph);
+        });
+      };
+      const watchMetrics=new MutationObserver(decorate);
+      watchMetrics.observe(a,{childList:true});decorate();
+      moves.push(()=>{watchMetrics.disconnect();a.querySelectorAll('.i-metric-icon').forEach(e=>e.remove());});
       const full=add('button',q('#dashboard'),'i-full','View all metrics');
       a.after(full);
       full.setAttribute('aria-expanded','false');
@@ -111,6 +281,33 @@
         if(node!==file)move(node,file);
       }
       box.prepend(file);
+      // Keep the native file input under the entire visible drop target.
+      // Selection never starts a translation or opens a chapter.
+      const input=q('#files'),drop=input?.closest('label');
+      if(drop){
+        const original=[...drop.childNodes].filter(node=>node.nodeType===3).map(node=>[node,node.data]);
+        for(const [node] of original)node.data='';
+        drop.classList.add('i-drop');
+        const symbol=add('span',drop,'i-drop-mark');icon(symbol,'layers');
+        const caption=add('strong',drop);
+        const meta=add('small',drop);meta.setAttribute('role','status');
+        const update=()=>{
+          const count=input.files.length;
+          caption.textContent=count===1?input.files[0].name:count?count+' files selected':'Drop chapter files here';
+          meta.textContent=count?'Choose Open chapter to read locally':'PNG, JPG, WebP, GIF or one CBZ / ZIP';
+          drop.classList.toggle('i-picked',count>0);
+        };
+        add('span',drop,'i-browse','Choose files');
+        input.addEventListener('change',update,{signal:events.signal});
+        for(const event of ['dragenter','dragleave','drop']){
+          input.addEventListener(event,()=>drop.classList.toggle('i-drag',event==='dragenter'),{signal:events.signal});
+        }
+        update();
+        moves.push(()=>{
+          drop.classList.remove('i-drop','i-picked','i-drag');
+          for(const [node,value] of original)node.data=value;
+        });
+      }
       hero(q('main'),'Local library','Comic reader');
       const watch=new MutationObserver(()=>{if(q('#page').getAttribute('src'))file.open=false;});
       watch.observe(q('#page'),{attributes:true,attributeFilter:['src']});
@@ -126,15 +323,50 @@
         }
       });
     }
+    if(type!=='options'){
+      const actions=type==='reader'?[['files','Choose chapter files'],['lang','Translation language'],['load','Open chapter'],['translate','Translate page'],['original','Compare original'],['transcript','Transcript']]:
+        [['adapter','GPU adapter'],['local','Local speech'],['preload','Preload models'],['voices','Speaker labels'],['long','Long strips'],['warm','Warm up']];
+      moves.push(inkCommands(body,controls,()=>[
+        ...actions.filter(([id])=>q('#'+id)).map(([id,text])=>[type==='reader'?'book':'chip','Go to '+text,'',()=>{
+          const field=q('#'+id);
+          const fold=field.closest('details');if(fold)fold.open=true;
+          field.scrollIntoView({block:'center'});field.focus({preventScroll:true});
+        }]),
+        ['settings','Control center','keys preferences',()=>{location.href='options'+pageSuffix+'.html';}],
+        ['play','Replay tour','welcome',()=>window.open('welcome.html','_blank','noopener')]
+      ]));
+    }
+    const status=q(type==='reader'?'#reader-status':type==='gpu'?'#result':'#status');
+    if(status?.parentElement)moves.push(inkAssist(status.parentElement,status));
     return ()=>{
       events.abort();moves.forEach(fn=>fn());added.forEach(el=>el.remove());
       delete body.dataset.inkPage;
     };
   }
-  function set(style){
-    if(style==='ink'){undo??=mount();}
-    else if(undo){undo();undo=null;}
+  let restored,changed=false;
+  function set(reverted){
+    if(reverted!==true){
+      restored?.remove();restored=null;
+      if(!undo){
+        document.documentElement.style.visibility='hidden';
+        undo=mount();
+      }
+    }else{
+      if(undo){undo();undo=null;}
+      document.documentElement.style.removeProperty('visibility');
+      if(!restored){
+        restored=document.createElement('button');restored.type='button';
+        restored.textContent='Return to Ink';
+        restored.onclick=()=>chrome.storage.session.remove('inkExperiment');
+        document.querySelector('header').append(restored);
+      }
+    }
   }
-  chrome.storage.onChanged.addListener((values,area)=>{if(area==='local'&&values.mpInterface)set(values.mpInterface.newValue??(undo?'ink':'original'));});
-  chrome.storage.local.get('mpInterface').then(s=>set(s.mpInterface));
+  document.documentElement.style.visibility='hidden';
+  chrome.storage.onChanged.addListener((values,area)=>{
+    if(area==='session'&&values.inkExperiment){
+      changed=true;set(values.inkExperiment.newValue);
+    }
+  });
+  chrome.storage.session.get('inkExperiment').catch(()=>({})).then(data=>{if(!changed)set(data.inkExperiment);});
 })();

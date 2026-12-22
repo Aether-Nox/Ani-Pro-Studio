@@ -38,6 +38,10 @@ Standard v18 also supports local voice matching in Live and Look ahead. If you e
 
 Speaker matching keeps a bounded history of voice vectors in session memory. Subtitle name corrections are applied to the displayed captions and exported files. The extension does not add these corrections to Gemini requests or the caption cache. The controls are in the web page, so avoid sensitive names. Series terms saved separately still go to Gemini.
 
+## Reader image access
+
+If the page already supplies readable image pixels, the extension can process them without a separate download. For images on another host, you can allow individual hosts or use the existing broader website access option. Review blocked hosts asks open top-level reader tabs in the current window for missing image origins. Each reader holds up to 40 such origins in memory for the life of the document. The review list sends no chapter paths and grants nothing until you select hosts and approve access. An authorized image download that returns HTTP 403 may be retried once with the reader origin as the Referer. After a successful retry, the worker can use that origin first for subsequent downloads from the same image host in that document. The worker retains up to 64 such associations in memory. This discloses the reader scheme, host and port to the image host. The extension temporarily matches the exact image URL in a browser session rule for its own request. It omits credentials and does not forward the chapter path or query. Use visible-region capture to select a region manually when downloads fail.
+
 ## Interface preferences
 
 The selected interface (Ink or Original) and launcher workspace (Comics or Subtitles) are saved in local browser storage. The illustration and icons ship with the extension. Switching interfaces does not send content to a translation service.

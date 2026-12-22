@@ -15,31 +15,51 @@ async function currentVersion(tabId,frameId=0){
 // Presentation is independent of the translation engine and its storage.
 async function showInterface(tabId,frameId=0){
   const target={tabId,frameIds:[frameId]};
-  const {mpInterface='original',mpWorkspace='comics'}=await chrome.storage.local.get(['mpInterface','mpWorkspace']);
-  if(mpInterface==='ink'){
-    await chrome.scripting.executeScript({target,files:['dist/ink-hud.js']});
-  }
-  await chrome.scripting.executeScript({target,args:[mpInterface,mpWorkspace],
+  const [{mpWorkspace='comics'},session]=await Promise.all([
+    chrome.storage.local.get('mpWorkspace').catch(()=>({})),chrome.storage.session.get('inkExperiment').catch(()=>({}))
+  ]);
+  const layout=session.inkExperiment===true?'original':'ink';
+  await chrome.scripting.executeScript({target,files:['dist/ink-hud.js']});
+  await chrome.scripting.executeScript({target,args:[layout,mpWorkspace],
     func:(ui,work)=>globalThis.__mpInk?.select(ui,work)});
 }
+// The first unpacked install also emits 'install'. Updates and developer
+// reloads must never reopen the tour, even after clearing preferences.
+chrome.runtime.onInstalled.addListener(({reason})=>{
+  if(reason!=='install')return;
+  chrome.tabs.create({url:chrome.runtime.getURL('welcome.html')}).catch(()=>
+    chrome.storage.local.set({mpWelcomePending:true}).catch(()=>{})
+  );
+});
 function toolbarIcon(style){
   const prefix=style==='ink'?'ink':'icon';
   return chrome.action.setIcon({path:Object.fromEntries([16,32,48,128].map(n=>[n,'icons/'+prefix+n+'.png']))});
 }
+const inkLookKeys=['mpInkScene','mpInkQuiet','mpInkExpanded'];
 chrome.storage.onChanged.addListener((data,area)=>{
-  if(area==='local'&&data.mpInkTheme){
-    const mode=data.mpInkTheme.newValue;
+  if(area==='local'&&(data.mpInkTheme||data.mpInkMotion||inkLookKeys.some(k=>data[k]))){
+    const message={action:'inkThemeChanged'};
+    for(const k of inkLookKeys)if(data[k])message[k]=data[k].newValue??null;
+    if(data.mpInkTheme)message.mode=data.mpInkTheme.newValue||'system';
+    if(data.mpInkMotion)message.still=data.mpInkMotion.newValue==='reduced';
     void chrome.tabs.query({}).then(tabs=>Promise.allSettled(tabs.filter(t=>t.id!=null).map(t=>
-      chrome.tabs.sendMessage(t.id,{action:'inkThemeChanged',mode})
+      chrome.tabs.sendMessage(t.id,message)
     )));
   }
-  if(area==='local'&&data.mpInterface)void toolbarIcon(data.mpInterface.newValue);
+  if(area==='session'&&data.inkExperiment){
+    const mode=data.inkExperiment.newValue===true?'original':'ink';
+    void toolbarIcon(mode);
+    void chrome.tabs.query({}).then(tabs=>Promise.allSettled(tabs.filter(t=>t.id!=null).map(t=>
+      chrome.tabs.sendMessage(t.id,{action:'inkLayoutChanged',mode})
+    )));
+  }
 });
-chrome.runtime.onStartup.addListener(()=>chrome.storage.local.get('mpInterface').then(x=>toolbarIcon(x.mpInterface||'ink')));
+chrome.runtime.onStartup.addListener(()=>toolbarIcon('ink'));
 async function openEngine(tabId,version,frameId=0,auto=false){
   const current=await currentVersion(tabId,frameId);
   if(current && current!==version)throw Error('Another version is already running. Refresh this page to switch.');
   if(!current){
+    await showInterface(tabId,frameId);
     const gpu=version==='18.gpu';
     if(gpu&&chrome.runtime.getManifest().version_name?.includes('Lite')){
       const available=await fetch(chrome.runtime.getURL('vendor/gpu18/whisper-small/config.json')).then(r=>r.ok,()=>false);
@@ -140,7 +160,12 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   }
   // Content scripts have no direct access to local storage.
   if(m.action==='readInkTheme'&&sender.tab){
-    chrome.storage.local.get('mpInkTheme').then(reply,()=>reply({}));
+    chrome.storage.local.get(['mpInkTheme','mpInkMotion',...inkLookKeys]).then(reply,()=>reply({}));
+    return true;
+  }
+  if(m.action==='saveInkLook'&&sender.tab&&inkLookKeys.includes(m.key)&&
+      (m.key==='mpInkScene'?['classic','seasons','sakura','midnight','mono'].includes(m.value):typeof m.value==='boolean')){
+    chrome.storage.local.set({[m.key]:m.value}).then(()=>reply({success:true}),()=>reply({success:false}));
     return true;
   }
   if(m.action==='saveInkTheme'&&sender.tab&&['light','dark','system'].includes(m.mode)){
@@ -151,10 +176,6 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   const request=m.action==='mp17'||m.action==='mp18'?m.data:m;
   if(request?.action==='getStudioPrefs' && sender.frameId>0 && sender.tab?.id){
     void showInterface(sender.tab.id,sender.frameId).catch(()=>{});
-  }
-  if(m.action==='setInterface' && sender.url===chrome.runtime.getURL('popup.html')){
-    currentVersion(m.tabId).then(v=>v?showInterface(m.tabId):null).then(()=>reply({success:true}),()=>reply({success:false}));
-    return true;
   }
   if(m.action==='chooseEngine' && sender.url===chrome.runtime.getURL('popup.html')){
     launch(m).then(reply,e=>reply({error:e.message}));

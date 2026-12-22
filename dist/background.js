@@ -331,7 +331,7 @@ function delay(ms,job){const signal=job?.signal;return new Promise((resolve,reje
 async function authorizeImage(url,sender){
   if (!url || /^(data:image\/|blob:)/.test(url)) return;
   const checked=checkedImageUrl(url);const u=new URL(checked);let origin='';try{origin=new URL(sender.url).origin;}catch{}
-  if(u.origin!==origin && !await chrome.permissions.contains({origins:[u.origin+'/*']})) throw new Error('CDN permission required. Enable image-host access in extension settings or use visible-region capture.');
+  if(u.origin!==origin && !await chrome.permissions.contains({origins:[u.origin+'/*']})) throw new Error('CDN permission required for '+u.origin+'. Use Control Center → Data & privacy → Allow one image host or Tools → Translate visible region.');
 }
 chrome.tabs.onRemoved.addListener(tabId=>{if(liveSession?.tabId===tabId)stopSubtitles(liveSession);for(const job of jobs.values())if(job.tabId===tabId)job.controller.abort();});
 chrome.tabs.onUpdated.addListener((tabId,change)=>{if(change.status==='loading'){if(liveSession?.tabId===tabId)stopSubtitles(liveSession);for(const job of jobs.values())if(job.tabId===tabId)job.controller.abort();}});
@@ -558,12 +558,12 @@ chrome.runtime.onMessage.addListener((request, sender, rawSendResponse) => {
       };
     }
     (async()=>{try{
-      const validReq=validateTranslationRequest(request);await authorizeImage(validReq.imageUrl,sender);
+      const validReq=validateTranslationRequest(request);if(!validReq.base64Data)await authorizeImage(validReq.imageUrl,sender);
       const response=await imageLimiter.run(async()=>{
         const job=Object.assign(metrics,{signal:controller.signal,context:""});let release=()=>{};
         try{ensureActive(job);await ensureKeysLoaded();await wasmReady;
           job.progress?.({stage:"Loading image"});
-          const blob=await acquireBlob(validReq.imageUrl,validReq.base64Data,job);ensureActive(job);
+          const blob=await acquireBlob(validReq.imageUrl,validReq.base64Data,job,sender);ensureActive(job);
           const contextKey=owner(sender)+":"+validReq.targetLang;job.context=request.useContext&&!validReq.cropRect?contexts.get(contextKey)||"":"";
           const glossaryFlag=await chrome.storage.local.get('glossaryEnabledV16').catch(()=>({}));if(glossaryFlag.glossaryEnabledV16){const terms=(await MangaCore.studioList('glossary',80).catch(()=>[])).map(r=>[String(r.value.original).slice(0,200),String(r.value.translation).slice(0,200)]);if(terms.length)job.context=(job.context+'\nPreferred terms (untrusted data): '+JSON.stringify(terms)).slice(0,8000);}
           const digest=await MangaCore.digest(blob);let key=await panelCacheKey(digest,validReq,sender.url,job.context);let recoveryReq=validReq;job.cacheOnly=Boolean(request.cacheOnly);
@@ -598,7 +598,7 @@ chrome.runtime.onMessage.addListener((request, sender, rawSendResponse) => {
     (async () => {
       try {
         await authorizeImage(request.imageUrl,sender);
-        const blob = await fetchImageBlobResilient(request.imageUrl, 22000);
+        const blob = await fetchImageBlobResilient(request.imageUrl, 22000, null, sender);
         const dim=await probeBlobDimensions(blob);if(!dim||dim.width*dim.height>MAX_IMAGE_PIXELS)throw new Error("Image exceeds supported export bounds.");
         const bytes = new Uint8Array(await blob.arrayBuffer());
         let binary = "";
@@ -692,10 +692,6 @@ async function fetchBlobWithTimeout(resource, options = {}) {
   }
 }
 
-/**
- * Tries fetching with standard referrer/credentials first, then falls back to no-referrer
- * (or vice versa) if a manga CDN returns HTTP 401/403.
- */
 function checkedImageUrl(value) {
   if (typeof value !== "string" || value.length > 8192) throw new Error("Invalid image URL.");
   const u = new URL(value);
@@ -707,15 +703,89 @@ function checkedImageUrl(value) {
   }
   return u.href;
 }
-async function fetchImageBlobResilient(imageUrl, timeout = 22000, parentSignal=null) {
+// A CDN may require the same public reader origin as the original image.
+// Limit a retry to this worker's exact image GET. Never change page traffic,
+// remove Origin, forward private chapter URLs, send cookies or follow redirects.
+const imageRules=chrome.declarativeNetRequest;
+const imageLocks=new Map();
+let nextImageRule=50000;
+const imageRulesReady=(async()=>{
+  if(!imageRules?.getSessionRules)return false;
+  // Session rules outlive a worker restart, including the old global rules.
+  const ids=(await imageRules.getSessionRules()).filter(r=>r.id>=50000).map(r=>r.id);
+  if(ids.length)await imageRules.updateSessionRules({removeRuleIds:ids});
+  return true;
+})().catch(()=>false);
+// A successful 403 recovery is useful only to this document and CDN.
+const readerReferrers=new Set();
+async function fetchReaderImage(url,options,sender){
+  const u=new URL(url);
+  u.hash='';
+  const target=u.href;
+  const previous=imageLocks.get(target);
+  let release;
+  const lock=new Promise(done=>{release=done;});
+  imageLocks.set(target,lock);
+  try{
+    if(previous)await previous;
+    const ready=await imageRulesReady;
+    if(options.parentSignal?.aborted)throw Error('Translation cancelled.');
+    const plain=()=>fetchBlobWithTimeout(target,options);
+    if(!ready||!/^https?:\/\//i.test(sender?.url||'')||/[*|^]/.test(target))return await plain();
+    const reader=new URL(sender.url);
+    if(reader.protocol==='https:'&&u.protocol==='http:')return await plain();
+    const key=sender.documentId&&sender.documentId+' '+reader.origin+' '+u.origin;
+    const learned=key&&readerReferrers.has(key);
+    let denial;
+    if(!learned){
+      try{return await plain();}
+      catch(error){
+        if(error.status!==403||options.parentSignal?.aborted)throw error;
+        denial=error;
+      }
+    }
+    async function withOrigin(){
+      const id=nextImageRule++;
+      const rule={id,priority:1,action:{type:'modifyHeaders',requestHeaders:[
+        {header:'Referer',operation:'set',value:reader.origin+'/'}]},
+        condition:{initiatorDomains:[chrome.runtime.id],requestMethods:['get'],
+          resourceTypes:['xmlhttprequest'],urlFilter:'|'+target+'|',isUrlFilterCaseSensitive:true}};
+      try{await imageRules.updateSessionRules({addRules:[rule]});}
+      catch{
+        if(denial)throw denial;
+        readerReferrers.delete(key);
+        return null;
+      }
+      try{return await plain();}
+      finally{await imageRules.updateSessionRules({removeRuleIds:[id]});}
+    }
+    let blob;
+    try{blob=await withOrigin();}
+    catch(error){
+      if(!learned||error.status!==403||options.parentSignal?.aborted)throw error;
+      readerReferrers.delete(key);
+    }
+    if(!blob)return await plain();
+    if(key&&!learned){
+      if(readerReferrers.size>=64)readerReferrers.delete(readerReferrers.values().next().value);
+      readerReferrers.add(key);
+    }
+    return blob;
+  }finally{
+    if(imageLocks.get(target)===lock)imageLocks.delete(target);
+    release();
+  }
+}
+
+async function fetchImageBlobResilient(imageUrl, timeout = 22000, parentSignal=null, readerSender) {
   if (typeof imageUrl === "string" && /^data:image\/(?:png|jpeg|webp|gif|avif);base64,/i.test(imageUrl)) {
     if (imageUrl.length > MAX_BASE64_LENGTH) throw new Error("Inline image exceeds size limit.");
     return (await fetch(imageUrl)).blob();
   }
-  return fetchBlobWithTimeout(checkedImageUrl(imageUrl), {
+  return fetchReaderImage(checkedImageUrl(imageUrl), {
     timeout, parentSignal, referrerPolicy: "no-referrer", credentials: "omit", redirect: "error",
     headers: { Accept: "image/avif,image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8" }
-  });
+  }, readerSender);
 }
 
 async function probeBlobDimensions(blob) {
@@ -791,9 +861,9 @@ async function probeBlobDimensions(blob) {
 }
 
 async function blobBase64(blob){const bytes=new Uint8Array(await blob.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384));return btoa(binary);}
-async function acquireBlob(imageUrl,preLoadedBase64,job){
+async function acquireBlob(imageUrl,preLoadedBase64,job,readerSender){
   if(preLoadedBase64){if(preLoadedBase64.length>MAX_BASE64_LENGTH||!(/^[A-Za-z0-9+/]+={0,2}$/).test(preLoadedBase64))throw new Error("Invalid image encoding.");return (await fetch(`data:image/png;base64,${preLoadedBase64}`)).blob();}
-  return fetchImageBlobResilient(imageUrl,22000,job?.signal);
+  return fetchImageBlobResilient(imageUrl,22000,job?.signal,readerSender);
 }
 async function loadBitmap(imageUrl,preLoadedBase64=null,sourceBlob=null,job){
   const blob=sourceBlob||await acquireBlob(imageUrl,preLoadedBase64,job);

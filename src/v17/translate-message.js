@@ -13,12 +13,12 @@
     (async()=>{try{
       const validReq=validateTranslationRequest(request);
       if(request.recoverBubble && !validReq.cropRect)throw Error('Missing bubble crop');
-      await authorizeImage(validReq.imageUrl,sender);
+      if(!validReq.base64Data)await authorizeImage(validReq.imageUrl,sender);
       const response=await imageLimiter.run(async()=>{
         const job=Object.assign(metrics,{signal:controller.signal,context:""});let release=()=>{};
         try{ensureActive(job);await ensureKeysLoaded();await wasmReady;
           job.progress?.({stage:"Loading image"});
-          const blob=await acquireBlob(validReq.imageUrl,validReq.base64Data,job);ensureActive(job);
+          const blob=await acquireBlob(validReq.imageUrl,validReq.base64Data,job,sender);ensureActive(job);
           const [series,digest,glossaryFlag]=await Promise.all([
             getMemory(request.series,validReq.targetLang),
             MangaCore.digest(blob),

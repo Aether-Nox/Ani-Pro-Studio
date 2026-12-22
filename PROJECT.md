@@ -38,6 +38,42 @@ Versioned releases and test fingerprints
 
 [Manga-Pro-16.8.0.zip](release/history/Manga-Pro-16.8.0.zip) · [Manga-Pro-17.0.0.zip](release/history/Manga-Pro-17.0.0.zip) · [Manga-Pro-17.1.0.zip](release/history/Manga-Pro-17.1.0.zip) · [Manga-Pro-18.0.0.zip](release/history/Manga-Pro-18.0.0.zip) · [Manga-Pro-18.1.0.zip](release/history/Manga-Pro-18.1.0.zip) · [Manga-Pro-18.2.0.zip](release/history/Manga-Pro-18.2.0.zip) · [Manga-Pro-18.2.1.zip](release/history/Manga-Pro-18.2.1.zip) · [Manga-Pro-18.2.2.zip](release/history/Manga-Pro-18.2.2.zip) · [SHA256SUMS-16.8.0.txt](release/history/SHA256SUMS-16.8.0.txt) · [SHA256SUMS-17.0.0.txt](release/history/SHA256SUMS-17.0.0.txt) · [SHA256SUMS-17.1.0.txt](release/history/SHA256SUMS-17.1.0.txt) · [SHA256SUMS-18.0.0.txt](release/history/SHA256SUMS-18.0.0.txt) · [SHA256SUMS-18.1.0.txt](release/history/SHA256SUMS-18.1.0.txt) · [SHA256SUMS-18.2.0.txt](release/history/SHA256SUMS-18.2.0.txt) · [SHA256SUMS-18.2.1.txt](release/history/SHA256SUMS-18.2.1.txt) · [SHA256SUMS-18.2.2.txt](release/history/SHA256SUMS-18.2.2.txt)
 
+### [release/backups/before-reader-shields](release/backups/before-reader-shields/)
+
+Verified build before live reader overlay and multi-host fixes
+
+[Manga-Pro-Lite.zip](release/backups/before-reader-shields/Manga-Pro-Lite.zip) · [Manga-Pro-store.zip](release/backups/before-reader-shields/Manga-Pro-store.zip) · [Manga-Pro-Whisper-Small.zip](release/backups/before-reader-shields/Manga-Pro-Whisper-Small.zip) · [SHA256SUMS.txt](release/backups/before-reader-shields/SHA256SUMS.txt)
+
+### [release/backups/before-image-access](release/backups/before-image-access/)
+
+Verified build before image download and panel click fixes
+
+[Manga-Pro-Lite.zip](release/backups/before-image-access/Manga-Pro-Lite.zip) · [Manga-Pro-store.zip](release/backups/before-image-access/Manga-Pro-store.zip) · [Manga-Pro-Whisper-Small.zip](release/backups/before-image-access/Manga-Pro-Whisper-Small.zip) · [SHA256SUMS.txt](release/backups/before-image-access/SHA256SUMS.txt)
+
+### [release/backups/ink-tour](release/backups/ink-tour/)
+
+Release before scenes and adaptive Ink controls
+
+[Manga-Pro-Lite.zip](release/backups/ink-tour/Manga-Pro-Lite.zip) · [Manga-Pro-store.zip](release/backups/ink-tour/Manga-Pro-store.zip) · [Manga-Pro-Whisper-Small.zip](release/backups/ink-tour/Manga-Pro-Whisper-Small.zip) · [SHA256SUMS.txt](release/backups/ink-tour/SHA256SUMS.txt)
+
+### [release/backups/ink-details](release/backups/ink-details/)
+
+Release before the first-install tour and Ink motion settings
+
+[Manga-Pro-Lite.zip](release/backups/ink-details/Manga-Pro-Lite.zip) · [Manga-Pro-store.zip](release/backups/ink-details/Manga-Pro-store.zip) · [Manga-Pro-Whisper-Small.zip](release/backups/ink-details/Manga-Pro-Whisper-Small.zip) · [SHA256SUMS.txt](release/backups/ink-details/SHA256SUMS.txt)
+
+### [release/backups/ink-refresh](release/backups/ink-refresh/)
+
+Release before session-only Experimentation and menu polish
+
+[Manga-Pro-Lite.zip](release/backups/ink-refresh/Manga-Pro-Lite.zip) · [Manga-Pro-store.zip](release/backups/ink-refresh/Manga-Pro-store.zip) · [Manga-Pro-Whisper-Small.zip](release/backups/ink-refresh/Manga-Pro-Whisper-Small.zip) · [SHA256SUMS.txt](release/backups/ink-refresh/SHA256SUMS.txt)
+
+### [release/backups/arc3](release/backups/arc3/)
+
+Previous ARC 3.0 set before the timing and Ink updates
+
+[Manga-Pro-Lite.zip](release/backups/arc3/Manga-Pro-Lite.zip) · [Manga-Pro-store.zip](release/backups/arc3/Manga-Pro-store.zip) · [Manga-Pro-Whisper-Small.zip](release/backups/arc3/Manga-Pro-Whisper-Small.zip) · [SHA256SUMS.txt](release/backups/arc3/SHA256SUMS.txt)
+
 ### [release/backups/arc2](release/backups/arc2/)
 
 Full release set immediately before ARC 3.0
@@ -68,6 +104,30 @@ Interface screenshots
 
 [Ink-control-center-dark.png](release/previews/Ink-control-center-dark.png) · [Ink-control-center.png](release/previews/Ink-control-center.png) · [Ink-dark.png](release/previews/Ink-dark.png) · [Ink-preview.png](release/previews/Ink-preview.png) · [Ink-storage.png](release/previews/Ink-storage.png) · [Ink-storage2.png](release/previews/Ink-storage2.png)
 
+### [release/previews/ink-scenes](release/previews/ink-scenes/)
+
+Seasonal welcome, dashboard, commands and Focus view
+
+[scene-adaptive-subs.png](release/previews/ink-scenes/scene-adaptive-subs.png) · [scene-adaptive.png](release/previews/ink-scenes/scene-adaptive.png) · [scene-appearance.png](release/previews/ink-scenes/scene-appearance.png) · [scene-midnight.png](release/previews/ink-scenes/scene-midnight.png) · [scene-palette.png](release/previews/ink-scenes/scene-palette.png) · [scene-popup.png](release/previews/ink-scenes/scene-popup.png) · [scene-reading.png](release/previews/ink-scenes/scene-reading.png) · [scene-tip.png](release/previews/ink-scenes/scene-tip.png) · [season-autumn.png](release/previews/ink-scenes/season-autumn.png) · [season-nightfall.png](release/previews/ink-scenes/season-nightfall.png) · [season-spring.png](release/previews/ink-scenes/season-spring.png) · [season-summer.png](release/previews/ink-scenes/season-summer.png) · [season-winter.png](release/previews/ink-scenes/season-winter.png)
+
+### [release/previews/ink-tour](release/previews/ink-tour/)
+
+Welcome scenes, animated tour controls and compact layouts
+
+[launcher.png](release/previews/ink-tour/launcher.png) · [options18-dark.png](release/previews/ink-tour/options18-dark.png) · [tour-390-0.png](release/previews/ink-tour/tour-390-0.png) · [tour-390-2.png](release/previews/ink-tour/tour-390-2.png) · [tour-comic.png](release/previews/ink-tour/tour-comic.png) · [tour-day.png](release/previews/ink-tour/tour-day.png) · [tour-night.png](release/previews/ink-tour/tour-night.png) · [tour-setup.png](release/previews/ink-tour/tour-setup.png) · [tour-subs.png](release/previews/ink-tour/tour-subs.png)
+
+### [release/previews/ink-details](release/previews/ink-details/)
+
+Ink menus, cursors, compact layouts and session fallback
+
+[appearance-compact.png](release/previews/ink-details/appearance-compact.png) · [appearance-dark.png](release/previews/ink-details/appearance-dark.png) · [appearance-popup.png](release/previews/ink-details/appearance-popup.png) · [arc-dark.png](release/previews/ink-details/arc-dark.png) · [arc-light.png](release/previews/ink-details/arc-light.png) · [checkpoints-dark.png](release/previews/ink-details/checkpoints-dark.png) · [experimentation.png](release/previews/ink-details/experimentation.png) · [finder.png](release/previews/ink-details/finder.png) · [hud-compact.png](release/previews/ink-details/hud-compact.png) · [ink-cursors.png](release/previews/ink-details/ink-cursors.png) · [Ink-dark.png](release/previews/ink-details/Ink-dark.png) · [Ink-preview.png](release/previews/ink-details/Ink-preview.png) · [language-menu.png](release/previews/ink-details/language-menu.png) · [options18-dark.png](release/previews/ink-details/options18-dark.png) · [options18.png](release/previews/ink-details/options18.png) · [queue-dark.png](release/previews/ink-details/queue-dark.png) · [reader18-dark.png](release/previews/ink-details/reader18-dark.png) · [storage-dark.png](release/previews/ink-details/storage-dark.png) · [storage2-index.png](release/previews/ink-details/storage2-index.png) · [subtitles-dark.png](release/previews/ink-details/subtitles-dark.png)
+
+### [release/previews/ink-refresh](release/previews/ink-refresh/)
+
+Earlier Ink screenshots
+
+[arc-dark.png](release/previews/ink-refresh/arc-dark.png) · [arc-light.png](release/previews/ink-refresh/arc-light.png) · [checkpoints-dark.png](release/previews/ink-refresh/checkpoints-dark.png) · [finder.png](release/previews/ink-refresh/finder.png) · [Ink-dark.png](release/previews/ink-refresh/Ink-dark.png) · [Ink-preview.png](release/previews/ink-refresh/Ink-preview.png) · [options18-dark.png](release/previews/ink-refresh/options18-dark.png) · [options18.png](release/previews/ink-refresh/options18.png) · [queue-dark.png](release/previews/ink-refresh/queue-dark.png) · [reader18-dark.png](release/previews/ink-refresh/reader18-dark.png) · [storage-dark.png](release/previews/ink-refresh/storage-dark.png) · [storage2-index.png](release/previews/ink-refresh/storage2-index.png)
+
 ### [release/benchmarks](release/benchmarks/)
 
 Benchmark data
@@ -87,7 +147,7 @@ Engine design and storage
 
 Field reports and test conditions
 
-[ARC2.md](docs/results/ARC2.md) · [ARC3.md](docs/results/ARC3.md) · [DIALOGUE_TESTS.md](docs/results/DIALOGUE_TESTS.md) · [GEMINI_RESULTS.md](docs/results/GEMINI_RESULTS.md) · [GPU_RESULTS.md](docs/results/GPU_RESULTS.md) · [REAL_GEMINI_RESULTS.md](docs/results/REAL_GEMINI_RESULTS.md) · [V18_RESULTS.md](docs/results/V18_RESULTS.md)
+[ARC2.md](docs/results/ARC2.md) · [ARC3.md](docs/results/ARC3.md) · [DIALOGUE_TESTS.md](docs/results/DIALOGUE_TESTS.md) · [GEMINI_RESULTS.md](docs/results/GEMINI_RESULTS.md) · [GPU_RESULTS.md](docs/results/GPU_RESULTS.md) · [READER-SITES.md](docs/results/READER-SITES.md) · [REAL_GEMINI_RESULTS.md](docs/results/REAL_GEMINI_RESULTS.md) · [V18_RESULTS.md](docs/results/V18_RESULTS.md)
 
 ### [docs/security](docs/security/)
 
@@ -126,7 +186,7 @@ Manifest, extension entry pages, picker and build configuration
 
 **Browser surfaces**
 
-[capture.html](capture.html) · [gpu.css](gpu.css) · [gpu.html](gpu.html) · [inference18.html](inference18.html) · [options.html](options.html) · [options.js](options.js) · [options17.html](options17.html) · [options18.html](options18.html) · [popup.css](popup.css) · [popup.html](popup.html) · [popup.js](popup.js) · [reader.css](reader.css) · [reader.html](reader.html) · [reader.js](reader.js) · [reader17.html](reader17.html) · [reader18.html](reader18.html) · [studio-options.js](studio-options.js) · [studio.css](studio.css)
+[capture.html](capture.html) · [gpu.css](gpu.css) · [gpu.html](gpu.html) · [inference18.html](inference18.html) · [options.html](options.html) · [options.js](options.js) · [options17.html](options17.html) · [options18.html](options18.html) · [popup.css](popup.css) · [popup.html](popup.html) · [popup.js](popup.js) · [reader.css](reader.css) · [reader.html](reader.html) · [reader.js](reader.js) · [reader17.html](reader17.html) · [reader18.html](reader18.html) · [studio-options.js](studio-options.js) · [studio.css](studio.css) · [welcome.css](welcome.css) · [welcome.html](welcome.html) · [welcome.js](welcome.js)
 
 **Configuration and guides**
 
@@ -154,7 +214,7 @@ Ink interface, storage controls, Rust codec and archives
 
 **Layout and assets**
 
-[hud.css](src/ink/hud.css) · [hud.js](src/ink/hud.js) · [icons.js](src/ink/icons.js) · [mark.svg](src/ink/mark.svg) · [pages.css](src/ink/pages.css) · [pages.js](src/ink/pages.js)
+[dashboard.js](src/ink/dashboard.js) · [extras.css](src/ink/extras.css) · [extras.js](src/ink/extras.js) · [finish.css](src/ink/finish.css) · [finish.js](src/ink/finish.js) · [hud.css](src/ink/hud.css) · [hud.js](src/ink/hud.js) · [icons.js](src/ink/icons.js) · [mark.svg](src/ink/mark.svg) · [pages.css](src/ink/pages.css) · [pages.js](src/ink/pages.js)
 
 ### [src/v17](src/v17/)
 
@@ -206,7 +266,7 @@ Strip scanner source
 
 Extension artwork
 
-[icon128.png](icons/icon128.png) · [icon16.png](icons/icon16.png) · [icon32.png](icons/icon32.png) · [icon48.png](icons/icon48.png) · [ink128.png](icons/ink128.png) · [ink16.png](icons/ink16.png) · [ink32.png](icons/ink32.png) · [ink48.png](icons/ink48.png) · [skyline.jpg](icons/skyline.jpg)
+[icon128.png](icons/icon128.png) · [icon16.png](icons/icon16.png) · [icon32.png](icons/icon32.png) · [icon48.png](icons/icon48.png) · [ink-day.webp](icons/ink-day.webp) · [ink-night.webp](icons/ink-night.webp) · [ink-spring.webp](icons/ink-spring.webp) · [ink-winter.webp](icons/ink-winter.webp) · [ink128.png](icons/ink128.png) · [ink16.png](icons/ink16.png) · [ink32.png](icons/ink32.png) · [ink48.png](icons/ink48.png) · [skyline.jpg](icons/skyline.jpg)
 
 
 ## Build and test
@@ -225,7 +285,7 @@ Build, packaging, validation and model preparation
 
 **Model assets**
 
-[ai18-files.json](scripts/ai18-files.json) · [arc3.mjs](scripts/arc3.mjs) · [gpu-models.py](scripts/gpu-models.py) · [gpu18-files.json](scripts/gpu18-files.json) · [trim-onnx.py](scripts/trim-onnx.py)
+[ai18-files.json](scripts/ai18-files.json) · [arc3.mjs](scripts/arc3.mjs) · [gpu-models.py](scripts/gpu-models.py) · [gpu18-files.json](scripts/gpu18-files.json) · [image-access-hashes.json](scripts/image-access-hashes.json) · [trim-onnx.py](scripts/trim-onnx.py)
 
 ### [tests](tests/)
 
@@ -233,7 +293,7 @@ Unit suites, browser integrations and benchmarks
 
 **Offline unit tests**
 
-[arc.test.cjs](tests/arc.test.cjs) · [arc3.test.cjs](tests/arc3.test.cjs) · [core.test.cjs](tests/core.test.cjs) · [fast18.test.cjs](tests/fast18.test.cjs) · [gpu18.test.cjs](tests/gpu18.test.cjs) · [start-mode.test.cjs](tests/start-mode.test.cjs) · [studio.test.cjs](tests/studio.test.cjs) · [v17.test.cjs](tests/v17.test.cjs) · [v18.test.cjs](tests/v18.test.cjs)
+[arc.test.cjs](tests/arc.test.cjs) · [arc3.test.cjs](tests/arc3.test.cjs) · [core.test.cjs](tests/core.test.cjs) · [fast18.test.cjs](tests/fast18.test.cjs) · [gpu18.test.cjs](tests/gpu18.test.cjs) · [image-access.test.cjs](tests/image-access.test.cjs) · [start-mode.test.cjs](tests/start-mode.test.cjs) · [studio.test.cjs](tests/studio.test.cjs) · [v17.test.cjs](tests/v17.test.cjs) · [v18.test.cjs](tests/v18.test.cjs)
 
 **Performance**
 
@@ -249,7 +309,7 @@ Unit suites, browser integrations and benchmarks
 
 **Browser and integration**
 
-[arc.cjs](tests/arc.cjs) · [browser-live.cjs](tests/browser-live.cjs) · [db_migration.py](tests/db_migration.py) · [dual-smoke.cjs](tests/dual-smoke.cjs) · [gpu-browser.cjs](tests/gpu-browser.cjs) · [gpu-smoke.cjs](tests/gpu-smoke.cjs) · [ink.cjs](tests/ink.cjs) · [smoke18.cjs](tests/smoke18.cjs) · [storage-ink.cjs](tests/storage-ink.cjs) · [storage2.cjs](tests/storage2.cjs)
+[arc.cjs](tests/arc.cjs) · [arc3-opening.cjs](tests/arc3-opening.cjs) · [browser-live.cjs](tests/browser-live.cjs) · [db_migration.py](tests/db_migration.py) · [dual-smoke.cjs](tests/dual-smoke.cjs) · [gpu-browser.cjs](tests/gpu-browser.cjs) · [gpu-smoke.cjs](tests/gpu-smoke.cjs) · [image-reader.cjs](tests/image-reader.cjs) · [ink-scenes.cjs](tests/ink-scenes.cjs) · [ink.cjs](tests/ink.cjs) · [reader-sites.cjs](tests/reader-sites.cjs) · [smoke18.cjs](tests/smoke18.cjs) · [storage-ink.cjs](tests/storage-ink.cjs) · [storage2.cjs](tests/storage2.cjs) · [tour.cjs](tests/tour.cjs)
 
 ### [fixtures](fixtures/)
 

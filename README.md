@@ -16,18 +16,45 @@ ARC shares v18 preferences, series memory, local reader and storage controls. It
 
 See [ARC 3.0 results and limitations](docs/results/ARC3.md), [ARC design](docs/guides/ARC.md) and the [real API comparison](docs/results/ARC2.md).
 
-## Choosing an interface
+## First launch
 
-Open the toolbar popup and select **Ink** or **Original**. Ink is the initial choice. The extension remembers the layout and launcher workspace on this device. Switching layouts on the current page keeps the selected engine and its controls. Other open reader tabs pick up the change when you reopen their controls. Switching the engine itself still reloads the tab.
+On a fresh install, including **Load unpacked**, Ink opens a full-tab illustrated tour. Updates and ordinary reloads leave your tabs alone. Already installed? Choose **Tour** in the launcher or **Replay tour** on the Control center overview.
+
+- Click **Start tour** to try a Japanese comic bubble and a silent nine-second subtitle example with two speakers. Both examples are scripted, run locally and use no keys or tab capture.
+- Use the arrow keys or the chapter marks to move between steps. In the comic demo, **Alt+Shift+T** switches between the two versions. **Escape** leaves the tour. Use **Finish** to return or **Open API keys** to set up cloud translation.
+- The theme changes across Ink as you choose System, Light or Dark. The motion control also applies across Ink and is available under **Control center → Appearance → Reduce Ink motion**. A device preference for reduced motion takes priority.
+- The opening scene moves from spring through summer, falling autumn leaves and winter snow into moonlight. It runs once in nine seconds and settles on your chosen brightness. You can start the tour immediately. The subtitle demo pauses when the tab is hidden or you change steps.
+
+[Spring](release/previews/ink-scenes/season-spring.png) · [Autumn](release/previews/ink-scenes/season-autumn.png) · [Winter](release/previews/ink-scenes/season-winter.png) · [Day](release/previews/ink-tour/tour-day.png) · [Night](release/previews/ink-tour/tour-night.png) · [Comic](release/previews/ink-tour/tour-comic.png) · [Subtitles](release/previews/ink-tour/tour-subs.png) · [Setup](release/previews/ink-tour/tour-setup.png)
+
+## Image access and panel clicks
+
+- **CDN permission required** means the browser has not granted download access. Leave the reader open. In Ink, go to **Control center → Data & privacy → Review blocked hosts**, select trusted image origins, and choose **Allow selected hosts**. Return to the chapter and press Start. For embedded readers use **Allow one image host** with the origin in the activity log. Chrome grants access for that scheme and hostname across ports. Only approve hosts you recognize.
+- **Image Fetch HTTP 403** comes from the image server. A matching extension request can retry once using the reader origin. After a successful retry, the worker can use that method first for other images on the same host in this document. After three consecutive access denials on a host, the queue leaves further downloads there pending for this run. Other hosts and readable panels continue. Reload the chapter to refresh expired links and press Start. For images you can see but cannot download, use **Tools → Translate visible region**.
+- **Settings → Block panel clicks** in the floating reader stops ordinary primary clicks on large artwork in the Comics workspace. It temporarily hides matching empty links and injected full-screen offer frames above artwork. Switching workspace, hiding the HUD or disabling the guard restores them. Disable it for click-to-advance readers. It cannot prevent every popup or remove inline advertising. Readers that mount just a few pages at a time may need another Start after scrolling.
+
+## Ink interface
+
+Manga Pro opens in **Ink** on every engine. Your launcher workspace and theme stay on this device. An older saved layout preference is ignored. Switching engines still reloads the tab.
 
 - **Ink** has an illustrated launcher. Choose Comics or Subtitles, then select an engine. The adjacent gear opens that engine's settings. The bottom links open the active reader and control center, defaulting to v18 on a fresh tab.
+- **[Scenes](release/previews/ink-scenes/scene-appearance.png)** in Control center → Appearance offer classic Ink, Four seasons, Sakura, Midnight Tokyo and Monochrome. Four seasons follows the local calendar with winter in December through February. Brightness stays independent. Turn off **Animate backgrounds** to keep the scene still, or enable **Reduce Ink motion** to limit motion across the interface.
+- **[Commands](release/previews/ink-scenes/scene-palette.png)** opens with Ctrl+K or Command+K in extension pages. While the floating HUD is visible, use Alt+Shift+K on the site. Search pages, actions or scenes, use the arrow keys to move, press Enter to choose and Escape to close. In the floating reader, focus a workspace button and use Left, Right, Home or End.
+- **[Focus view](release/previews/ink-scenes/scene-adaptive.png)** simplifies the HUD while a translation or subtitle session is running. Choose **Show all controls** to expand it or disable **Simplify the HUD** in Appearance.
+- **[Continue reading](release/previews/ink-scenes/scene-reading.png)** shows up to three recent chapters from the current version’s Library on Overview. Each card shows the percentage translated and opens the source in a new tab. Private or encrypted libraries have no previews.
+- **[Contextual tips](release/previews/ink-scenes/scene-tip.png)** explain common key, rate limit, service and audio errors in the HUD. Dismiss a tip with × to keep that type of suggestion hidden for the rest of the panel session.
+- **Local reader** accepts dropped files or a selection from the file picker. Confirm the selection with Open chapter. Select Translate separately when ready.
 - **Ink appearance** follows the system by default. Use the monitor, sun or moon in the launcher or reader header to choose **System**, **Light** or **Dark**. This preference applies across open Ink panels, control centers, local readers and GPU settings. Ink keeps matching Studio palettes and uses their accent when the brightness differs. The setting leaves Original, artwork and subtitle styling alone.
 - **Chapter checkpoints** in Comics uses a green check for complete panels, an amber half circle for partial panels, a red exclamation mark for failures and a gray ring for pending panels. Choose a count to filter the grid. Select it again or use **Show all panels** to clear the filter. The grid returns to all panels when the last match disappears. When the queue is idle, select a panel to set the starting point, then press **Start**. Filters only affect which panels you see in the grid.
 - **Comics** groups the translation queue, editing, chapter controls, series memory and activity. **Subtitles** has language, audio and export controls. **Tools** contains the command palette, selection tools and comic exports. **Settings** includes appearance, quality and key management. Available controls depend on the selected engine.
 - **Control center** separates key management into vault, session, import, speed and diagnostic views. The overview initially shows four metrics. Choose **View all metrics** for the complete list. The local reader collapses its file selector once a chapter opens.
-- **Original** returns to the previous picker, reader and settings layouts. The extension manager uses the new package icon. The toolbar switches with your preference. The [previous 18.2.2 package](release/history/Manga-Pro-18.2.2.zip) is available separately.
+- **Appearance** opens a checked menu in the launcher, HUD, reader and settings. Use Up or Down to move, Enter to choose and Escape to dismiss. Native language and model lists take the same styling in browsers with customizable select support.
+- **Ink cursors** use a fountain pen nib over the interface, translated panels and subtitle text. Controls use the accent color. Text entry, dragging, resizing, touch and high contrast keep system behavior. The images below show the cursors enlarged.
+- **Control center → Experimentation** is the only switch to the original interface. Type exactly `REVERT` and confirm **Switch interface**. Leaving the page clears the input. The experiment applies to this browser session across open extension pages and panels. Use **Return to Ink** in the launcher or settings to finish earlier. Switching layouts preserves engine selection and storage mode.
 
-[Ink light](release/previews/Ink-preview.png) · [Ink dark and checkpoint filters](release/previews/Ink-dark.png) · [Control center](release/previews/Ink-control-center.png) · [Dark control center](release/previews/Ink-control-center-dark.png)
+[Menus](release/previews/ink-details/appearance-dark.png) · [Cursors](release/previews/ink-details/ink-cursors.png) · [Small screens](release/previews/ink-details/hud-compact.png) · [Experimentation](release/previews/ink-details/experimentation.png)
+
+[Ink light](release/previews/ink-details/Ink-preview.png) · [Ink dark and checkpoint filters](release/previews/ink-details/Ink-dark.png) · [Control center](release/previews/ink-details/options18.png) · [Dark control center](release/previews/ink-details/options18-dark.png)
 
 ## Storage Engine 2.0
 

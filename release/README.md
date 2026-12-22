@@ -12,16 +12,28 @@
 
 Keep the existing unpacked extension path and browser profile to retain local records. Save edits, reload the extension and refresh open readers. The manifest version remains 18.2.2. Select **ARC 3.0** in the picker and check for **ARC 3.0** in the activity log.
 
+The full-tab Ink tour appears on a fresh install. For an update, click **Tour** in the launcher or **Replay tour** in Control center.
+
 ## Find files
 
 | Folder | Purpose |
 | --- | --- |
 | [latest](latest/) | Current packages and [file hashes](latest/SHA256SUMS.txt) |
 | [history](history/) | Original numbered releases and fingerprints used by regression tests |
+| [backups/before-reader-shields](backups/before-reader-shields/) | Release before live reader overlay and multi-host fixes |
+| [backups/before-image-access](backups/before-image-access/) | Release before the image access and click fixes |
+| [backups/ink-tour](backups/ink-tour/) | Verified release before scenes and adaptive Ink controls |
+| [backups/ink-details](backups/ink-details/) | Verified release set before onboarding and motion preferences |
+| [backups/ink-refresh](backups/ink-refresh/) | Full release set before the Ink menu and cursor update |
+| [backups/arc3](backups/arc3/) | Previous ARC 3.0 release before the timing and Ink updates |
 | [backups/arc2](backups/arc2/) | Complete release set before ARC 3.0 |
 | [backups/arc1](backups/arc1/) | Original full, Lite, GPU and hash files immediately before ARC 2.0 |
 | [backups/legacy](backups/legacy/) | Ink, storage and pre-ARC snapshots |
-| [previews](previews/) | Product screenshots |
+| [previews/ink-scenes](previews/ink-scenes/) | Seasonal welcome, dashboard, commands and Focus view |
+| [previews/ink-tour](previews/ink-tour/) | Day and night artwork, demos and setup |
+| [previews/ink-details](previews/ink-details/) | Current menus, cursors, compact layouts and Experimentation |
+| [previews/ink-refresh](previews/ink-refresh/) | Earlier Ink screenshots from the local test profile |
+| [previews](previews/) | Earlier screenshots |
 | [benchmarks](benchmarks/) | Local benchmark records |
 | [launchers](launchers/) | Optional Windows browser GPU launchers |
 

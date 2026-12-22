@@ -10,7 +10,7 @@ function fixture(files,props={}){
   return w;
 }
 const plain=x=>JSON.parse(JSON.stringify(x));
-test('v16.8 rollback and runtime match except for shared presentation bootstrap',()=>{
+test('v16.8 rollback and runtime match with pinned image access and shared UI changes',()=>{
   const hash=f=>crypto.createHash('sha256').update(fs.readFileSync(path.join(root,f))).digest('hex');
   assert.equal(hash('release/history/Manga-Pro-16.8.0.zip'),'64153eb244cff3453db66c7b575ce436fadbdda5ee87188e8054fccdec610d9a');
   const rows=read('release/history/SHA256SUMS-16.8.0.txt').trim().split(/\r?\n/);
@@ -19,9 +19,9 @@ test('v16.8 rollback and runtime match except for shared presentation bootstrap'
     const [sha,file]=row.split('  ');
     if(['options.html','reader.html'].includes(file)){
       const source=read(file);
-      assert(source.includes('<script defer src="dist/ink-pages.js"></script></head>'));
-      assert.equal(crypto.createHash('sha256').update(source.replace('<script defer src="dist/ink-pages.js"></script>','')).digest('hex'),sha,file);
-    }else if(file!=='manifest.json')assert.equal(hash(file),sha,file);
+      assert(source.includes('<script defer blocking="render" src="dist/ink-pages.js"></script></head>'));
+      assert.equal(crypto.createHash('sha256').update(source.replace('<script defer blocking="render" src="dist/ink-pages.js"></script>','')).digest('hex'),sha,file);
+    }else if(file!=='manifest.json')assert.equal(hash(file),require('../scripts/image-access-hashes.json')[file]??sha,file);
   }
   const m=JSON.parse(read('manifest.json'));
   assert.equal(m.action.default_popup,'popup.html');

@@ -131,6 +131,16 @@ function inkReader(hud){
     globalFields.hidden=!['comics','subtitles'].includes(key);
     body.scrollTop=0;
   }
+  on(nav,'keydown',event=>{
+    const items=[...controls.values()].map(([button])=>button);
+    const i=items.indexOf(event.target);
+    if(i<0||event.altKey||event.metaKey||event.ctrlKey)return;
+    const key=event.key;
+    const target={ArrowRight:(i+1)%items.length,ArrowLeft:(i+items.length-1)%items.length,Home:0,End:items.length-1}[key];
+    if(typeof target!=='number')return;
+    event.preventDefault();event.stopPropagation();
+    items[target].focus();items[target].click();
+  });
   const destroy=()=>{
     life.abort();
     history.reverse().forEach(undo=>undo());
@@ -157,6 +167,24 @@ function inkReader(hud){
     const progress=create('div','ink-progress',comic);
     put(find('active-api-display').parentElement.parentElement,progress);
     put(find('mp-panel-progress'),progress);
+    const label=find('chapter-progress-label'),bar=find('hud-progress-bar');
+    if(label&&bar){
+      const attrs=['role','aria-label','aria-valuenow','aria-valuetext'];
+      const saved=attrs.map(k=>bar.getAttribute(k));
+      const syncProgress=()=>{
+        const text=label.textContent.trim(),match=/^(\d+)\s*\/\s*(\d+)/.exec(text);
+        if(!match||!Number(match[2])){
+          bar.removeAttribute('aria-valuenow');bar.removeAttribute('aria-valuetext');
+          bar.removeAttribute('role');bar.removeAttribute('aria-label');return;
+        }
+        bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Chapter translation');
+        bar.setAttribute('aria-valuenow',String(Math.min(100,Math.round(100*match[1]/match[2]))));
+        bar.setAttribute('aria-valuetext',text);
+      };
+      const monitor=new MutationObserver(syncProgress);
+      monitor.observe(label,{childList:true,characterData:true,subtree:true});syncProgress();
+      history.push(()=>{monitor.disconnect();attrs.forEach((k,i)=>saved[i]===null?bar.removeAttribute(k):bar.setAttribute(k,saved[i]));});
+    }
     const editing=create('div','ink-edit',comic);
     for(const id of ['reader-original-btn','reader-edit-btn'])put(find(id),editing);
     const files=fold(comic,'Chapter & bookmarks');
@@ -219,6 +247,27 @@ function inkReader(hud){
       'ctrl-viewport-btn':'Viewport only','ctrl-lasso-btn':'Crop area','ctrl-restart-btn':'Reset rendered canvas',
       'ctrl-clear-cache':'Clear chapter cache','studio-center':'Control center','ctrl-screenshot-btn':'Translate visible region'
     }))if(find(id))title(find(id),label);
+    const adorn=(el,name)=>{
+      if(!el)return;
+      const mark=inkIcon(name);
+      mark.classList.add('ink-glyph');el.prepend(mark);history.push(()=>mark.remove());
+    };
+    for(const pane of [comic,sub]){
+      const symbols=pane===comic?['tag','panels',...(series?['layers']:[]),'pulse']:['settings','down'];
+      const drawers=[...pane.children].filter(e=>e.tagName==='DETAILS');
+      drawers.forEach((el,i)=>adorn(el.querySelector('summary'),symbols[i]||'list'));
+    }
+    // Engine refreshes replace these button labels with textContent.
+    // Keep the decoration in sync without modifying their callbacks.
+    for(const [id,name] of [['reader-original-btn','book'],['reader-edit-btn','pen']]){
+      const el=find(id);
+      if(!el)continue;
+      const glyph=inkIcon(name);glyph.classList.add('ink-glyph');
+      el.prepend(glyph);
+      const watcher=new MutationObserver(()=>{if(glyph.parentNode!==el)el.prepend(glyph);});
+      watcher.observe(el,{childList:true});
+      history.push(()=>{watcher.disconnect();glyph.remove();});
+    }
     const center=put(find('studio-center'),footer);
     const controlsLabel=[['reader-original-btn','Compare with the original · Alt+Shift+T'],['hud-minimize-btn','Hide panel · Alt+Shift+M'],['hud-close-btn','Stop and close']];
     for(const [id,label] of controlsLabel){
@@ -236,14 +285,71 @@ function inkReader(hud){
     on(find('hud-tools-btn'),'click',()=>show('tools'));
     on(find('hud-settings-btn'),'click',()=>show('settings'));
     on(body,'mousedown',e=>e.stopPropagation());
+    history.push(inkAssist(comic,latest),inkAssist(sub,liveStatus));
+    const stop=find('ctrl-stop-btn');
+    const focusButton=create('button','ink-expand',body);
+    focusButton.type='button';body.prepend(focusButton);
+    let override=null,previous='';
+    const adapt=()=>{
+      const panel=hud.dataset.ink;
+      const active=panel==='comics'&&!stop.disabled||panel==='subtitles'&&/^Stop/i.test(start.textContent.trim());
+      const state=active?panel:'';
+      if(state!==previous){
+        override=active&&body.contains(document.activeElement)&&!document.activeElement.closest('.ink-actions,#mp-live')?false:null;
+        previous=state;
+      }
+      const focus=active&&(override??!hud.hasAttribute('data-ink-expanded'));
+      if(focus!==hud.hasAttribute('data-ink-focus')){
+        hud.toggleAttribute('data-ink-focus',focus);
+        if(focus)body.scrollTop=0;
+      }
+      focusButton.hidden=!active;
+      focusButton.setAttribute('aria-expanded',String(!focus));
+      focusButton.replaceChildren(inkIcon('focus'),focus?'Show all controls':'Focus view');
+    };
+    on(focusButton,'click',()=>{override=!hud.hasAttribute('data-ink-focus');adapt();});
+    const busy=new MutationObserver(records=>{
+      if(records.some(r=>r.attributeName==='data-ink-expanded'))override=null;
+      adapt();
+    });
+    busy.observe(hud,{attributes:true,attributeFilter:['data-ink','data-ink-expanded']});
+    busy.observe(stop,{attributes:true,attributeFilter:['disabled']});
+    busy.observe(start,{childList:true,subtree:true,characterData:true});
+    history.push(()=>{busy.disconnect();delete hud.dataset.inkFocus;});
+    const reveal=(key,el)=>{
+      show(key);override=false;adapt();
+      const details=el.closest('details');if(details)details.open=true;
+      const field=el.matches('details')?el.querySelector('summary'):el;
+      field?.focus({preventScroll:true});
+      if(field)body.scrollTop+=field.getBoundingClientRect().top-body.getBoundingClientRect().top-8;
+    };
+    history.push(inkCommands(hud,header.children[1],()=>[
+      ...[...controls].map(([key,[b]])=>[({comics:'book',subtitles:'cc',tools:'tools',settings:'settings'})[key],b.textContent,'workspace',()=>show(key)]),
+      ...[['comics','target-lang-selector','Translation language'],['comics','api-selector','Choose model'],
+          ['comics','studio-bookmark','Bookmark chapter'],['comics','mp-checkpoint-details','Chapter checkpoints'],
+          ['comics','reader-edit-btn','Edit bubbles'],['comics','reader-original-btn','Show original · Alt+Shift+T'],
+          ['subtitles','mp-source','Spoken language'],['subtitles','mp-mode','Subtitle mode'],
+          ['tools','ctrl-screenshot-btn','Translate visible region']].filter(([key,id])=>controls.has(key)&&find(id)&&!find(id).hidden)
+        .map(([key,id,label])=>[key==='subtitles'?'cc':'focus','Go to '+label,'',()=>reveal(key,find(id))]),
+      ['settings','Control center','keys',()=>center.click()],
+      ['book','Compare artwork','show original Alt+Shift+T',()=>find('reader-original-btn').click()],
+      ['pen','Toggle bubble editing','edit',()=>find('reader-edit-btn').click()],
+      ['focus',hud.hasAttribute('data-ink-expanded')?'Enable adaptive HUD':'Keep HUD expanded','focus view',()=>inkSet(hud,'mpInkExpanded',!hud.hasAttribute('data-ink-expanded'))]
+    ]));
     return {hud,show,destroy};
   }catch(error){
     destroy();throw error;
   }
 }
-let inkPanel,waiting;
+let inkPanel,waiting,lastWorkspace='comics';
+chrome.runtime.onMessage.addListener((m,sender)=>{
+  if(sender.id===chrome.runtime.id&&m?.action==='inkLayoutChanged'){
+    globalThis.__mpInk.select(m.mode,inkPanel?.hud.dataset.ink||lastWorkspace);
+  }
+});
 globalThis.__mpInk={
   select(mode,workspace){
+    lastWorkspace=workspace;
     waiting?.disconnect();
     const hud=document.getElementById('gemini-manga-hud');
     if(inkPanel && (mode!=='ink'||inkPanel.hud!==hud)){
@@ -258,7 +364,14 @@ globalThis.__mpInk={
       if(document.body)waiting.observe(document.body,{childList:true});
       return;
     }
-    inkPanel??=inkReader(hud);
+    if(!inkPanel){
+      inkPanel=inkReader(hud);
+      // Tear down document-level cursor and menu listeners with this HUD.
+      waiting=new MutationObserver(()=>{
+        if(!hud.isConnected)this.select(mode,lastWorkspace);
+      });
+    }
+    waiting.observe(hud.parentNode,{childList:true});
     inkPanel.show(workspace);
   }
 };

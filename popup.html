@@ -1,31 +1,28 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Manga Pro</title><link rel="stylesheet" href="popup.css"></head>
 <body>
-<div id="ui-switch" role="group" aria-label="Interface">
-  <button type="button" title="Use the original interface" data-ui="original">Original</button>
-  <button type="button" title="Use the new Ink interface" data-ui="ink">Ink</button>
-</div>
 <div id="ink-home" hidden>
-  <div class="mast"><img src="icons/ink48.png" width="30" height="30" alt=""><strong>Manga Pro</strong></div>
-  <img class="cover" src="icons/skyline.jpg" width="396" height="132" alt="">
+  <div class="ink-banner"><div class="mast"><img src="icons/ink48.png" width="30" height="30" alt=""><strong>Manga Pro</strong></div>
+  <img class="cover" src="icons/skyline.jpg" width="396" height="132" alt=""><div class="ink-context"><span id="ink-domain">Current tab</span></div></div>
   <div class="ink-content">
     <div class="workspace" role="group" aria-label="Workspace">
       <button data-work="comics">Comics</button><button data-work="subtitles">Subtitles</button>
     </div>
+    <div class="engine-label"><b>Translation engine</b><span id="ink-active"></span></div>
     <div id="family" role="group" aria-label="Translation engine">
       <button data-family="mana" aria-pressed="true">MANA</button><button data-family="arc" aria-pressed="false">ARC 2.0</button><button data-family="arc3" aria-pressed="false">ARC 3.0</button>
     </div>
     <div id="arc-launch" hidden>
       <button id="arc-start" disabled>Open ARC 2.0 <span aria-hidden="true">→</span></button>
-      <strong>Parallel panels · Direct Live</strong>
-      <p>Translate comics and video with Gemini. Uses your v18 settings and series memory.</p>
+      <div class="arc-note"><strong>Parallel panels · Direct Live</strong>
+      <p>Translate comics and video with Gemini. Uses your v18 settings and series memory.</p></div>
     </div>
     <div id="ink-engines"></div>
     <div id="ink-status" role="status"></div>
   </div>
-  <div class="shortcuts"><a id="quick-reader" target="_blank" href="reader18.html">Local reader</a><a id="quick-settings" target="_blank" href="options18.html">Control center</a></div>
+  <div class="shortcuts"><a id="quick-reader" target="_blank" href="reader18.html">Local reader</a><a id="quick-tour" title="Replay the Ink tour" aria-label="Replay the Ink tour" target="_blank" rel="noopener" href="welcome.html">Tour</a><a id="quick-settings" target="_blank" href="options18.html">Control center</a></div>
 </div>
-<div id="old-home"><header><img src="icons/icon48.png" width="38" height="38" alt=""><div><h1>Manga Pro</h1><p>Choose a version for this tab</p></div></header>
+<div id="old-home" hidden><button type="button" id="restore-ink">Return to Ink</button><header><img src="icons/icon48.png" width="38" height="38" alt=""><div><h1>Manga Pro</h1><p>Choose a version for this tab</p></div></header>
 <button id="stable" disabled><b>Use v16</b><em>Stable · 16.8.0</em><span>Original reader and subtitles</span></button>
 <button id="next" disabled><b>Use v17</b><em>17.1.0</em><span>Bubble recovery, series memory and subtitle exports</span></button>
 <button id="local" disabled><b>Use v18</b><em>Gemini · 18.2.2</em><span>Live subtitles, timed captions and faster manhwa translation</span></button>

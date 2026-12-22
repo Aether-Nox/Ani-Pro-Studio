@@ -9,7 +9,7 @@ const inkPolicy=(()=>{
     epoch++;active=undefined;hot.clear();used=0;
   }
   chrome.storage.onChanged.addListener(change=>{
-    if(change.mpStorage2||change.mpStorageAccess||change.mpInterface)invalidate();
+    if(change.mpStorage2||change.mpStorageAccess)invalidate();
   });
   const channel=new BroadcastChannel('mp-storage-invalidation');
   channel.onmessage=event=>{
@@ -19,9 +19,8 @@ const inkPolicy=(()=>{
   };
   async function state(){
     if(!active)active=(async()=>{
-      const {mpInterface,mpStorage2}=await chrome.storage.local.get(['mpInterface','mpStorage2']);
+      const {mpStorage2}=await chrome.storage.local.get(['mpStorage2']);
       const config={...defaults,...mpStorage2};
-      if(mpInterface==='original')config.mode='compatible';
       if(config.mode==='encrypted'){
         const {mpStorageAccess:a}=await chrome.storage.session.get('mpStorageAccess');
         if(!a||a.group!==config.group)return {...config,locked:true,mode:'private'};

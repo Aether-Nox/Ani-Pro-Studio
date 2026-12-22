@@ -12,9 +12,9 @@ const inkStorage=(()=>{
   const settings={
     mpStorage2:'Storage 2.0 preferences',mpStorageAccess:'Archive session key',imported_api_keys:'Imported API keys',credentialVaultV16:'Encrypted API vault',customGeminiKey:'Session API key',
     vaultKeysV16:'Unlocked vault session',concurrency_limit:'Parallel request limit',
-    mpInterface:'Interface',mpInkTheme:'Ink appearance',mpEngine:'Translation engine',mpWorkspace:'Launcher workspace',gpuPrefs18:'GPU settings'
+    mpInterface:'Retired interface preference',inkExperiment:'Experimentation session',mpInkScene:'Ink scene',mpInkQuiet:'Ambient motion',mpInkExpanded:'HUD layout',mpInkMotion:'Ink motion',mpWelcomePending:'Pending welcome tour',mpInkTheme:'Ink appearance',mpEngine:'Translation engine',mpWorkspace:'Launcher workspace',gpuPrefs18:'GPU settings'
   };
-  const preference=/^(?:studioPrefsV1[678]|resumePoliciesV(?:164|17|18)|readerPrefs(?:17|18)?|glossaryEnabledV1[678]|mpInterface|mpInkTheme|mpEngine|mpWorkspace|gpuPrefs18|concurrency_limit)$/;
+  const preference=/^(?:studioPrefsV1[678]|resumePoliciesV(?:164|17|18)|readerPrefs(?:17|18)?|glossaryEnabledV1[678]|mpInterface|mpInkTheme|mpInkMotion|mpInkScene|mpInkQuiet|mpInkExpanded|mpWelcomePending|mpEngine|mpWorkspace|gpuPrefs18|concurrency_limit)$/;
   const encoder=new TextEncoder();
   const bytes=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
   const id=r=>JSON.stringify([r.db,r.store,r.key]);

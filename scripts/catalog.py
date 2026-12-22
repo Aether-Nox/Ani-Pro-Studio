@@ -30,11 +30,21 @@ entries="""
 release Distribution guide and inventory
 release/latest Current full extension, Lite, model pack and checksums
 release/history Versioned releases and test fingerprints
+release/backups/before-reader-shields Verified build before live reader overlay and multi-host fixes
+release/backups/before-image-access Verified build before image download and panel click fixes
+release/backups/ink-tour Release before scenes and adaptive Ink controls
+release/backups/ink-details Release before the first-install tour and Ink motion settings
+release/backups/ink-refresh Release before session-only Experimentation and menu polish
+release/backups/arc3 Previous ARC 3.0 set before the timing and Ink updates
 release/backups/arc2 Full release set immediately before ARC 3.0
 release/backups/arc1 Full release set immediately before ARC 2.0
 release/backups/legacy Ink, storage and pre-ARC rollback builds
 release/launchers Optional Windows GPU preferences
 release/previews Interface screenshots
+release/previews/ink-scenes Seasonal welcome, dashboard, commands and Focus view
+release/previews/ink-tour Welcome scenes, animated tour controls and compact layouts
+release/previews/ink-details Ink menus, cursors, compact layouts and session fallback
+release/previews/ink-refresh Earlier Ink screenshots
 release/benchmarks Benchmark data
 # Read and troubleshoot
 docs/guides Engine design and storage

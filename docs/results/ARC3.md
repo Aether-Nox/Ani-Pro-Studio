@@ -46,3 +46,11 @@ The Lite rerun in both Chrome and Brave after the crop change preserved the vali
 ## Reproduction
 
 See the [build and browser instructions](../guides/ARC.md). Real requests can incur charges. The optional test harness reads credentials from the local project environment file. Use MANGA_REAL_TEST=yes and MANGA_ARC=3. Run **node tests/real18.cjs chapters** with MANGA_PAIRED=3 or 4 and MANGA_SPACED=1. For Live use MANGA_LABELS=1 and MANGA_WARM=1 with **node tests/real18.cjs live jatalk.wav** or **kotalk.wav** in separate runs. For synchronized playback, use MANGA_LABELS=1 and MANGA_SIX=1 with **node tests/real18.cjs sync jatalk.wav kotalk.wav**. The packaged extension contains neither the environment file nor test credentials.
+
+## Subsequent timing work before the Ink refresh
+
+Early Sync is optional. It can send the first clip after sustained voice followed by a quiet interval. Shorter openings can provide less linguistic context. The normal setting remains available. Replaying the recorded PCM frames with **node tests/arc3-opening.cjs** changed ideal 4× collection from 725 to 425 ms for Japanese and from 1,575 to 525 ms for Korean. This excludes browser startup and all provider processing. The earlier cloud measurements above remain the latest paid measurements. These local tests cannot establish faster Gemini replies or equivalent translation accuracy.
+
+Live · existing captions follows the player's target-language track without pausing or sending audio. The displayed cue arrived 2 ms after its timestamp in the packaged Brave fixture. The player determines when text becomes available. Live · tab audio still translates speech. Its on-screen timing estimate starts at the first detected sound, which may include music or noise.
+
+For comics a retry can reuse validated text when the same prompt, image and missing regions match. A simulated failed crop followed by a retry required one additional generation call. A three-sample Brave test of 15-slice synthetic panels measured medians of 276 ms for ARC 3.0, 277 ms for ARC 2.0 and 304 ms for MANA. Other runs reversed this order. No general speed advantage is established.

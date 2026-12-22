@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Welcome to Ink · Manga Pro</title>
+  <link rel="icon" href="icons/ink48.png">
+  <link rel="stylesheet" href="welcome.css">
+  <script defer src="dist/ink-icons.js"></script>
+  <script defer src="welcome.js"></script>
+</head>
+<body data-ink-page="welcome" data-step="0">
+  <div class="art" aria-hidden="true">
+    <div id="print"></div>
+    <div class="panels"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="wind">
+      <svg width="0" height="0"><defs><path id="maple" d="M23 25Q18 30 8 32L18 21 3 19 13 16 7 6 22 14 24 0 29 14 43 7 38 16 47 19 31 21 39 31 26 25 20 39 18 38Z"/></defs></svg>
+      <svg viewBox="0 0 48 40"><use href="#maple"/></svg>
+      <svg viewBox="0 0 48 40"><use href="#maple"/></svg>
+      <svg viewBox="0 0 48 40"><use href="#maple"/></svg>
+      <svg viewBox="0 0 48 40"><use href="#maple"/></svg>
+    </div>
+  </div>
+  <header>
+    <div class="brand"><img src="icons/ink48.png" alt="" width="36" height="36">Manga Pro</div>
+    <div class="tools">
+      <button id="motion" class="glass" type="button" aria-label="Tour motion"><span>Motion</span></button>
+      <button id="skip" class="glass" type="button">Skip tour</button>
+    </div>
+  </header>
+  <main>
+    <div class="copy">
+      <nav aria-label="Tour chapters">
+        <span id="number" aria-hidden="true">01</span>
+        <button aria-label="Welcome" aria-current="step"></button>
+        <button aria-label="Comics"></button>
+        <button aria-label="Subtitles"></button>
+        <button aria-label="Setup"></button>
+        <span aria-hidden="true">04</span>
+      </nav>
+      <section>
+        <h1 tabindex="-1">Welcome to<br><em>Ink.<svg viewBox="0 0 200 28" aria-hidden="true">
+          <path pathLength="1" d="M3 20Q78 -2 196 10M12 22Q110 4 176 11"/>
+        </svg></em></h1>
+        <p>Read manga and follow conversations in your language, right in your browser.</p>
+      </section>
+      <section hidden>
+        <h1 tabindex="-1">Read between<br> the <em>lines.</em></h1>
+        <p>Open a chapter, choose <b>Comics</b> in Manga Pro and select an engine. Pick your language and press <b>Start Translation</b>.</p>
+        <button id="compare" class="pill" type="button"><span>Translate this bubble</span></button>
+        <small>Try <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd> to compare the artwork.</small>
+      </section>
+      <section hidden>
+        <h1 tabindex="-1">Follow every<br><em>voice.</em></h1>
+        <p>Choose <b>Subtitles</b> on a video tab. Use <b>Live</b> for streams or <b>Sync</b> in ARC 3.0 to prepare captions before playback.</p>
+        <small>Silent demo with sample speaker labels. No tab audio is captured.</small>
+      </section>
+      <section hidden>
+        <h1 tabindex="-1">Make it<br><em>yours.</em></h1>
+        <p>Choose a theme for Ink. You can change it anytime in the launcher.</p>
+        <div class="swatches" role="group" aria-label="Ink theme">
+          <button class="pill" data-theme="system">System</button>
+          <button class="pill" data-theme="light">Light</button>
+          <button class="pill" data-theme="dark">Dark</button>
+        </div>
+        <p class="setup">For cloud translation, add your Gemini API key in Control center. Google may charge for usage.</p>
+      </section>
+      <div class="actions">
+        <button type="button" id="back" class="pill" aria-label="Previous step" hidden></button>
+        <button type="button" id="next"><span>Start tour</span></button>
+        <button type="button" id="done" hidden>Finish</button>
+      </div>
+      <div id="error" role="status"></div>
+    </div>
+    <div id="bubble" hidden aria-live="polite"><span lang="ja">間に合った！</span></div>
+    <div id="demo" hidden>
+      <div class="still">
+        <span class="sample">Subtitle preview</span>
+        <div class="subtitle"><b></b> <span></span></div>
+      </div>
+      <div class="playback">
+        <button id="play" type="button"></button>
+        <input type="range" min="0" max="9000" value="0" step="100" aria-label="Preview position">
+        <span id="clock"></span>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

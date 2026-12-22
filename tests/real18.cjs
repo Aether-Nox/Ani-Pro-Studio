@@ -72,6 +72,7 @@ navigator.mediaDevices.getUserMedia=async opts=>{
   const pipe=await ctx.browser().newBrowserCDPSession();
   await pipe.send('Extensions.loadUnpacked',{path:dir});await pipe.detach();
   const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker',{timeout:10000});
+  await require('./tour.cjs').skip(ctx,worker);
   const page=ctx.pages()[0];page.setDefaultTimeout(15000);
   page.on('dialog',d=>d.accept());
   if(paid)await worker.evaluate(async({key,mode,batch})=>{
@@ -250,6 +251,7 @@ const samples=Int16Array.from(pcm,x=>Math.round(Math.max(-1,Math.min(1,x))*32767
     });
     await worker.evaluate(async e=>{const [t]=await chrome.tabs.query({active:true,currentWindow:true});await openEngine(t.id,e);},engine);
     if(video){
+      if(await page.locator('.ink-nav').count())await page.locator('.ink-nav button',{hasText:'Subtitles'}).click();
       await page.selectOption('#mp-source',name.startsWith('ja')?'Japanese':'Korean');
       await page.selectOption('#mp-mode',mode);
       if(process.env.MANGA_LABELS)await page.check('#mp18-voices');

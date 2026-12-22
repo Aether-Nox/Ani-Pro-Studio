@@ -11,7 +11,7 @@ Open **Ink → Control center → Storage**. The default is **Compatible**. Open
 
 ## Choose a mode
 
-In **Saving, privacy & backups**, stop active jobs, choose a mode and apply it. The policy applies to subsequent Ink reader work. In-progress operations may use their earlier policy. Switching to Original uses the original storage behavior.
+In **Saving, privacy & backups**, stop active jobs, choose a mode and apply it. The policy applies to subsequent reader work in both interfaces. In-progress operations may use their earlier policy. Switching interfaces through Experimentation keeps the selected storage mode in effect, including private or encrypted storage.
 
 | Mode | What happens |
 |---|---|

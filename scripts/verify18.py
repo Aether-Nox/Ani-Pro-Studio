@@ -52,25 +52,31 @@ previous, _ = verify('18.2.0','1f1e502ae9a3c7d344bd6c8e4a67bb8865bdd629df63b47e7
 verify('18.2.1','1b0fe8d6e77cce3ec2cc0c90addec9a2c7a6a90ceccd2f83a61210be09548c3a')
 base, baseline = verify('18.2.2','5001217c2d29b527734b0cad46589c7a9e39e90b6df8475488153589fecc5863')
 files, current = verify('')
+# Only these six versioned bundles carry the shared image transport and HUD fix.
+image_fix = json.loads((ROOT / 'scripts/image-access-hashes.json').read_text())
+assert set(image_fix) == {'dist/'+n+'.js' for n in ('background','content','v17-worker','v17-content','v18-worker','v18-content')}
+assert all(files[n] == digest for n,digest in image_fix.items())
+assert current['permissions'] == baseline['permissions'] + ['declarativeNetRequestWithHostAccess']
 # Strip only the single optional presentation hook before checking page bytes.
 pages = {prefix + tag + '.html' for prefix in ('reader','options') for tag in ('','17','18')} | {'gpu.html'}
-loader = b'<script defer src="dist/ink-pages.js"></script>'
+loader = b'<script defer blocking="render" src="dist/ink-pages.js"></script>'
 for n in pages:
     raw = (ROOT / n).read_bytes()
     assert raw.count(loader) == 1 and sha(raw.replace(loader,b'')) == base[n], n
 audio = (ROOT / 'inference18.html').read_bytes()
 arc_loader = b'<script src="dist/arc-audio.js"></script>'
 assert audio.count(arc_loader)==1 and sha(audio.replace(arc_loader,b''))==base['inference18.html']
-assert {n for n in base if files[n] != base[n]} == pages | {'inference18.html','manifest.json','popup.js','popup.css','popup.html','dist/tri.js'}
-assert {k:v for k,v in baseline.items() if k not in ('icons','action')} == {k:v for k,v in current.items() if k not in ('icons','action')}
+assert {n for n in base if files[n] != base[n]} == pages | set(image_fix) | {'inference18.html','manifest.json','popup.js','popup.css','popup.html','dist/tri.js'}
+assert {k:v for k,v in baseline.items() if k not in ('icons','action','permissions')} == {k:v for k,v in current.items() if k not in ('icons','action','permissions')}
 for icon in current['icons'].values():
     assert icon in files
 assert current['icons'] == current['action']['default_icon']
 assert current['action']['default_popup'] == baseline['action']['default_popup']
-assert {n for n in original if original[n] != files[n]} == {'manifest.json','options.html','reader.html'}
-assert {n for n in prior if prior[n] != files[n]} == {'manifest.json', 'popup.js', 'popup.css', 'popup.html'} | (pages & set(prior))
+assert {n for n in original if original[n] != files[n]} == {'manifest.json','options.html','reader.html'} | (set(image_fix) & set(original))
+assert {n for n in prior if prior[n] != files[n]} == {'manifest.json', 'popup.js', 'popup.css', 'popup.html'} | ((pages | set(image_fix)) & set(prior))
 assert current['background']['service_worker'] == 'dist/tri.js'
-for field in ('permissions', 'host_permissions', 'optional_host_permissions'):
+assert first['permissions'] == second['permissions'] == baseline['permissions']
+for field in ('host_permissions', 'optional_host_permissions'):
     assert first[field] == second[field] == current[field], field
 models = json.loads((ROOT / 'scripts/ai18-files.json').read_text(encoding='utf8'))
 assert {key: files[key] for key in files if key.startswith('vendor/ai18/')} == models
@@ -83,10 +89,11 @@ assert set(files) - set(prior) == set(models) | set(gpu) | {
     'dist/reader18.js', 'dist/inference18.js', 'dist/ai18.mjs', 'inference18.html',
     'options18.html', 'reader18.html',
     'dist/storage.wasm','dist/storage-policy.js','dist/storage-worker.js','dist/storage17.js','dist/storage18.js',
+    'welcome.html','welcome.css','welcome.js','icons/ink-day.webp','icons/ink-night.webp','icons/ink-spring.webp','icons/ink-winter.webp',
     'dist/ink-hud.js','dist/ink-icons.js','dist/ink-pages.js','dist/ink-pages.css',
     'icons/ink16.png','icons/ink32.png','icons/ink48.png','icons/ink128.png','icons/skyline.jpg'
 }
-print('Older engines match the archives. Permissions and release allowlist verified.')
+print('Archives, pinned image fixes, permissions and release allowlist verified.')
 
 for v in (17,18):
     hook=f"inkPolicy.install(MangaCore,'manga-pro-v{v}');\n".encode()

@@ -154,12 +154,12 @@ async function pipeline(job,bitmap,restore){
 async function processPanel(job,request,sender){
   const q=job.q=validateTranslationRequest(request);
   if(request.recoverBubble&&!q.cropRect)throw Error('Missing bubble crop.');
-  await authorizeImage(q.imageUrl,sender);
+  if(!q.base64Data)await authorizeImage(q.imageUrl,sender);
   await ensureKeysLoaded();
   return imageLimiter.run(async()=>{
     ensureActive(job);
     job.progress({stage:'Loading image'});
-    const [blob,series,prefs]=await Promise.all([acquireBlob(q.imageUrl,q.base64Data,job),getMemory(request.series,q.targetLang),
+    const [blob,series,prefs]=await Promise.all([acquireBlob(q.imageUrl,q.base64Data,job,sender),getMemory(request.series,q.targetLang),
       chrome.storage.local.get('glossaryEnabledV18'),wasmReady]);
     ensureActive(job);
     const [digest,terms]=await Promise.all([MangaCore.digest(blob),prefs.glossaryEnabledV18?MangaCore.studioList('glossary',80):[]]);
