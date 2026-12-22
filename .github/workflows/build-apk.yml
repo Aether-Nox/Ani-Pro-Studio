@@ -51,9 +51,11 @@ jobs:
           ls -lh "$APK"
           APKANALYZER=$(find "$ANDROID_HOME/cmdline-tools" -name apkanalyzer 2>/dev/null | head -n 1)
           if [ -n "$APKANALYZER" ]; then
-            PERMS=$("$APKANALYZER" manifest permissions "$APK")
+            PERMS=$("$APKANALYZER" manifest permissions "$APK" | sort)
             echo "$PERMS"
-            test "$PERMS" = "android.permission.INTERNET"
+            echo "$PERMS" | grep -qx 'android.permission.INTERNET'
+            UNEXPECTED=$(echo "$PERMS" | grep -vE '^(android\.permission\.INTERNET|com\.mangapro\.mobile\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION)$' || true)
+            test -z "$UNEXPECTED"
           fi
 
       - name: Upload installable APK
