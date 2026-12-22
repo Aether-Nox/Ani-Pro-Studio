@@ -12,9 +12,14 @@
     "package:models": "python scripts/split-models.py",
     "build:storage": "node scripts/build-storage.mjs",
     "pretest": "npm run build",
-    "prepackage": "npm run build"
+    "prepackage": "npm run build",
+    "compile:shield": "node scripts/compile-pro-shield.mjs",
+    "build:android": "node scripts/build-android-kotlin.mjs"
   },
   "devDependencies": {
+    "@adguard/dnr-converter": "^2.1.1",
+    "@adguard/re2-wasm": "^1.2.0",
+    "@adguard/scriptlets": "^2.6.0",
     "typescript": "^5.8.3"
   }
 }

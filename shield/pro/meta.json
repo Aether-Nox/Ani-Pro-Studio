@@ -1,0 +1,18 @@
+{
+  "version": "2026-12-22",
+  "totalDnrRules": 129820,
+  "rulesetCounts": {
+    "easylist": 56302,
+    "easyprivacy": 57086,
+    "ublock": 8345,
+    "annoyances_mobile": 8087
+  },
+  "redirects": 43,
+  "cosmeticDomains": 31254,
+  "styleDomains": 5758,
+  "proceduralDomains": 926,
+  "proceduralRules": 1207,
+  "scriptletFns": 98,
+  "scriptletDomains": 13589,
+  "scriptletEntries": 21244
+}

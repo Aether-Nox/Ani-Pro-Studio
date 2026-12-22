@@ -123,3 +123,6 @@ body.ink[data-ink-scheme=dark]{
 .ink #shield [aria-pressed=true]{background:var(--selected);color:var(--selected-text)}
 .ink #shield [hidden],#shield output:empty{display:none}
 #shield output{flex-basis:100%;font-size:12px;color:var(--muted)}
+#shield-modes{display:flex;gap:4px;flex-basis:100%;background:var(--soft);padding:3px;border-radius:10px}
+.ink #shield-modes button{flex:1;padding:6px 8px;border:0;background:transparent;color:var(--muted);font-size:12px;border-radius:8px}
+.ink #shield-modes button[aria-pressed=true]{background:var(--pane);color:var(--ink);box-shadow:var(--shade)}

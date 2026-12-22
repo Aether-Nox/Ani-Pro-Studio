@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Manga Pro",
   "version": "18.2.2",
-  "description": "Translate comics and video subtitles with Gemini, optional WebGPU speech recognition and on-device speaker labels.",
+  "description": "Translate comics and video subtitles with Gemini, optional WebGPU speech recognition and on-device speaker labels. Now Comes with an Ad-Blocker and uAssets support.",
   "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",
@@ -32,11 +32,21 @@
     },
     "default_popup": "popup.html"
   },
+  "declarative_net_request": {
+    "rule_resources": [
+      { "id": "pro_easylist", "enabled": false, "path": "shield/pro/rulesets/easylist.json" },
+      { "id": "pro_easyprivacy", "enabled": false, "path": "shield/pro/rulesets/easyprivacy.json" },
+      { "id": "pro_ublock", "enabled": false, "path": "shield/pro/rulesets/ublock.json" },
+      { "id": "pro_annoyances", "enabled": false, "path": "shield/pro/rulesets/annoyances_mobile.json" }
+    ]
+  },
   "web_accessible_resources": [
     {
       "resources": [
         "dist/pcm.js",
-        "dist/v17-pcm.js"
+        "dist/v17-pcm.js",
+        "shield/noop.js",
+        "shield/pro/redirects/*"
       ],
       "matches": [
         "https://*/*",

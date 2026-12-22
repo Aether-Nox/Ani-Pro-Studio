@@ -1,14 +1,15 @@
+param([switch]$Create)
 $ErrorActionPreference = 'Stop'
-# The private key is never a release input. Keep updates tied to this Windows user.
+try { Add-Type -AssemblyName System.Security } catch {}
 $path = Join-Path $PSScriptRoot '../.mobile-signing.dpapi'
-if (-not (Test-Path -LiteralPath $path)) {
-  $rsa = [Security.Cryptography.RSA]::Create(3072)
-  try {
-    $pem = [Text.Encoding]::ASCII.GetBytes($rsa.ExportPkcs8PrivateKeyPem())
-    $sealed = [Security.Cryptography.ProtectedData]::Protect($pem,$null,'CurrentUser')
-    $stream = [IO.File]::Open($path,[IO.FileMode]::CreateNew)
-    try { $stream.Write($sealed) } finally { $stream.Dispose() }
-  } finally { $rsa.Dispose() }
+if ($Create) {
+  $b64 = [Console]::In.ReadToEnd().Trim()
+  $pem = [Convert]::FromBase64String($b64)
+  $sealed = [Security.Cryptography.ProtectedData]::Protect($pem, $null, 'CurrentUser')
+  [IO.File]::WriteAllBytes($path, $sealed)
+  Write-Output $b64
+  exit 0
 }
-$bytes = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($path),$null,'CurrentUser')
+if (-not (Test-Path -LiteralPath $path)) { exit 0 }
+$bytes = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($path), $null, 'CurrentUser')
 [Convert]::ToBase64String($bytes)

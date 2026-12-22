@@ -1,69 +1,192 @@
-// CSS handles late ad slots. Only hit-test viewport overlays on DOM changes.
-(()=>{
-  if(globalThis.__inkPageShield)return;
-  const style=document.createElement('style');
-  style.textContent=[
+// shield/page.js — isolated-world cosmetic, overlay & anti-adblock wall shield
+(() => {
+  if (globalThis.__inkPageShield) return;
+
+  const style = document.createElement('style');
+  style.textContent = [
+    // Major ad networks, slots, banners & native ad widgets
     'ins.adsbygoogle,[data-ad-slot],[data-ad-client^="ca-pub-"],[data-ad-unit-path],[data-google-query-id]',
-    '[id^="div-gpt-ad-"],[id^="google_ads_iframe_"],[id^="ad-container-"],.ad-slot,.ad-banner,.ad-wrapper,.ad-container',
-    '.ad-placement,.advertisement,.advertisement-container,.sponsored-ads,.ad-interstitial,.interstitial-ad,.ad-overlay,.popup-ad,.sticky-ad',
-    '[aria-label="Advertisement" i],iframe[src*="doubleclick.net/"],iframe[src*="googlesyndication.com/"],iframe[title="Advertisement" i]',
+    '[id^="div-gpt-ad-"],[id^="google_ads_iframe_"],[id^="ad-container-"],[id^="ad_unit"],[id^="taboola-"],[id^="outbrain_widget"]',
+    '.ad-slot,.ad-banner,.ad-wrapper,.ad-container,.ad-placement,.ad-leaderboard,.ad-sidebar,.ad-footer,.ad-header',
+    '.advertisement,.advertisement-container,.sponsored-ads,.sponsored-content,.native-ad,.promo-banner',
+    '.ad-interstitial,.interstitial-ad,.ad-overlay,.popup-ad,.sticky-ad,.floating-ad,.mgbox,.OUTBRAIN,.trc_related_container',
+    '[aria-label="Advertisement" i],[aria-label="Sponsored" i]',
+    'iframe[src*="doubleclick.net/"],iframe[src*="googlesyndication.com/"],iframe[src*="exoclick"],iframe[src*="juicyads"],iframe[src*="trafficjunky"],iframe[src*="adsterra"],iframe[src*="popads"],iframe[src*="hilltopads"],iframe[src*="a-ads.com"],iframe[title="Advertisement" i]',
     '[data-ink-screen-ad]'
-  ].join(',')+'{display:none!important;pointer-events:none!important}';
-  if(/(^|\.)youtube\.com$/.test(location.hostname))style.textContent+=
-    'ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-promoted-sparkles-web-renderer,ytd-display-ad-renderer,'+
-    'ytd-companion-slot-renderer,ytd-promoted-video-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-video-renderer,'+
-    'ytm-ad-slot-renderer,#masthead-ad,#player-ads,.ytp-ad-overlay-container{display:none!important}';
-  const hidden=new Set(),abort=new AbortController();
-  let timer=0;
-  const opts={capture:true,passive:true,signal:abort.signal};
-  const protectedUI='dialog,[role=dialog],[aria-modal=true],form,input,textarea,select,button,video,audio,canvas,[contenteditable],#gemini-manga-hud';
-  function inspect(el){
-    if(!el?.matches('a[href],iframe')||el.closest(protectedUI)||el.hasAttribute('aria-label'))return;
-    const frame=el.tagName==='IFRAME';
-    const layer=frame&&getComputedStyle(el).position!=='fixed'?el.parentElement:el;
-    if(!layer||layer===document.body||layer===document.documentElement)return;
-    const r=el.getBoundingClientRect();
-    if(r.left>4||r.top>4||r.right<innerWidth-24||r.bottom<innerHeight-24)return;
-    const s=getComputedStyle(layer);
-    if(s.position!=='fixed'||!(Number(s.zIndex)>=1000)||s.backgroundImage!=='none'||
-       s.backgroundColor!=='rgba(0, 0, 0, 0)'||layer.querySelector(protectedUI))return;
-    if(frame){
-      if(layer!==el&&layer.childElementCount!==1)return;
-      if(!/^(?:ad|offer|advertisement|sponsored)$/i.test(el.title.trim()))return;
-      const doc=el.contentDocument;
-      if(doc?.querySelector(protectedUI)||/consent|verify|privacy|cookie|sign in|age gate/i.test(doc?.body?.innerText||''))return;
-    }else if(el.children.length||el.textContent.trim()||el.title||el.hasAttribute('download')||
-              el.origin===location.origin||!/^https?:$/.test(el.protocol))return;
-    if(hidden.size>=32)return;
-    layer.setAttribute('data-ink-screen-ad','');
-    hidden.add(layer);
+  ].join(',') + '{display:none!important;pointer-events:none!important}' +
+  // Keep common anti-adblock bait elements measurable (offsetHeight > 0) but invisible
+  '.adsbox,.ad-bait,.pub_300x250,.pub_300x250m,.pub_728x90,.text-ad,.textAd,.text_ad{opacity:0!important;pointer-events:none!important;position:fixed!important;left:-9999px!important;top:-9999px!important;width:1px!important;height:1px!important;display:block!important}' +
+  // Scroll/blur unlock applied only when an anti-adblock wall is removed
+  'html[data-ink-unlocked],body[data-ink-unlocked]{overflow:auto!important;position:static!important;filter:none!important}';
+
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+    style.textContent +=
+      'ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-promoted-sparkles-web-renderer,ytd-display-ad-renderer,' +
+      'ytd-companion-slot-renderer,ytd-promoted-video-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-video-renderer,' +
+      'ytm-ad-slot-renderer,#masthead-ad,#player-ads,.ytp-ad-overlay-container,.ytd-enforcement-message-view-model{display:none!important}';
   }
-  function scan(){
-    timer=0;
-    if(document.hidden||abort.signal.aborted)return;
-    for(const el of hidden)if(!el.isConnected)hidden.delete(el);
-    for(const el of document.elementsFromPoint(innerWidth*.5,innerHeight*.5))inspect(el);
+
+  const hidden = new Set();
+  const abort = new AbortController();
+  let timer = 0;
+  const opts = { capture: true, passive: true, signal: abort.signal };
+
+  const protectedUI = 'dialog,[role=dialog],[aria-modal=true],form,input,textarea,select,button,video,audio,canvas,[contenteditable],#gemini-manga-hud,.gemini-translation-overlay';
+  const authOrConsentRe = /consent|privacy|cookie|sign in|log in|login|register|verify|captcha|age gate|are you 18/i;
+  const antiAdblockRe = /(?:disable|turn off|pause|whitelist|allowlist).{0,35}(?:ad\s*block|blocker|ads)|ad\s*blocker\s*(?:detected|enabled|found|is on)|we noticed you(?:'re| are) using an ad\s*block|please support us by disabling/i;
+
+  function markHidden(el) {
+    if (!el || hidden.size >= 64 || hidden.has(el)) return;
+    el.setAttribute('data-ink-screen-ad', '');
+    hidden.add(el);
   }
-  function schedule(){if(!timer&&!document.hidden)timer=setTimeout(scan,200);}
-  const observer=new MutationObserver(records=>{
-    if(!style.isConnected&&document.documentElement)document.documentElement.append(style);
-    if(!timer&&records.some(r=>r.addedNodes.length))schedule();
+
+  // 1. Detect invisible full-page overlays, untitled ad iframes, empty <a>/<div> traps
+  function inspectOverlay(el) {
+    if (!el || el === document.body || el === document.documentElement) return;
+    if (el.closest('#gemini-manga-hud,.gemini-translation-overlay')) return;
+    if (!el.matches('a[href],iframe,div,ins')) return;
+
+    const frame = el.tagName === 'IFRAME';
+    const css = getComputedStyle(el);
+    const layer = frame && css.position !== 'fixed' && css.position !== 'absolute' ? el.parentElement : el;
+    if (!layer || layer === document.body || layer === document.documentElement) return;
+    if (layer.closest('#gemini-manga-hud,.gemini-translation-overlay')) return;
+
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(layer);
+    const z = Number(s.zIndex) || 0;
+    const isFloating = s.position === 'fixed' || s.position === 'absolute';
+    const coversViewport = r.left <= 8 && r.top <= 8 && r.right >= innerWidth - 24 && r.bottom >= innerHeight - 24;
+    const transparentBg = s.backgroundImage === 'none' && (s.backgroundColor === 'rgba(0, 0, 0, 0)' || s.backgroundColor === 'transparent' || Number(s.opacity) < 0.05);
+
+    if (!isFloating || z < 999) return;
+
+    // Case A: Full-viewport invisible click-jacking sheet (iframe, empty <a>, or empty <div>)
+    if (coversViewport && transparentBg && !layer.querySelector(protectedUI)) {
+      if (frame) {
+        if (layer !== el && layer.childElementCount !== 1) return;
+        if (!/^(?:ad|offer|advertisement|sponsored)?$/i.test((el.title || '').trim())) return;
+        let doc = null;
+        try { doc = el.contentDocument; } catch {}
+        if (doc?.querySelector(protectedUI) || authOrConsentRe.test(doc?.body?.innerText || '')) return;
+        markHidden(layer);
+        return;
+      }
+      if (el.tagName === 'A' && !el.children.length && !el.textContent.trim() && !el.hasAttribute('download') && /^https?:$/.test(el.protocol)) {
+        markHidden(layer);
+        return;
+      }
+      if (el.tagName === 'DIV' && !el.children.length && !el.textContent.trim()) {
+        markHidden(layer);
+        return;
+      }
+    }
+
+    // Case B: Floating/sticky ad iframe container (corner popups, bottom sticky bars)
+    // Case B: Floating/sticky ad iframe container (corner popups, bottom sticky bars)
+    if (frame && s.position === 'fixed' && r.width >= 120 && r.height >= 40) {
+      const src = el.getAttribute('src') || '';
+      const isCrossOrigin = /^https?:/.test(src) && !src.startsWith(location.origin);
+      const isBlank = !src || src === 'about:blank' || el.hasAttribute('srcdoc');
+      const looksLikeVideo = /youtube|vimeo|dailymotion|twitch|player|embed|captcha|turnstile|hcaptcha|recaptcha|auth|login|oauth|accounts\.google/i.test(src);
+      let doc = null;
+      try { doc = el.contentDocument; } catch {}
+      if (doc?.querySelector(protectedUI) || authOrConsentRe.test(doc?.body?.innerText || '')) return;
+      if ((isCrossOrigin || isBlank) && !looksLikeVideo && !layer.querySelector('form,input,video,audio')) {
+        markHidden(layer);
+      }
+    }
+  }
+
+  // 2. Detect & remove anti-adblock modals / blur overlays and unlock scroll
+  function scanAntiAdblockWalls() {
+    if (!document.body) return;
+    let removedWall = false;
+    const candidates = document.querySelectorAll('div,section,aside,dialog,[role="dialog"],[aria-modal="true"]');
+    for (const el of candidates) {
+      if (hidden.has(el) || el.closest('#gemini-manga-hud,.gemini-translation-overlay')) continue;
+      const s = getComputedStyle(el);
+      if (s.display === 'none' || s.visibility === 'hidden') continue;
+      if (s.position !== 'fixed' && s.position !== 'absolute') continue;
+      if ((Number(s.zIndex) || 0) < 100) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 220 || r.height < 120) continue;
+      const text = (el.innerText || '').trim();
+      if (!text || text.length > 1500) continue;
+      if (antiAdblockRe.test(text) && !authOrConsentRe.test(text)) {
+        markHidden(el);
+        removedWall = true;
+      }
+    }
+    if (removedWall) {
+      document.documentElement.setAttribute('data-ink-unlocked', '');
+      document.body.setAttribute('data-ink-unlocked', '');
+      // Remove backdrop blur on main page containers if applied by the anti-adblock script
+      for (const child of document.body.children) {
+        if (child.id === 'gemini-manga-hud') continue;
+        const f = getComputedStyle(child).filter;
+        if (f && f.includes('blur(')) child.style.setProperty('filter', 'none', 'important');
+      }
+    }
+  }
+
+  function scan() {
+    timer = 0;
+    if (document.hidden || abort.signal.aborted) return;
+    for (const el of hidden) if (!el.isConnected) hidden.delete(el);
+    for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.2], [0.5, 0.88]]) {
+      for (const el of document.elementsFromPoint(innerWidth * fx, innerHeight * fy)) {
+        inspectOverlay(el);
+      }
+    }
+    for (const iframe of document.querySelectorAll('iframe')) inspectOverlay(iframe);
+    scanAntiAdblockWalls();
+  }
+
+  function schedule() {
+    if (!timer && !document.hidden) timer = setTimeout(scan, 160);
+  }
+
+  const observer = new MutationObserver((records) => {
+    if (!style.isConnected && document.documentElement) document.documentElement.append(style);
+    if (!timer && records.some((r) => r.addedNodes.length || r.type === 'attributes')) schedule();
   });
-  if(document.documentElement)document.documentElement.append(style);
-  observer.observe(document,{childList:true,subtree:true});
-  document.addEventListener('visibilitychange',schedule,opts);
-  window.addEventListener('resize',schedule,opts);
-  window.addEventListener('pointerdown',e=>{
-    if(e.target instanceof Element)inspect(e.target);
-    if(e.target.closest?.('[data-ink-screen-ad]')){e.stopImmediatePropagation();e.preventDefault();}
-  },{capture:true,signal:abort.signal});
-  function stop(m,sender){
-    if(m?.action!=='inkShieldStop'||sender.id!==chrome.runtime.id)return;
-    observer.disconnect();clearTimeout(timer);abort.abort();style.remove();
-    for(const el of hidden)el.removeAttribute('data-ink-screen-ad');
+
+  if (document.documentElement) document.documentElement.append(style);
+  observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+  document.addEventListener('visibilitychange', schedule, opts);
+  window.addEventListener('resize', schedule, opts);
+  window.addEventListener('scroll', schedule, opts);
+  document.addEventListener('load', schedule, true);
+
+  // Stop click-hijack events hitting invisible overlays before page listeners fire
+  function guardClick(e) {
+    if (!e.isTrusted) return;
+    if (e.target instanceof Element) inspectOverlay(e.target);
+    if (e.target?.closest?.('[data-ink-screen-ad]')) {
+      e.stopImmediatePropagation();
+      if (e.cancelable) e.preventDefault();
+    }
+  }
+  for (const type of ['pointerdown', 'mousedown', 'click']) {
+    window.addEventListener(type, guardClick, { capture: true, signal: abort.signal });
+  }
+
+  function stop(m, sender) {
+    if (m?.action !== 'inkShieldStop' || sender.id !== chrome.runtime.id) return;
+    observer.disconnect();
+    clearTimeout(timer);
+    abort.abort();
+    style.remove();
+    document.documentElement.removeAttribute('data-ink-unlocked');
+    document.body?.removeAttribute('data-ink-unlocked');
+    for (const el of hidden) el.removeAttribute('data-ink-screen-ad');
     chrome.runtime.onMessage.removeListener(stop);
     delete globalThis.__inkPageShield;
   }
-  globalThis.__inkPageShield=true;
-  chrome.runtime.onMessage.addListener(stop);schedule();
+
+  globalThis.__inkPageShield = true;
+  chrome.runtime.onMessage.addListener(stop);
+  schedule();
 })();

@@ -22,7 +22,12 @@
   </div>
   <section id="shield" aria-label="Ad blocking">
     <div><strong>Ad blocking</strong><small>Checking…</small></div>
-    <button type="button" disabled aria-label="Block ads on websites" aria-pressed="false">Off</button><button type="button" hidden>Pause &amp; reload</button>
+    <button type="button" id="shield-toggle" disabled aria-label="Block ads on websites" aria-pressed="false">Off</button>
+    <button type="button" id="shield-pause" hidden>Pause &amp; reload</button>
+    <div id="shield-modes" role="group" aria-label="Ad blocker engine">
+      <button type="button" data-shield-mode="standard" aria-pressed="true">Standard</button>
+      <button type="button" data-shield-mode="pro" aria-pressed="false">Pro · uAssets</button>
+    </div>
     <output role="status"></output>
   </section>
   <div class="shortcuts"><a id="quick-reader" target="_blank" href="reader18.html">Local reader</a><a id="quick-tour" title="Replay the Ink tour" aria-label="Replay the Ink tour" target="_blank" rel="noopener" href="welcome.html">Tour</a><a id="quick-settings" target="_blank" href="options18.html">Control center</a></div>
