@@ -83,6 +83,7 @@ assert {key: files[key] for key in files if key.startswith('vendor/ai18/')} == m
 gpu = json.loads((ROOT / 'scripts/gpu18-files.json').read_text(encoding='utf8'))
 assert {key: files[key] for key in files if key.startswith('vendor/gpu18/')} == gpu
 assert set(files) - set(prior) == set(models) | set(gpu) | {
+    'shield/worker.js','shield/page.js','shield/menu.js','shield/domains.json','shield/NOTICE.txt',
     'dist/arc3-content.js','dist/arc-content.js','dist/arc-audio.js','dist/live18-pcm.js','gpu.html','gpu.css','dist/gpu-settings.js','dist/gpu18.mjs','dist/voices18.mjs',
     'dist/tri.js', 'dist/core18.js', 'dist/v18-worker.js', 'dist/v18-content.js',
     'dist/options18.js', 'dist/studio-options18.js', 'dist/memory-options18.js',

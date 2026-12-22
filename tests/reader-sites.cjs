@@ -3,12 +3,12 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {chromium}=require('playwright-core');
 const [mode,...links]=process.argv.slice(2);
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mp-reader-sites-'));
-const hosts=['comix.to','manhwabuddy.com','mangaforfree.com','toongod.org','www.webtoons.com','mangaplus.shueisha.co.jp','comix.li'];
+const hosts=['comix.to','manhwabuddy.com','mangaforfree.com','toongod.org','www.webtoons.com','mangaplus.shueisha.co.jp','comix.li','www.youtube.com','www.wikipedia.org','www.theguardian.com'];
 const allowed=h=>hosts.includes(h)||hosts.includes(h.replace(/^www\./,''));
 (async()=>{
  let ctx;
  try{
-  for(const name of fs.readdirSync('.').filter(s=>/^[\w.-]+\.(html|css|js)$/.test(s)).concat(['icons','dist','vendor/jszip.min.js']))fs.cpSync(name,path.join(dir,name),{recursive:true});
+  for(const name of fs.readdirSync('.').filter(s=>/^[\w.-]+\.(html|css|js)$/.test(s)).concat(['icons','shield','dist','vendor/jszip.min.js']))fs.cpSync(name,path.join(dir,name),{recursive:true});
   const ui=path.join(dir,mode==='spread'?'dist/arc3-content.js':'dist/v18-content.js');
   fs.writeFileSync(ui,fs.readFileSync(ui,'utf8').replace('function getRealImageSrc(img) {',
      'globalThis.probePanel={getRealImageSrc,getBase64Image,send17};function getRealImageSrc(img) {'));
@@ -17,6 +17,7 @@ const allowed=h=>hosts.includes(h)||hosts.includes(h.replace(/^www\./,''));
   m.host_permissions.push('https://img03.manhwabuddy.com/*','https://img01.manhwabuddy.com/*','https://webtoon-phinf.pstatic.net/*');
   // Model a user's existing optional download permission for rotating image hosts.
   if(mode==='granted')m.host_permissions.push(...['wyr.thechrisblog.site','wyr.peacefulmindspace.site','wyr.thekyleblog.site','lov.everydayessentialsco.site','lov.softheartstories.site','lov.warmhomemarket.site'].map(h=>'https://'+h+'/*'));
+  if(mode==='ads')m.host_permissions=m.optional_host_permissions;
   m.optional_host_permissions=[];
   fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify(m));
   const brave=process.env.CHROMIUM_PATH.includes('Brave');
@@ -38,6 +39,13 @@ const allowed=h=>hosts.includes(h)||hosts.includes(h.replace(/^www\./,''));
       return result;
     };
   });
+  if(mode==='ads'){
+    const panel=await ctx.newPage();
+    await panel.goto(new URL('../popup.html',worker.url()).href);
+    const resp=await panel.evaluate(()=>chrome.runtime.sendMessage({action:'inkShield',op:'toggle',on:true}));
+    if(!resp?.state?.on)throw Error(resp?.error||'Failed to activate');
+    await panel.close();
+  }
   const readers=new Set();
   let popups=0,blocked=0;
   await ctx.route('**/*',async r=>{
@@ -56,13 +64,21 @@ const allowed=h=>hosts.includes(h)||hosts.includes(h.replace(/^www\./,''));
     if(!allowed(host))throw Error('Unexpected domain');
     p.on('popup',q=>{popups++;q.close().catch(()=>{})});
     p.on('dialog',d=>d.dismiss().catch(()=>{}));
+    let filtered=0;
+    p.on('requestfailed',r=>{if(r.failure()?.errorText?.includes('BLOCKED_BY_CLIENT'))filtered++;});
     const failures={};
     p.on('response',r=>{if(r.status()>=400&&r.request().resourceType()==='image')failures[r.status()]=(failures[r.status()]||0)+1;});
     try{
       const response=await p.goto(url,{waitUntil:'domcontentloaded',timeout:22000});
       await p.waitForTimeout(3500);
       console.log(url,response?.status(),(await p.title()).slice(0,85));
-      if(mode==='list'){
+      if(mode==='ads'){
+        console.log({filtered,...await p.evaluate(()=>({
+          text:document.body?.innerText.length,hidden:document.querySelectorAll('[data-ink-screen-ad]').length,
+          images:[...document.images].filter(i=>i.naturalWidth>=180).length,
+          video:document.querySelectorAll('video').length,wall:/disable (your )?ad ?block|turn off (your )?ad ?block/i.test(document.body?.innerText||'')
+        }))});
+      }else if(mode==='list'){
         console.log(host,await p.evaluate(()=>[...new Set(Array.from(document.links,a=>a.hostname===location.hostname?a.pathname+a.search:a.href.startsWith('https://comix')?a.hostname:'').filter(s=>s&&/comix|chapter|episode|read\/|viewer|manga\/|manhwa\/|title_no|comic\//i.test(s)))].slice(0,10)));
       }else if(response?.ok())await inspect(p,worker,()=>popups,failures,()=>blocked);else process.exitCode=1;
     }catch(e){process.exitCode=1;console.log(host,e.message.split('\n')[0].slice(0,150));}

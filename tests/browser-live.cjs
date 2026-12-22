@@ -172,7 +172,7 @@ async function extensionSmoke(url) {
         fs.writeFileSync(dst,await file.async('nodebuffer'));
       }
     }else{
-      for (const sub of ['dist','vendor','icons'])fs.cpSync(path.join(root,sub),path.join(dir,sub),{recursive:true});
+      for (const sub of ['dist','vendor','icons','shield'])fs.cpSync(path.join(root,sub),path.join(dir,sub),{recursive:true});
       for(const file of ['welcome.html','welcome.css','welcome.js','gpu.html','gpu.css','inference18.html','options18.html','reader18.html','options.html','options17.html','reader.html','reader.css','reader.js','capture.html','reader17.html','options.js','studio-options.js','studio.css','popup.html','popup.js','popup.css'])fs.copyFileSync(path.join(root,file),path.join(dir,file));
     }
     const manifest=JSON.parse(fs.readFileSync(path.join(process.env.MANGA_RELEASE?dir:root,'manifest.json'),'utf8'));

@@ -8,6 +8,7 @@
     "build:rust": "node scripts/build-rust.mjs",
     "test": "node --test tests/*.test.cjs",
     "package": "node scripts/package.mjs",
+    "package:mobile": "npm run build && node scripts/package.mjs --mobile",
     "package:models": "python scripts/split-models.py",
     "build:storage": "node scripts/build-storage.mjs",
     "pretest": "npm run build",

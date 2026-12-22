@@ -26,3 +26,6 @@ PROJECT_TREE.md
 .env
 .env.*
 !.env.example
+
+.mobile-signing.dpapi
+release/**/*.crx

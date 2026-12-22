@@ -1,0 +1,18 @@
+#gemini-manga-hud#gemini-manga-hud#gemini-manga-hud{
+ position:fixed!important;left:50%!important;top:auto!important;right:auto!important;bottom:0!important;
+ transform:translateX(-50%)!important;width:min(100vw,560px)!important;max-width:100vw!important;
+ border-radius:22px 22px 0 0!important;resize:none!important;min-height:min(250px,75dvh)!important;
+ height:min(65dvh,630px)!important;max-height:96dvh!important;
+ padding-bottom:env(safe-area-inset-bottom)!important;box-shadow:0 -8px 32px #15172025!important
+}
+#gemini-manga-hud#gemini-manga-hud#gemini-manga-hud[data-tall]{height:93dvh!important}
+#gemini-manga-hud#gemini-manga-hud#gemini-manga-hud #hud-header{touch-action:none;min-height:58px!important;position:relative}
+#gemini-manga-hud #hud-header:before{content:"";background:currentColor;opacity:.24;position:absolute;width:45px;height:4px;border-radius:8px;top:4px;left:calc(50% - 22px)}
+#gemini-manga-hud#gemini-manga-hud#gemini-manga-hud :is(button,select,summary){min-height:38px!important;touch-action:manipulation}
+#gemini-manga-hud#gemini-manga-hud#gemini-manga-hud .mp-icon{min-width:36px!important}
+#gemini-manga-hud#gemini-manga-hud#gemini-manga-hud .ink-air{display:none!important}
+#mp-touch-dock{all:initial;position:fixed!important;bottom:calc(18px + env(safe-area-inset-bottom));right:14px;z-index:2147483647;
+ font:700 16px system-ui;text-align:center;color:white;background:#b83421;border-radius:50%;width:52px;height:52px;box-shadow:0 4px 20px #12131540}
+#mp-touch-dock[hidden]{display:none!important}
+.manga-edit-mode .gemini-tb-btn,.manga-edit-mode .gemini-resize-handle{touch-action:none!important;min-width:28px!important;min-height:28px!important}
+@media(max-height:480px){#gemini-manga-hud#gemini-manga-hud#gemini-manga-hud{height:95dvh!important}}

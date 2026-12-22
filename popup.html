@@ -20,6 +20,11 @@
     <div id="ink-engines"></div>
     <div id="ink-status" role="status"></div>
   </div>
+  <section id="shield" aria-label="Ad blocking">
+    <div><strong>Ad blocking</strong><small>Checking…</small></div>
+    <button type="button" disabled aria-label="Block ads on websites" aria-pressed="false">Off</button><button type="button" hidden>Pause &amp; reload</button>
+    <output role="status"></output>
+  </section>
   <div class="shortcuts"><a id="quick-reader" target="_blank" href="reader18.html">Local reader</a><a id="quick-tour" title="Replay the Ink tour" aria-label="Replay the Ink tour" target="_blank" rel="noopener" href="welcome.html">Tour</a><a id="quick-settings" target="_blank" href="options18.html">Control center</a></div>
 </div>
 <div id="old-home" hidden><button type="button" id="restore-ink">Return to Ink</button><header><img src="icons/icon48.png" width="38" height="38" alt=""><div><h1>Manga Pro</h1><p>Choose a version for this tab</p></div></header>
@@ -30,4 +35,4 @@
 <button id="gpu" disabled><b>Use v18.gpu</b><em>WebGPU</em><span>Whisper Small, speaker labels and faster long strips</span></button>
 <p id="notice" role="status">Checking this page…</p>
 <footer><a href="options.html" target="_blank">v16 settings</a><a href="options17.html" target="_blank">v17 settings</a><a href="options18.html" target="_blank">v18 settings</a></footer>
-</div><script src="dist/ink-icons.js"></script><script src="popup.js"></script></body></html>
+</div><script src="dist/ink-icons.js"></script><script src="popup.js"></script><script src="shield/menu.js"></script></body></html>

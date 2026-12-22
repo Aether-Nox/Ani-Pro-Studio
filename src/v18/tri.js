@@ -1,6 +1,7 @@
 // The original worker is loaded as built and continues to handle v16 messages.
 importScripts('background.js','storage-policy.js');
 inkPolicy.install(MangaCore,'manga-pro-v15');
+importScripts('../shield/worker.js');
 try { importScripts('storage17.js'); }
 catch(e){ console.error('v17 unavailable',e); }
 

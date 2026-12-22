@@ -8,7 +8,7 @@ const server=require('node:http').createServer(cdn?.serve||((_,res)=>res.end('<!
 (async()=>{
  let ctx;
  try{
-  for(const name of fs.readdirSync('.').filter(s=>/^[\w.-]+\.(html|css|js)$/.test(s)).concat(['icons','dist','vendor/jszip.min.js'])){
+  for(const name of fs.readdirSync('.').filter(s=>/^[\w.-]+\.(html|css|js)$/.test(s)).concat(['icons','shield','dist','vendor/jszip.min.js'])){
     fs.cpSync(name,path.join(dir,name),{recursive:true});
   }
   // Expose only fixture controls in the disposable isolated world. The real

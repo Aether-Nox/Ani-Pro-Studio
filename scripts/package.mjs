@@ -4,7 +4,9 @@ const files=['manifest.json','dist/strip_scan.wasm','popup.html','popup.css','po
 files.push('welcome.html','welcome.css','welcome.js','icons/ink-day.webp','icons/ink-night.webp','icons/ink-spring.webp','icons/ink-winter.webp',
   'dist/storage.wasm','dist/storage-policy.js','dist/storage-worker.js','dist/storage17.js','dist/storage18.js', 'dist/ink-icons.js','dist/ink-hud.js','dist/ink-pages.css','dist/ink-pages.js','icons/skyline.jpg',
   ...[16,32,48,128].map(n=>'icons/ink'+n+'.png'));
-const modelFiles={...JSON.parse(readFileSync('scripts/ai18-files.json','utf8')),...JSON.parse(readFileSync('scripts/gpu18-files.json','utf8'))};
+files.push('shield/worker.js','shield/page.js','shield/menu.js','shield/domains.json','shield/NOTICE.txt');
+const mobileOnly=process.argv.includes("--mobile");
+const modelFiles=mobileOnly?{}:{...JSON.parse(readFileSync('scripts/ai18-files.json','utf8')),...JSON.parse(readFileSync('scripts/gpu18-files.json','utf8'))};
 for(const [file,digest] of Object.entries(modelFiles)){
   if(!/^vendor\/(?:ai18|gpu18)\/(?:(?:whisper|whisper-small|speaker)\/(?:onnx\/)?)?[a-zA-Z0-9_-][\w.-]*$/.test(file)||file.includes('..'))throw Error('Invalid model file '+file);
   if(createHash('sha256').update(readFileSync(file)).digest('hex')!==digest)throw Error('Local AI integrity check failed for '+file);
@@ -14,6 +16,7 @@ files.push('dist/arc3-content.js','dist/arc-content.js','dist/arc-audio.js','dis
   ...Object.keys(modelFiles));
 if(files.some(f=>!existsSync(f)))throw new Error('Missing runtime file; run npm run build first');const config=readFileSync('dist/wasm-config.js','utf8');const match=/^\s*globalThis\.MANGA_WASM_ENABLED\s*=\s*(true|false)\s*;?\s*$/.exec(config);if(!match)throw new Error('Invalid WASM config; run npm run build');const enabled=match[1]==='true';if(enabled!==files.includes('dist/manga_core.wasm'))throw new Error('WASM config mismatch; run npm run build:rust, then npm run build');if(enabled){const bytes=readFileSync('dist/manga_core.wasm');if(!WebAssembly.validate(bytes))throw new Error('Invalid WASM binary; run npm run build:rust');const exports=new Map(WebAssembly.Module.exports(new WebAssembly.Module(bytes)).map(x=>[x.name,x.kind]));const required=['best_row','buffer_capacity','buffer_ptr','overlap_min','flat_surface','glyph_mask','bubble_boundary'];if(exports.get('memory')!=='memory'||required.some(n=>exports.get(n)!=='function'))throw new Error('Outdated WASM binary: missing V16.3 exports; run npm run build:rust');}const scanner=new WebAssembly.Instance(new WebAssembly.Module(readFileSync('dist/strip_scan.wasm'))).exports;
 if(scanner.capacity()!==262144 || scanner.solid_pixels(16,0)!==16)throw Error('Invalid strip scanner');
+if(mobileOnly){await (await import("./mobile.mjs")).mobile(files);process.exit(0);}
 const sha=[];for(const f of files){const b=readFileSync(f);zip.file(f,b,{date:new Date('2020-01-01T00:00:00Z'),compression:f.endsWith('.onnx')?'STORE':'DEFLATE'});sha.push(`${createHash('sha256').update(b).digest('hex')}  ${f}`);}mkdirSync('release/latest',{recursive:true});
 // Stream the large local model package without a second in-memory ZIP copy.
 const staged='release/latest/Manga-Pro-store.zip.partial';

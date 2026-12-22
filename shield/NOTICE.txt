@@ -1,0 +1,5 @@
+Source: The EasyList authors (https://easylist.to/)
+https://easylist.to/easylist/easylist.txt
+Licence for domains.json: CC BY-SA 3.0 Unported
+https://creativecommons.org/licenses/by-sa/3.0/
+Derived domain data, extracted, de-duplicated, sorted and filtered to omit exception hosts by Manga Pro. Only unconditional and third-party domain filters are included. All are applied as third-party filters. The original EasyList authors do not endorse this project.
