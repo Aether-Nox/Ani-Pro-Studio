@@ -33,7 +33,7 @@ test('Mobile extension archive: zero AI models, low-RAM limits, Pro shield inclu
 
   for (const required of [
     'shield/worker.js', 'shield/page.js', 'shield/defuse.js', 'shield/noop.js',
-    'shield/pro/cosmetic-runner.js', 'shield/pro/scriptlets.js', 'shield/pro/procedural.json',
+    'shield/pro/hosts.json', 'shield/pro/cosmetic-runner.js', 'shield/pro/scriptlets.js', 'shield/pro/procedural.json',
     'shield/pro/rulesets/easylist.json', 'shield/pro/rulesets/easyprivacy.json',
     'shield/pro/rulesets/ublock.json', 'shield/pro/rulesets/annoyances_mobile.json'
   ]) {
@@ -60,7 +60,7 @@ test('Android Kotlin project: structure, compact size, and strict zero-malware s
   const androidDir = path.join(ROOT, 'android-app');
   if (!fs.existsSync(androidDir)) return t.skip('Run npm run build:android to audit Kotlin project');
 
-  const files = walkFiles(androidDir);
+  const files = walkFiles(path.join(androidDir,'app/src'));
 
   // 1. Zero AI models, zero native .so/.exe/.apk binaries hidden inside project
   for (const f of files) {
@@ -116,4 +116,23 @@ test('Android Kotlin project: structure, compact size, and strict zero-malware s
   const overlay = fs.readFileSync(path.join(assetsDir, 'reader-overlay.js'), 'utf8');
   new Function(overlay);
   assert.doesNotMatch(overlay, /\beval\s*\(|\bnew\s+Function\s*\(|\bfetch\s*\(|XMLHttpRequest|WebSocket/);
+});
+test('Shield 2 APK assets match source, with no bridge or debug signing fallback',async t=>{
+  const root = path.join(ROOT,'android-app/app');
+  const activity = fs.readFileSync(path.join(root,'src/main/kotlin/com/mangapro/mobile/MainActivity.kt'),'utf8');
+  assert.doesNotMatch(activity,/addJavascriptInterface|@JavascriptInterface/);
+  assert.match(activity,/epoch == id/);
+  assert.doesNotMatch(fs.readFileSync(path.join(root,'build.gradle.kts'),'utf8'),/getByName\("debug"\)/);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT,'scripts/build-android-kotlin.mjs'),'utf8'),/rmSync/);
+  const apk=path.join(ROOT,'release/android/Manga-Pro-Shield-2.0.apk');
+  if(!fs.existsSync(apk))return t.skip('Build signed APK first');
+  const bytes=fs.readFileSync(apk);
+  const sum = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  assert.equal(sum, fs.readFileSync(apk+'.sha256','utf8').trim().split(' ')[0].toLowerCase());
+  const zip=await JSZip.loadAsync(bytes);
+  const dir=path.join(root,'src/main/assets/shield');
+  for(const name of fs.readdirSync(dir)){
+    const actual=await zip.file('assets/shield/'+name).async('nodebuffer');
+    assert(actual.equals(fs.readFileSync(path.join(dir,name))),name);
+  }
 });

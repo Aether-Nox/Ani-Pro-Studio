@@ -12,7 +12,7 @@ import { Redirects, getRedirectFilename } from '@adguard/scriptlets/redirects';
 import { convertUboToAdg } from '@adguard/scriptlets/converters';
 import { isValidScriptletName } from '@adguard/scriptlets/validators';
 
-const OUT = 'shield/pro';
+const OUT = process.env.SHIELD_STAGING === '1' ? 'node_modules/.cache/shield-stage/pro' : 'shield/pro';
 const RULESETS_DIR = path.join(OUT, 'rulesets');
 const REDIRECTS_DIR = path.join(OUT, 'redirects');
 const CACHE_DIR = 'node_modules/.cache/pro-shield-lists';
@@ -63,6 +63,7 @@ const LISTS = [
 function httpsGetText(url, redirects = 0) {
   return new Promise((resolve, reject) => {
     if (redirects > 5) return reject(new Error(`Too many redirects for ${url}`));
+    if (!url.startsWith('https://')) return reject(Error('Filter list must use HTTPS'));
     const req = https.get(url, {
       agent: false,
       timeout: 30000,
@@ -87,7 +88,12 @@ function httpsGetText(url, redirects = 0) {
         : enc === 'deflate' ? res.pipe(zlib.createInflate())
         : res;
       const chunks = [];
-      stream.on('data', (c) => chunks.push(c));
+      let bytes = 0;
+      stream.on('data', (c) => {
+        bytes += c.length;
+        if (bytes > 32 * 1024 * 1024) return stream.destroy(Error('Oversized filter list'));
+        chunks.push(c);
+      });
       stream.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
       stream.on('error', reject);
     });
@@ -99,10 +105,12 @@ function httpsGetText(url, redirects = 0) {
 async function fetchText(url) {
   mkdirSync(CACHE_DIR, { recursive: true });
   const cacheFile = path.join(CACHE_DIR, url.replace(/[^a-z0-9.-]+/gi, '_'));
+  if (process.argv.includes('--cached')) return readFileSync(cacheFile,'utf8');
   let lastErr;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       const text = await httpsGetText(url);
+      if (text.length < 1000 || /^\s*</.test(text)) throw Error('Invalid filter list');
       writeFileSync(cacheFile, text, 'utf8');
       return text;
     } catch (err) {
@@ -110,7 +118,7 @@ async function fetchText(url) {
       await new Promise((r) => setTimeout(r, 800 * attempt));
     }
   }
-  if (existsSync(cacheFile)) {
+  if (existsSync(cacheFile) && !process.env.CI) {
     console.warn(`Using cached list for ${url}: ${lastErr.message}`);
     return readFileSync(cacheFile, 'utf8');
   }
@@ -183,7 +191,7 @@ function splitDomains(raw) {
 // Parse balanced procedural pseudo-classes into a compact AST:
 // [baseSelector, opsArray] where op = [type, arg]
 const PROCEDURAL_PSEUDO_RE = /:(has-text|contains|upward|nth-ancestor|remove|remove-attr|remove-class)\(/i;
-const UNSUPPORTED_PSEUDO_RE = /:(xpath|matches-css|matches-path|matches-attr|matches-prop|min-text-length|others|watch-attr|shadow)\(/i;
+const UNSUPPORTED_PSEUDO_RE = /:(xpath|matches-css(?:-before|-after)?|matches-path|matches-attr|matches-prop|min-text-length|others|watch-attr|shadow)\(/i;
 
 function parseProceduralSelector(raw) {
   if (UNSUPPORTED_PSEUDO_RE.test(raw)) return null;
@@ -421,6 +429,7 @@ function collectCosmeticsAndScriptlets(allLines) {
 `;
 
   return {
+    hosts: Object.keys(domainTable),
     cosmetics: { byDomain, styles },
     procedural,
     scriptletsJs,
@@ -482,6 +491,7 @@ async function main() {
     allLines.push(...merged.split(/\r?\n/));
 
     const rules = await compileDnrRuleset(spec, merged, redirectFiles);
+    if (rules.length < 1000) throw Error('Incomplete filter list: ' + spec.name);
     writeFileSync(path.join(RULESETS_DIR, `${spec.name}.json`), JSON.stringify(rules));
     rulesetCounts[spec.name] = rules.length;
     totalDnrRules += rules.length;
@@ -489,7 +499,8 @@ async function main() {
   }
 
   console.log('3/4 Compiling native CSS, procedural cosmetics & zero-eval scriptlets...');
-  const { cosmetics, procedural, scriptletsJs, stats } = collectCosmeticsAndScriptlets(allLines);
+  const { hosts, cosmetics, procedural, scriptletsJs, stats } = collectCosmeticsAndScriptlets(allLines);
+  writeFileSync(path.join(OUT, 'hosts.json'), JSON.stringify(hosts.filter(h => /^([a-z0-9-]+\.)+[a-z0-9-]+$/.test(h))));
   writeFileSync(path.join(OUT, 'cosmetics.json'), JSON.stringify(cosmetics));
   writeFileSync(path.join(OUT, 'procedural.json'), JSON.stringify(procedural));
   writeFileSync(path.join(OUT, 'scriptlets.js'), scriptletsJs, 'utf8');

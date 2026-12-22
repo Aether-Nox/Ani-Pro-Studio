@@ -1,0 +1,35 @@
+name: Validate Shield filter updates
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '25 4 * * 1'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Compile a candidate and check Chrome CSS and Android assets
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          npm run compile:shield
+          node scripts/build-android-kotlin.mjs --check
+          node --test tests/shield-comprehensive.test.cjs
+          git diff --stat -- shield android-app/app/src/main/assets/shield
+      - name: Save the reviewable filter snapshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: Shield-filter-candidate
+          retention-days: 7
+          path: |
+            shield/domains.json
+            shield/pro
+            android-app/app/src/main/assets/shield

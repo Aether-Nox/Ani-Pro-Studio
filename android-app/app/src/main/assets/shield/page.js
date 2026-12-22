@@ -27,6 +27,15 @@
   }
 
   const hidden = new Set();
+  const pending = new Set();
+  const blurred = new Map();
+  const wallSelector = 'div,section,aside,dialog,[role="dialog"],[aria-modal="true"]';
+  function enqueue(node) {
+    if (!(node instanceof Element) || pending.size >= 128) return;
+    if (node.matches(wallSelector)) pending.add(node);
+    const parent = node.parentElement?.closest(wallSelector);
+    if (parent) pending.add(parent);
+  }
   const abort = new AbortController();
   let timer = 0;
   const opts = { capture: true, passive: true, signal: abort.signal };
@@ -60,7 +69,15 @@
     const coversViewport = r.left <= 8 && r.top <= 8 && r.right >= innerWidth - 24 && r.bottom >= innerHeight - 24;
     const transparentBg = s.backgroundImage === 'none' && (s.backgroundColor === 'rgba(0, 0, 0, 0)' || s.backgroundColor === 'transparent' || Number(s.opacity) < 0.05);
 
-    if (!isFloating || z < 999) return;
+    if (!isFloating || z < 999 || layer.closest(protectedUI)) return;
+    if (frame) {
+      const src = el.getAttribute('src') || '';
+      if (authOrConsentRe.test(el.title + ' ' + src) || /support|chat|payment|checkout|stripe|paypal|player|youtube|vimeo|embed|auth|turnstile/i.test(src + ' ' + el.title)) return;
+      const ad = /^(ad|offer|advertisement|sponsored)$/i.test(el.title) ||
+        /(?:^|[./_-])(doubleclick|googlesyndication|popads|adserver|ads?|advert|sponsor)(?:[./_?-]|$)/i.test(src);
+      const empty = (!src || src === 'about:blank') && !el.hasAttribute('srcdoc') && !el.title && !el.contentDocument?.body?.childElementCount;
+      if (!ad && !(empty && coversViewport) && !(coversViewport && Number(css.opacity) < .05)) return;
+    }
 
     // Case A: Full-viewport invisible click-jacking sheet (iframe, empty <a>, or empty <div>)
     if (coversViewport && transparentBg && !layer.querySelector(protectedUI)) {
@@ -77,7 +94,7 @@
         markHidden(layer);
         return;
       }
-      if (el.tagName === 'DIV' && !el.children.length && !el.textContent.trim()) {
+      if (el.tagName === 'DIV' && !el.hasAttribute('role') && !el.shadowRoot && !el.children.length && !el.textContent.trim()) {
         markHidden(layer);
         return;
       }
@@ -103,9 +120,10 @@
   function scanAntiAdblockWalls() {
     if (!document.body) return;
     let removedWall = false;
-    const candidates = document.querySelectorAll('div,section,aside,dialog,[role="dialog"],[aria-modal="true"]');
+    const candidates = [...pending];
+    pending.clear();
     for (const el of candidates) {
-      if (hidden.has(el) || el.closest('#gemini-manga-hud,.gemini-translation-overlay')) continue;
+      if (!el.isConnected || hidden.has(el) || el.closest('#gemini-manga-hud,.gemini-translation-overlay')) continue;
       const s = getComputedStyle(el);
       if (s.display === 'none' || s.visibility === 'hidden') continue;
       if (s.position !== 'fixed' && s.position !== 'absolute') continue;
@@ -126,7 +144,10 @@
       for (const child of document.body.children) {
         if (child.id === 'gemini-manga-hud') continue;
         const f = getComputedStyle(child).filter;
-        if (f && f.includes('blur(')) child.style.setProperty('filter', 'none', 'important');
+        if (f && f.includes('blur(') && !blurred.has(child)) {
+          blurred.set(child, [child.style.filter, child.style.getPropertyPriority('filter')]);
+          child.style.setProperty('filter', 'none', 'important');
+        }
       }
     }
   }
@@ -138,6 +159,7 @@
     for (const [fx, fy] of [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.2], [0.5, 0.88]]) {
       for (const el of document.elementsFromPoint(innerWidth * fx, innerHeight * fy)) {
         inspectOverlay(el);
+        enqueue(el);
       }
     }
     for (const iframe of document.querySelectorAll('iframe')) inspectOverlay(iframe);
@@ -150,7 +172,15 @@
 
   const observer = new MutationObserver((records) => {
     if (!style.isConnected && document.documentElement) document.documentElement.append(style);
-    if (!timer && records.some((r) => r.addedNodes.length || r.type === 'attributes')) schedule();
+    for (const r of records) {
+      if (pending.size >= 128) break;
+      enqueue(r.target);
+      for (const node of r.addedNodes) {
+        enqueue(node);
+        if (pending.size >= 128) break;
+      }
+    }
+    schedule();
   });
 
   if (document.documentElement) document.documentElement.append(style);
@@ -158,7 +188,7 @@
   document.addEventListener('visibilitychange', schedule, opts);
   window.addEventListener('resize', schedule, opts);
   window.addEventListener('scroll', schedule, opts);
-  document.addEventListener('load', schedule, true);
+  document.addEventListener('load', schedule, opts);
 
   // Stop click-hijack events hitting invisible overlays before page listeners fire
   function guardClick(e) {
@@ -179,10 +209,15 @@
     clearTimeout(timer);
     abort.abort();
     style.remove();
+    pending.clear();
+    for (const [el, [value, priority]] of blurred) {
+      if (el.style.filter === 'none') el.style.setProperty('filter', value, priority);
+    }
+    blurred.clear();
     document.documentElement.removeAttribute('data-ink-unlocked');
     document.body?.removeAttribute('data-ink-unlocked');
     for (const el of hidden) el.removeAttribute('data-ink-screen-ad');
-    globalThis.chrome?.runtime?.onMessage?.removeListener(stop);
+    chrome.runtime.onMessage.removeListener(stop);
     delete globalThis.__inkPageShield;
   }
 

@@ -41,3 +41,9 @@ PROJECT_TREE.md
 .env.*
 !.env.example
 .mobile-signing.dpapi
+_metadata/
+android-app/.kotlin/
+.android-signing/
+*.p12
+*.jks
+release/android/*.apk*

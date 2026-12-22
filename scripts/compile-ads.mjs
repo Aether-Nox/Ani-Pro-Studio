@@ -17,5 +17,5 @@ for(const name of exceptions){
 if(domains.size<20000)throw Error('Incomplete filter input');
 const version=lines.find(l=>l.startsWith('! Version: ')).split(' ').at(-1);
 if(!/^\d+$/.test(version))throw Error('Missing version');
-writeFileSync('shield/domains.json',JSON.stringify({version,domains:[...domains].sort()})+'\n');
+writeFileSync(process.env.SHIELD_STAGING === '1' ? 'node_modules/.cache/shield-stage/domains.json' : 'shield/domains.json',JSON.stringify({version,domains:[...domains].sort()})+'\n');
 console.log(version,domains.size);

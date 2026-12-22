@@ -1,8 +1,14 @@
-# Manga Pro 18.2.2 · ARC 3.0, ARC 2.0 and MANA
+# Manga Pro 18.2.3 · ARC 3.0, ARC 2.0 and MANA
 
 Manga Pro translates artwork and can show live subtitles for web video. It uses your Gemini credentials. This repository includes the browser bundles and the packaged extension. Older update notes and saved test logs describe earlier releases.
 
 [Project directory](PROJECT.md) · [Release guide](release/README.md)
+
+## Shield 2.0
+
+Open **Shield 2.0** in the launcher to enable Standard or Pro. Use **Pause site** to reload the current site with Shield disabled. The [Shield guide](docs/guides/SHIELD2.md) explains filter coverage, permissions and Android signing. The [validation report](docs/results/SHIELD2.md) includes browser and Android measurements.
+
+The [Android APK](release/android/Manga-Pro-Shield-2.0.apk) is a standalone HTTPS comic reader. The [mobile extension](release/mobile/Manga-Pro-Mobile.crx) requires a browser that accepts local Chromium extensions. For desktop, use the [release guide](release/README.md).
 
 ## Choosing a translation engine
 

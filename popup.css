@@ -126,3 +126,12 @@ body.ink[data-ink-scheme=dark]{
 #shield-modes{display:flex;gap:4px;flex-basis:100%;background:var(--soft);padding:3px;border-radius:10px}
 .ink #shield-modes button{flex:1;padding:6px 8px;border:0;background:transparent;color:var(--muted);font-size:12px;border-radius:8px}
 .ink #shield-modes button[aria-pressed=true]{background:var(--pane);color:var(--ink);box-shadow:var(--shade)}
+.ink #shield strong{display:flex;align-items:center;gap:5px}
+.ink #shield strong svg{color:var(--muted)}
+.ink #shield[data-enabled=true] strong svg{color:var(--accent,currentColor)}
+.ink #shield #shield-modes{flex:0 0 142px;min-width:0}
+.ink #shield #shield-modes button{white-space:nowrap;padding-inline:7px}
+.ink #shield #shield-pause{font-size:12px}
+.ink #shield button:disabled{opacity:.55}
+.ink #shield small{max-width:165px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+@media(max-width:360px){.ink #shield #shield-modes{flex:1 0 100%}}

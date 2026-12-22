@@ -2,6 +2,8 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+val releaseStore = System.getenv("MP_RELEASE_STORE")
+val releasePassword = System.getenv("MP_RELEASE_PASSWORD")
 android {
     namespace = "com.mangapro.mobile"
     compileSdk = 35
@@ -9,14 +11,24 @@ android {
         applicationId = "com.mangapro.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "18.2.2-mobile"
+        versionCode = System.getenv("MP_VERSION_CODE")?.toIntOrNull() ?: 2
+        versionName = "18.2.3-shield2"
+    }
+    signingConfigs {
+        if (!releaseStore.isNullOrBlank()) {
+            create("protectedRelease") {
+                storeFile = file(releaseStore)
+                storePassword = releasePassword
+                keyAlias = "mangapro"
+                keyPassword = releasePassword
+            }
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("protectedRelease")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -39,7 +39,7 @@ def verify(tag, expected_hash=None):
                         if not target.startswith(('https:', '#')):
                             assert target in expected, target
         manifest = json.loads(z.read('manifest.json'))
-        assert manifest['version'] == (tag or '18.2.2')
+        assert manifest['version'] == (tag or '18.2.3')
         print(manifest['version'], len(members), 'files verified', fingerprint)
     return expected, manifest
 
@@ -67,7 +67,10 @@ audio = (ROOT / 'inference18.html').read_bytes()
 arc_loader = b'<script src="dist/arc-audio.js"></script>'
 assert audio.count(arc_loader)==1 and sha(audio.replace(arc_loader,b''))==base['inference18.html']
 assert {n for n in base if files[n] != base[n]} == pages | set(image_fix) | {'inference18.html','manifest.json','popup.js','popup.css','popup.html','dist/tri.js'}
-assert {k:v for k,v in baseline.items() if k not in ('icons','action','permissions')} == {k:v for k,v in current.items() if k not in ('icons','action','permissions')}
+assert {k:v for k,v in baseline.items() if k not in ('icons','action','permissions','version','description','declarative_net_request','web_accessible_resources')} == {k:v for k,v in current.items() if k not in ('icons','action','permissions','version','description','declarative_net_request','web_accessible_resources')}
+assert len(current['declarative_net_request']['rule_resources']) == 4
+assert all(not row['enabled'] and row['path'] in files for row in current['declarative_net_request']['rule_resources'])
+assert current['web_accessible_resources'][0]['resources'] == ['dist/pcm.js','dist/v17-pcm.js','shield/noop.js','shield/pro/redirects/*']
 for icon in current['icons'].values():
     assert icon in files
 assert current['icons'] == current['action']['default_icon']
@@ -82,7 +85,12 @@ models = json.loads((ROOT / 'scripts/ai18-files.json').read_text(encoding='utf8'
 assert {key: files[key] for key in files if key.startswith('vendor/ai18/')} == models
 gpu = json.loads((ROOT / 'scripts/gpu18-files.json').read_text(encoding='utf8'))
 assert {key: files[key] for key in files if key.startswith('vendor/gpu18/')} == gpu
-assert set(files) - set(prior) == set(models) | set(gpu) | {
+redirects = {p.relative_to(ROOT).as_posix() for p in (ROOT / 'shield/pro/redirects').iterdir() if p.is_file()}
+assert all(re.fullmatch(r'shield/pro/redirects/[a-z0-9.-]+', p) for p in redirects)
+assert set(files) - set(prior) == set(models) | set(gpu) | redirects | {
+    'shield/defuse.js','shield/noop.js','shield/pro/hosts.json','shield/pro/cosmetic-runner.js',
+    'shield/pro/meta.json','shield/pro/cosmetics.json','shield/pro/procedural.json','shield/pro/scriptlets.js',
+    'shield/pro/rulesets/easylist.json','shield/pro/rulesets/easyprivacy.json','shield/pro/rulesets/ublock.json','shield/pro/rulesets/annoyances_mobile.json',
     'shield/worker.js','shield/page.js','shield/menu.js','shield/domains.json','shield/NOTICE.txt',
     'dist/arc3-content.js','dist/arc-content.js','dist/arc-audio.js','dist/live18-pcm.js','gpu.html','gpu.css','dist/gpu-settings.js','dist/gpu18.mjs','dist/voices18.mjs',
     'dist/tri.js', 'dist/core18.js', 'dist/v18-worker.js', 'dist/v18-content.js',

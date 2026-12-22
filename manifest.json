@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Manga Pro",
-  "version": "18.2.2",
-  "description": "Translate comics and video subtitles with Gemini, optional WebGPU speech recognition and on-device speaker labels. Now Comes with an Ad-Blocker and uAssets support.",
+  "version": "18.2.3",
+  "description": "Translate comics and captions with Gemini, optional local speech recognition and Shield 2.0 ad filtering.",
   "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",

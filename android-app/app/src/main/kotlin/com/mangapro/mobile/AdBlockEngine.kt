@@ -10,67 +10,63 @@ import java.io.ByteArrayInputStream
 class AdBlockEngine(private val context: Context) {
     @Volatile var enabled: Boolean = true
     @Volatile var proMode: Boolean = true
-    @Volatile private var blockedDomains: Set<String> = emptySet()
+    @Volatile var pausedHost: String? = null
+    @Volatile var ready = false
+        private set
+    private lateinit var filters: NetworkFilters
+    private lateinit var standard: NetworkFilters
+    private lateinit var hosts: FilterIndex
+    fun active(page: String?) = ready && enabled && !page.isNullOrBlank() && page != pausedHost
+    fun hasScriptlets(host: String): Boolean {
+        var h = host
+        while (h.contains('.')) {
+            if (h in hosts) return true
+            h = h.substringAfter('.')
+        }
+        return false
+    }
 
     private val noopBytes: ByteArray by lazy { readAssetBytes("shield/noop.js") }
     val defuseJs: String by lazy { readAssetText("shield/defuse.js") }
     val pageJs: String by lazy { readAssetText("shield/page.js") }
     val scriptletsJs: String by lazy { readAssetText("shield/scriptlets.js") }
 
-    private val cosmeticsRoot: JSONObject by lazy {
-        runCatching { JSONObject(readAssetText("shield/cosmetics.json")) }.getOrDefault(JSONObject())
-    }
-    private val cosmeticsByDomain: JSONObject
-        get() = cosmeticsRoot.optJSONObject("byDomain") ?: JSONObject()
-    private val stylesByDomain: JSONObject
-        get() = cosmeticsRoot.optJSONObject("styles") ?: JSONObject()
+    private val cosmeticIndex by lazy { FilterIndex(readAssetBytes("shield/cosmetics.json"), true) }
     private val proceduralByDomain: JSONObject by lazy {
         runCatching { JSONObject(readAssetText("shield/procedural.json")) }.getOrDefault(JSONObject())
     }
 
-    private val baitPaths = listOf(
-        "adsbygoogle.js", "tag/js/gpt.js", "ima3.js", "apstag.js",
-        "/ads.js", "/advert.js", "/adframe.js", "/prebid.js", "/fuckadblock", "/blockadblock"
-    )
-    private val badPaths = listOf("/popunder", "/popads", "/adserver/", "/pagead/", "/doubleclick/", "/adsystem/")
-
     fun loadDomains() {
-        val loaded = HashSet<String>(131072)
-        context.assets.open("shield/domains.txt").bufferedReader().useLines { lines ->
-            for (line in lines) if (line.isNotBlank()) loaded.add(line.trim())
-        }
-        blockedDomains = loaded
+        val domains = FilterIndex(readAssetBytes("shield/domains.txt"))
+        val base = FilterIndex(readAssetBytes("shield/standard.txt"))
+        check(base.size > 20000)
+        standard = NetworkFilters(base)
+        filters = NetworkFilters(domains, FilterIndex(readAssetBytes("shield/scoped.tsv")))
+        hosts = FilterIndex(readAssetBytes("shield/hosts.txt"))
+        check(domains.size > 50000 && hosts.size > 0)
+        ready = true
     }
 
-    fun isBlockedHost(host: String?): Boolean {
-        if (!enabled || host.isNullOrBlank()) return false
-        val set = blockedDomains
-        var current = host.lowercase()
-        while (true) {
-            if (set.contains(current)) return true
-            val dot = current.indexOf('.')
-            if (dot < 0) return false
-            current = current.substring(dot + 1)
-        }
-    }
-
-    fun intercept(url: String, pageHost: String?): WebResourceResponse? {
-        if (!enabled) return null
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+    fun intercept(url: String, pageHost: String?, destination: String): WebResourceResponse? {
+        if (!active(pageHost)) return null
+        val uri = Uri.parse(url)
         val host = uri.host?.lowercase() ?: return null
-        val lowerUrl = url.lowercase()
-
-        // Redirect anti-adblock bait scripts to harmless 200 OK stub
-        if (baitPaths.any { lowerUrl.contains(it) }) {
-            return WebResourceResponse("application/javascript", "utf-8", ByteArrayInputStream(noopBytes))
+        val path = uri.encodedPath.orEmpty().lowercase()
+        val type = when (destination) {
+            "iframe", "frame" -> "sub_frame"
+            "style" -> "stylesheet"
+            "video", "audio" -> "media"
+            "empty" -> "xmlhttprequest"
+            "script", "image", "font" -> destination
+            else -> ""
         }
-
-        // Block third-party ad/tracker/mobile-ad domains or known ad script paths
-        val thirdParty = pageHost != null && host != pageHost && !host.endsWith(".$pageHost")
-        if ((thirdParty && isBlockedHost(host)) || badPaths.any { lowerUrl.contains(it) }) {
-            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
-        }
-        return null
+        val net = if (proMode) filters else standard
+        val bait = type == "script" && (host == "pagead2.googlesyndication.com" && path.endsWith("/adsbygoogle.js") ||
+            host == "securepubads.g.doubleclick.net" && path.endsWith("/gpt.js"))
+        if (bait) return WebResourceResponse("application/javascript", "utf-8", ByteArrayInputStream(noopBytes))
+        val target = path + (uri.encodedQuery?.let { "?" + it.lowercase() } ?: "")
+        if (!net.matches(host, pageHost.orEmpty(), target, type)) return null
+        return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
     }
 
     fun buildCosmeticPayloadJs(host: String?): String {
@@ -81,10 +77,11 @@ class AdBlockEngine(private val context: Context) {
         val proc = JSONArray()
         for (i in 0..(parts.size - 2).coerceAtLeast(0)) {
             val d = parts.subList(i, parts.size).joinToString(".")
-            cosmeticsByDomain.optJSONArray(d)?.let { arr ->
+            val row = cosmeticIndex.values(d).firstOrNull()?.let { JSONArray(it) }
+            row?.optJSONArray(0)?.let { arr ->
                 for (j in 0 until arr.length()) selectors.add(arr.getString(j))
             }
-            stylesByDomain.optJSONArray(d)?.let { arr ->
+            row?.optJSONArray(1)?.let { arr ->
                 for (j in 0 until arr.length()) styles.add(arr.getString(j))
             }
             proceduralByDomain.optJSONArray(d)?.let { arr ->
@@ -93,13 +90,13 @@ class AdBlockEngine(private val context: Context) {
         }
         if (selectors.isEmpty() && styles.isEmpty() && proc.length() == 0) return ""
         val css = buildString {
-            if (selectors.isNotEmpty()) append(selectors.joinToString(",")).append("{display:none!important}\n")
+            if (selectors.isNotEmpty()) append(selectors.joinToString("{display:none!important}\n")).append("{display:none!important}\n")
             if (styles.isNotEmpty()) append(styles.joinToString("\n")).append("\n")
             if (proc.length() > 0) append("[data-ink-proc-hide]{display:none!important;pointer-events:none!important}")
         }
         return """
             (() => {
-              if (window.__inkAndroidCosmetics) return;
+              if (window.__inkAndroidCosmetics || !document.documentElement) return;
               window.__inkAndroidCosmetics = true;
               const s = document.createElement('style');
               s.textContent = ${JSONObject.quote(css)};

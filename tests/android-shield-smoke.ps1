@@ -1,0 +1,58 @@
+# Run explicitly on a disposable Android 35 emulator named ShieldTest35, port 5584.
+# Does not select a connected phone, enter API keys, or tap translation controls.
+$ErrorActionPreference = 'Stop'
+$adb = Join-Path $env:ANDROID_HOME 'platform-tools/adb.exe'
+$serial = 'emulator-5584'
+$package = 'com.mangapro.mobile'
+if ((-join (& $adb -s $serial emu avd name)) -notmatch '^ShieldTest35') {
+    throw 'Start a disposable ShieldTest35 AVD on port 5584.'
+}
+function Invoke-ShieldAdb {
+    $result = & $adb -s $serial @args
+    if ($LASTEXITCODE) { throw 'Android test command failed.' }
+    $result
+}
+function Get-ShieldTree {
+    Invoke-ShieldAdb shell uiautomator dump /sdcard/mp-shield-test.xml | Out-Null
+    $tree = [xml]((Invoke-ShieldAdb shell cat /sdcard/mp-shield-test.xml) -join '')
+    if (!$tree.SelectSingleNode("//node[@package='$package']")) { throw 'Unexpected foreground activity' }
+    return $tree
+}
+function Select-ShieldNode($node) {
+    if (!$node -or $node.bounds -notmatch '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$') { throw 'Missing expected element' }
+    $x = [int](([int]$Matches[1]+[int]$Matches[3])/2)
+    $y = [int](([int]$Matches[2]+[int]$Matches[4])/2)
+    Invoke-ShieldAdb shell input tap $x $y
+}
+function Get-ShieldMemory {
+    $processes = Invoke-ShieldAdb shell ps -A
+    $renderer = ($processes | Where-Object { $_ -match 'webview:sandboxed_process' } | Select-Object -First 1) -split '\s+'
+    Invoke-ShieldAdb shell dumpsys meminfo $package | Select-String 'TOTAL PSS'
+    if ($renderer.Count -gt 1) { Invoke-ShieldAdb shell dumpsys meminfo $renderer[1] | Select-String 'TOTAL PSS' }
+}
+$apk = Join-Path (Split-Path -Parent $PSScriptRoot) 'release/android/Manga-Pro-Shield-2.0.apk'
+Invoke-ShieldAdb install -r $apk
+Invoke-ShieldAdb shell am start -W -S -n "$package/.MainActivity"
+Start-Sleep -Seconds 4
+$sites = @(
+    @('www.wikipedia.org','Wikipedia'),
+    @('mangaplus.shueisha.co.jp/viewer/1000486','One Piece'),
+    @('www.webtoons.com/en/fantasy/tower-of-god/season-1-ep-0/viewer?title_no=95\&episode_no=1','Tower of God')
+)
+foreach ($site in $sites) {
+    $tree = Get-ShieldTree
+    Select-ShieldNode ($tree.SelectSingleNode("//node[@class='android.widget.EditText']"))
+    Invoke-ShieldAdb shell input keycombination 113 29
+    Invoke-ShieldAdb shell input text $site[0]
+    Invoke-ShieldAdb shell input keyevent 66
+    Start-Sleep -Seconds 10
+    $tree = Get-ShieldTree
+    $title = $tree.SelectSingleNode("//node[@class='android.webkit.WebView' and @text!='']").text
+    if ($title -notlike ('*'+$site[1]+'*')) { throw "Expected public chapter or site missing. Got $title" }
+    Write-Output $title
+    Get-ShieldMemory
+    1..6 | ForEach-Object { Invoke-ShieldAdb shell input swipe 500 1720 500 600 380 }
+    Start-Sleep -Seconds 2
+    Get-ShieldMemory
+}
+if (Invoke-ShieldAdb logcat -b crash -d | Select-String -SimpleMatch $package) { throw 'App crash found in emulator logs' }

@@ -1,6 +1,6 @@
 {
   "name": "manga-pro-16",
-  "version": "18.2.2",
+  "version": "18.2.3",
   "private": true,
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -13,13 +13,14 @@
     "build:storage": "node scripts/build-storage.mjs",
     "pretest": "npm run build",
     "prepackage": "npm run build",
-    "compile:shield": "node scripts/compile-pro-shield.mjs",
+    "compile:shield": "node scripts/refresh-shield.mjs",
     "build:android": "node scripts/build-android-kotlin.mjs"
   },
   "devDependencies": {
     "@adguard/dnr-converter": "^2.1.1",
     "@adguard/re2-wasm": "^1.2.0",
     "@adguard/scriptlets": "^2.6.0",
+    "playwright-core": "1.66.1",
     "typescript": "^5.8.3"
   }
 }

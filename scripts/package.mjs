@@ -8,7 +8,7 @@ files.push(
   'shield/worker.js', 'shield/page.js', 'shield/defuse.js', 'shield/noop.js',
   'shield/menu.js', 'shield/domains.json', 'shield/NOTICE.txt','shield/pro/procedural.json','shield/pro/rulesets/annoyances_mobile.json',
   'shield/pro/cosmetic-runner.js', 'shield/pro/cosmetics.json',
-  'shield/pro/scriptlets.js', 'shield/pro/meta.json',
+  'shield/pro/scriptlets.js', 'shield/pro/meta.json', 'shield/pro/hosts.json',
   'shield/pro/rulesets/easylist.json', 'shield/pro/rulesets/easyprivacy.json', 'shield/pro/rulesets/ublock.json',
   ...readdirSync('shield/pro/redirects').map(f => 'shield/pro/redirects/' + f)
 );

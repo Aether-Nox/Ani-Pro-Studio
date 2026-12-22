@@ -39,11 +39,12 @@ const allowed=h=>hosts.includes(h)||hosts.includes(h.replace(/^www\./,''));
       return result;
     };
   });
-  if(mode==='ads'){
+  if(mode==='ads' && process.env.SHIELD_MODE!=='off'){
     const panel=await ctx.newPage();
     await panel.goto(new URL('../popup.html',worker.url()).href);
-    const resp=await panel.evaluate(()=>chrome.runtime.sendMessage({action:'inkShield',op:'toggle',on:true}));
+    const resp=await panel.evaluate(mode=>chrome.runtime.sendMessage({action:'inkShield',op:'mode',mode,enable:true}),process.env.SHIELD_MODE || 'pro');
     if(!resp?.state?.on)throw Error(resp?.error||'Failed to activate');
+    console.log('Shield',resp.state.mode,resp.state.count, resp.state.health);
     await panel.close();
   }
   const readers=new Set();
@@ -69,11 +70,33 @@ const allowed=h=>hosts.includes(h)||hosts.includes(h.replace(/^www\./,''));
     const failures={};
     p.on('response',r=>{if(r.status()>=400&&r.request().resourceType()==='image')failures[r.status()]=(failures[r.status()]||0)+1;});
     try{
+      const start=Date.now();
       const response=await p.goto(url,{waitUntil:'domcontentloaded',timeout:22000});
+      const domMs=Date.now()-start;
       await p.waitForTimeout(3500);
       console.log(url,response?.status(),(await p.title()).slice(0,85));
       if(mode==='ads'){
-        console.log({filtered,...await p.evaluate(()=>({
+        if (host==='www.youtube.com' && new URL(url).pathname==='/watch') {
+          await p.evaluate(()=>{const v=document.querySelector('video'); if(v){v.muted=true;v.play().catch(()=>{})}});
+          let adState=false;
+          for(let n=0;n<12;n++){
+            await p.waitForTimeout(1000);
+            adState ||= await p.evaluate(()=>!!document.querySelector('.ad-showing,.ad-interrupting'));
+          }
+          console.log('Playback',adState,await p.evaluate(()=>{
+            const v=document.querySelector('video');
+            return {time:v?.currentTime,paused:v?.paused,ready:v?.readyState,error:v?.error?.code,
+              playerError:!!document.querySelector('.ytp-error')};
+          }));
+        }
+        const client=await ctx.newCDPSession(p);
+        const before=await client.send('Runtime.getHeapUsage');
+        await p.evaluate(async()=>{for(let n=0;n<10;n++){scrollBy(0,innerHeight*.6);await new Promise(r=>setTimeout(r,150))}});
+        await client.send('HeapProfiler.collectGarbage');
+        const after=await client.send('Runtime.getHeapUsage');
+        await client.detach();
+        console.log({domMs,heapMB:[before,after].map(h=>+(h.usedSize/1048576).toFixed(1)),filtered,...await p.evaluate(()=>({
+          panelImages:[...document.images].filter(i=>i.naturalHeight>=480 && i.naturalWidth>=300).length,
           text:document.body?.innerText.length,hidden:document.querySelectorAll('[data-ink-screen-ad]').length,
           images:[...document.images].filter(i=>i.naturalWidth>=180).length,
           video:document.querySelectorAll('video').length,wall:/disable (your )?ad ?block|turn off (your )?ad ?block/i.test(document.body?.innerText||'')

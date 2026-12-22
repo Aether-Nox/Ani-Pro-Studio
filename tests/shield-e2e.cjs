@@ -14,6 +14,20 @@ const server = http.createServer((req, res) => {
   const host = (req.headers.host || '').split(':')[0];
   const port = server.address().port;
 
+  if (req.url === '/benchmark') {
+    res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'});
+    return res.end('<!doctype html><style>article{height:400px}body{margin:0}</style><body><main>' +
+      '<article><div class="feed-card"><span class="badge">Normal chapter</span></div></article>'.repeat(250) +
+      '</main><aside id="churn"></aside></body>');
+  }
+  if (req.url.startsWith('/review')) {
+    res.writeHead(200, {'Cache-Control':'no-store','Content-Type':'application/javascript'});
+    return res.end('window.reviewLoaded = true;');
+  }
+  if (req.url === '/support') {
+    res.writeHead(200,{'Content-Type':'text/html'});
+    return res.end('<body><button>Customer support</button></body>');
+  }
   if (req.url === '/pagead/js/adsbygoogle.js') {
     hits.baitServer++;
     res.writeHead(200, { 'content-type': 'application/javascript' });
@@ -98,6 +112,9 @@ const server = http.createServer((req, res) => {
     }
 
     // Add deterministic test rules for reader.test in the disposable copy only
+    const hostsPath = path.join(dir, 'shield/pro/hosts.json');
+    const hosts = JSON.parse(fs.readFileSync(hostsPath));
+    fs.writeFileSync(hostsPath, JSON.stringify([...hosts, 'reader.test']));
     const cosPath = path.join(dir, 'shield/pro/cosmetics.json');
     const cos = JSON.parse(fs.readFileSync(cosPath, 'utf8'));
     cos.byDomain['reader.test'] = ['.pro-domain-ad'];
@@ -123,9 +140,20 @@ const server = http.createServer((req, res) => {
     const port = server.address().port;
     const url = `http://reader.test:${port}/chapter`;
 
+    // A second blocker has its own independent static rule and is never managed by Shield.
+    const peer = path.join(dir,'peer');
+    fs.mkdirSync(peer);
+    fs.writeFileSync(path.join(peer,'manifest.json'),JSON.stringify({
+      manifest_version:3,name:'Test companion filter',version:'1.0',
+      permissions:['declarativeNetRequest'],
+      declarative_net_request:{rule_resources:[{id:'test',enabled:true,path:'test.json'}]}
+    }));
+    fs.writeFileSync(path.join(peer,'test.json'),JSON.stringify([
+      {id:1,action:{type:'block'},condition:{urlFilter:'/review-peer.js',resourceTypes:['script']}}
+    ]));
     const brave = /brave/i.test(process.env.CHROMIUM_PATH || '');
     const args = brave
-      ? ['--disable-extensions-except=' + dir, '--load-extension=' + dir]
+      ? ['--disable-extensions-except=' + [dir,peer].join(','), '--load-extension=' + [dir,peer].join(',')]
       : ['--enable-unsafe-extension-debugging'];
 
     ctx = await chromium.launchPersistentContext('', {
@@ -139,6 +167,7 @@ const server = http.createServer((req, res) => {
 
     if (!brave) {
       const pipe = await ctx.browser().newBrowserCDPSession();
+      await pipe.send('Extensions.loadUnpacked', { path: peer });
       await pipe.send('Extensions.loadUnpacked', { path: dir });
       await pipe.detach();
     }
@@ -261,6 +290,9 @@ const server = http.createServer((req, res) => {
     // =========================================================================
     // TEST 3: PERFORMANCE ON HEAVY 250-PANEL MANGA DOM
     // =========================================================================
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('HeapProfiler.collectGarbage');
+    const heapStart = (await cdp.send('Runtime.getHeapUsage')).usedSize;
     const perf = await page.evaluate(async () => {
       const t0 = performance.now();
       const frag = document.createDocumentFragment();
@@ -273,7 +305,13 @@ const server = http.createServer((req, res) => {
       }
       document.getElementById('content').append(frag);
       window.scrollTo(0, 5000);
-      await new Promise(r => setTimeout(r, 350));
+      const probe = document.createElement('div');
+      probe.style.cssText='position:fixed;inset:0;z-index:2147483647';
+      document.body.append(probe);
+      while (getComputedStyle(probe).display !== 'none' && performance.now()-t0 < 2000) {
+        await new Promise(requestAnimationFrame);
+      }
+      probe.remove();
       const hiddenPanels = [...document.querySelectorAll('.manga-panel')].filter(el => getComputedStyle(el).display === 'none').length;
       return { elapsedMs: Math.round(performance.now() - t0), hiddenPanels };
     });
@@ -284,18 +322,110 @@ const server = http.createServer((req, res) => {
     // =========================================================================
     // TEST 4: PAUSE / RESUME / TEARDOWN
     // =========================================================================
+    const rounds = Number(process.env.SHIELD_STRESS_ROUNDS || 5);
+    for (let i=0; i<rounds; i++) {
+      await page.evaluate(()=> {
+        const chunk=document.createElement('section');
+        chunk.innerHTML='<div class="feed-card"><span class="badge">Promoted Sponsor</span></div>'.repeat(100);
+        document.body.append(chunk);
+        document.querySelector('#cycle')?.remove();
+        chunk.id='cycle';
+      });
+      await page.waitForTimeout(220);
+    }
+    await page.evaluate(()=>document.querySelector('#cycle')?.remove());
+    await cdp.send('HeapProfiler.collectGarbage');
+    const heapEnd = (await cdp.send('Runtime.getHeapUsage')).usedSize;
+    console.log('Page JS heap KiB before/after DOM churn',rounds, Math.round(heapStart/1024),Math.round(heapEnd/1024));
+    await cdp.detach();
+
+    const checkRequest = (path='/review.js?x=1&refer=http') => page.evaluate(src=>{
+      const s=document.createElement('script');s.src=src;
+      return new Promise(resolve=>{
+        s.onload=()=>resolve(true);s.onerror=()=>resolve(false);document.body.append(s);
+      });
+    },path);
+    const widget = async () => {
+      await page.evaluate(()=>{
+        const f=document.createElement('iframe');f.id='support';f.title='Customer support';
+        f.src='http://help.test:'+location.port+'/support';
+        f.style='position:fixed;bottom:12px;right:12px;width:300px;height:400px;z-index:5000';
+        document.body.append(f);
+      });
+      await page.waitForTimeout(450);
+      assert(await page.isVisible('#support'));
+      assert.equal(await page.frames().find(f=>f.url().includes('help.test')).evaluate(()=>!!window.__inkMainShield),false);
+    };
+    assert.equal(await checkRequest(),false);
+    await widget();
+    await page.evaluate(()=>{
+      const b=document.createElement('button');b.id='readerbtn';b.textContent='Next chapter';
+      b.style='position:fixed;left:10px;top:10px;z-index:2147483647';
+      b.onclick=()=>window.open('http://popunder.test:'+location.port+'/','_blank');
+      document.body.append(b);
+    });
+    await page.click('#readerbtn');
+    await page.waitForTimeout(300);
+    assert.equal(popupsOpened,0);
+    await cmd({op:'mode',mode:'standard',enable:true});
+    await page.locator('#pro-css-target').waitFor({state:'visible'});
+    await cmd({op:'mode',mode:'pro',enable:true});
     await cmd({ op: 'pause' });
     await page.reload();
+    assert.equal(await checkRequest(),true);
+    await widget();
     await page.waitForTimeout(400);
     assert.equal(await page.isVisible('#banner-ad'), true, 'Paused site must show ads again');
     assert.equal(await page.isVisible('#pro-css-target'), true, 'Paused site must disable Pro cosmetics');
 
     await cmd({ op: 'pause' }); // Resume
-    await cmd({ op: 'toggle', on: false }); // Full teardown
+    await page.waitForFunction(()=>window.__inkMainShield);
+    await cmd({ op: 'toggle', on: false });
+    assert.equal(await page.evaluate(()=>window.open.toString().includes('isSuspiciousPopup')),false);
+    assert.equal(await checkRequest(),true);
+    assert.equal(await checkRequest('/review-peer.js'),false,'Second blocker remains independent');
+    console.log('Independent blocker, support iframe, chapter button, request pause, mode change and native popup restoration passed');
     assert.equal((await worker.evaluate(() => chrome.declarativeNetRequest.getDynamicRules())).length, 0);
     assert.equal((await worker.evaluate(() => chrome.declarativeNetRequest.getEnabledRulesets())).length, 0);
     assert.equal((await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts())).length, 0);
     console.log('✔ Pause, resume, and full teardown (0 dynamic rules, 0 static rulesets, 0 scripts) passed');
+    if (process.env.SHIELD_BENCH) {
+      const session=await ctx.newCDPSession(page);
+      await session.send('Performance.enable');
+      const metrics=async()=>Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(({name,value})=>[name,value]));
+      for(const mode of ['off','standard','pro']){
+        if(mode!=='off')assert.equal((await cmd({op:'mode',mode,enable:true})).state.mode,mode);
+        await page.goto(new URL('/benchmark',url).href);
+        await page.waitForTimeout(600);
+        await session.send('HeapProfiler.collectGarbage');
+        const before=await metrics();
+        const result=await page.evaluate(async()=>{
+          const times=[];
+          for(let i=0;i<180;i++){
+            const t=performance.now();
+            const chunk=document.createElement('section');
+            chunk.innerHTML='<div class="feed-card"><span class="badge">Promoted Sponsor</span></div>'.repeat(60);
+            document.querySelector('#churn').replaceChildren(chunk);
+            scrollBy(0, 125);
+            await new Promise(requestAnimationFrame);
+            times.push(performance.now()-t);
+          }
+          document.querySelector('#churn').replaceChildren();
+          times.sort((a,b)=>a-b);
+          return {medianFrameMs:+times[90].toFixed(1),p95FrameMs:+times[170].toFixed(1),
+            visiblePanels:[...document.querySelectorAll('article')].filter(a=>a.offsetHeight>0).length};
+        });
+        await page.waitForTimeout(450);
+        await session.send('HeapProfiler.collectGarbage');
+        const after=await metrics();
+        assert.equal(result.visiblePanels,250);
+        console.log('Benchmark',mode,JSON.stringify({...result,heapKiB:Math.round(after.JSHeapUsedSize/1024),
+          deltaKiB:Math.round((after.JSHeapUsedSize-before.JSHeapUsedSize)/1024),
+          scriptMs:Math.round((after.ScriptDuration-before.ScriptDuration)*1000),
+          layoutMs:Math.round((after.LayoutDuration-before.LayoutDuration)*1000)}));
+      }
+      await session.detach();
+    }
   } finally {
     await ctx?.close();
     server.close();

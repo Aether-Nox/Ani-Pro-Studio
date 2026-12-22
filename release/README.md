@@ -6,11 +6,13 @@
 
 | Package | Use |
 | --- | --- |
+| [Android APK](android/Manga-Pro-Shield-2.0.apk) | Standalone mobile comic reader with Shield 2.0. Check [signing and installation notes](../docs/guides/SHIELD2.md) before upgrading from an older APK. |
+| [Mobile CRX](mobile/Manga-Pro-Mobile.crx) · [Mobile ZIP](mobile/Manga-Pro-Mobile.zip) | Touch layout for browsers supporting sideloaded Chromium extensions. |
 | [Lite](latest/Manga-Pro-Lite.zip) | ARC 3.0, ARC 2.0, MANA, Gemini, default local speech and Ink. Recommended for most users. |
 | [Full](latest/Manga-Pro-store.zip) | Includes the optional Whisper Small weights. |
 | [Whisper Small](latest/Manga-Pro-Whisper-Small.zip) | Optional overlay for unpacked Lite. Extract into the same extension directory and reload. |
 
-Keep the existing unpacked extension path and browser profile to retain local records. Save edits, reload the extension and refresh open readers. The manifest version remains 18.2.2. Select **ARC 3.0** in the picker and check for **ARC 3.0** in the activity log.
+Keep the existing unpacked extension path and browser profile to retain local records. Save edits, reload the extension and refresh open readers. This build uses manifest version 18.2.3. Select **ARC 3.0** in the picker and check for **ARC 3.0** in the activity log.
 
 The full-tab Ink tour appears on a fresh install. For an update, click **Tour** in the launcher or **Replay tour** in Control center.
 

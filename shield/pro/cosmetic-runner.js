@@ -6,7 +6,8 @@
   let style = null;
   let observer = null;
   let timer = 0;
-  const hidden = new Set();
+  const cancel = new AbortController();
+
 
   function runProcedural(rules) {
     if (!document.documentElement) return;
@@ -50,7 +51,7 @@
           el.classList.remove(actionArg);
         } else if (!el.hasAttribute('data-ink-proc-hide')) {
           el.setAttribute('data-ink-proc-hide', '');
-          hidden.add(el);
+
         }
       }
     }
@@ -59,7 +60,7 @@
   const host = (location.hostname || '').toLowerCase();
   if (host) {
     chrome.runtime.sendMessage({ action: 'inkProCosmetics', host }).then((res) => {
-      if (!globalThis.__inkProCosmetics || !res) return;
+      if (cancel.signal.aborted || !res) return;
       const cssParts = [];
       if (res.css) cssParts.push(res.css);
       if (res.procedural?.length) cssParts.push('[data-ink-proc-hide]{display:none!important;pointer-events:none!important}');
@@ -75,22 +76,23 @@
             timer = setTimeout(() => { timer = 0; runProcedural(res.procedural); }, 180);
           }
         };
+        document.addEventListener('visibilitychange', schedule, { signal: cancel.signal });
         runProcedural(res.procedural);
         observer = new MutationObserver((records) => {
           if (records.some(r => r.addedNodes.length)) schedule();
         });
-        observer.observe(document.documentElement, { childList: true, subtree: true });
+        observer.observe(document, { childList: true, subtree: true });
       }
     }).catch(() => {});
   }
 
   function stop(m, sender) {
     if (m?.action !== 'inkShieldStop' || sender.id !== chrome.runtime.id) return;
+    cancel.abort();
     observer?.disconnect();
     clearTimeout(timer);
     style?.remove();
-    for (const el of hidden) el.removeAttribute('data-ink-proc-hide');
-    hidden.clear();
+    for (const el of document.querySelectorAll('[data-ink-proc-hide]')) el.removeAttribute('data-ink-proc-hide');
     chrome.runtime.onMessage.removeListener(stop);
     delete globalThis.__inkProCosmetics;
   }

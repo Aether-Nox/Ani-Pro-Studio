@@ -44,18 +44,43 @@
       mode: inkShield?.mode === 'pro' ? 'pro' : 'standard',
       paused: inkShield?.paused || [],
       version: inkShield?.version || '',
-      count: inkShield?.count || 0
+      count: inkShield?.count || 0,
+      health: inkShield?.health || '', lists: inkShield?.lists || []
     };
   };
 
-  async function syncStaticRulesets(enablePro) {
-    if (!dnr?.updateEnabledRulesets) return;
-    const enabled = new Set(await dnr.getEnabledRulesets());
-    const enableRulesetIds = enablePro ? PRO_RULESETS.filter(id => !enabled.has(id)) : [];
-    const disableRulesetIds = enablePro ? [] : PRO_RULESETS.filter(id => enabled.has(id));
+  async function syncStaticRulesets(ids) {
+    const enabled = new Set(await dnr.getEnabledRulesets?.() || []);
+    const enableRulesetIds = ids.filter(id => !enabled.has(id));
+    const disableRulesetIds = PRO_RULESETS.filter(id => enabled.has(id) && !ids.includes(id));
     if (enableRulesetIds.length || disableRulesetIds.length) {
       await dnr.updateEnabledRulesets({ enableRulesetIds, disableRulesetIds });
     }
+  }
+
+  const size = (meta, id) => meta.rulesetCounts[id === 'pro_annoyances' ? 'annoyances_mobile' : id.slice(4)];
+  async function plan(meta, current) {
+    if (!dnr.updateEnabledRulesets) return [];
+    let budget = await dnr.getAvailableStaticRuleCount?.() ?? Infinity;
+    for (const id of current) budget += size(meta, id);
+    return PRO_RULESETS.filter(id => {
+      if (budget < size(meta, id)) return false;
+      budget -= size(meta, id);
+      return true;
+    });
+  }
+
+  async function loadDomains() {
+    const r = await fetch(chrome.runtime.getURL('shield/pro/hosts.json'));
+    if (!r.ok) throw Error('Missing scriptlet index');
+    return new Set(await r.json());
+  }
+
+  function covered(host, domains) {
+    for (let h = host; h.includes('.'); h = h.slice(h.indexOf('.') + 1)) {
+      if (domains.has(h)) return true;
+    }
+    return false;
   }
 
   async function apply(state, prior) {
@@ -63,17 +88,36 @@
     const old = (await dnr.getDynamicRules()).filter(owned);
     const removeRuleIds = old.map(r => r.id), addRules = [];
     const paused = state.paused;
-    const usePro = state.on && state.mode === 'pro';
+    const previous = (await dnr.getEnabledRulesets?.() || []).filter(id => PRO_RULESETS.includes(id));
+    let usePro = state.on && state.mode === 'pro';
+    let domainsIndex;
+    state.health = '';
+    state.lists = [];
+    if (usePro) {
+      try {
+        const meta = await proMetadata();
+        if (!meta?.totalDnrRules) throw Error('Missing Pro filters');
+        state.lists = await plan(meta, previous);
+        if (!state.lists.includes('pro_easylist')) throw Error('Insufficient static rule capacity');
+        domainsIndex = await loadDomains();
+        const data = await loadCosmetics();
+        if (!domainsIndex.size || !Object.keys(data.byDomain).length || !Object.keys(data.procedural).length) throw Error('Missing cosmetic filters');
+        state.version = meta.version;
+        state.count = state.lists.reduce((n, id) => n + size(meta, id), 0);
+        if (state.lists.length < PRO_RULESETS.length) state.health = 'Limited capacity · ' + state.lists.length + '/4 lists';
+      } catch (e) {
+        cosmeticsPromise = null;
+        usePro = false;
+        state.lists = [];
+        state.mode = 'standard';
+        state.health = 'Standard fallback · ' + e.message;
+      }
+    }
 
     if (state.on) {
       if (!await hasAccess()) throw Error('Allow website access to enable ad blocking.');
 
-      if (usePro) {
-        const meta = await proMetadata();
-        if (!meta?.totalDnrRules) throw Error('Pro rulesets not compiled yet. Run: npm run compile:shield');
-        state.version = meta.version;
-        state.count = meta.totalDnrRules;
-      } else {
+      if (!usePro) {
         const { version, domains } = await (await fetch(chrome.runtime.getURL('shield/domains.json'))).json();
         state.version = version;
         state.count = domains.length;
@@ -145,7 +189,7 @@
       if (paused.length) {
         addRules.push({
           id: base + maxRules - 1,
-          priority: 100,
+          priority: 2147483647,
           action: { type: 'allowAllRequests' },
           condition: { requestDomains: paused, resourceTypes: ['main_frame'] }
         });
@@ -156,32 +200,39 @@
     const specs = state.on ? [
       {
         id: 'ink-main-shield', matches, js: ['shield/defuse.js'], runAt: 'document_start',
-        world: 'MAIN', allFrames: true, persistAcrossSessions: true, excludeMatches
+        world: 'MAIN', allFrames: false, persistAcrossSessions: true, excludeMatches
       },
       {
         id: 'ink-page-shield', matches, js: ['shield/page.js'], runAt: 'document_start',
-        world: 'ISOLATED', allFrames: true, persistAcrossSessions: true, excludeMatches
+        world: 'ISOLATED', allFrames: false, persistAcrossSessions: true, excludeMatches
       },
       ...(usePro ? [
         {
-          id: 'ink-pro-scriptlets', matches, js: ['shield/pro/scriptlets.js'], runAt: 'document_start',
-          world: 'MAIN', allFrames: true, persistAcrossSessions: true, excludeMatches
+          id: 'ink-pro-scriptlets', matches: [...domainsIndex].map(h => '*://*.' + h + '/*'), js: ['shield/pro/scriptlets.js'], runAt: 'document_start',
+          world: 'MAIN', allFrames: false, persistAcrossSessions: true, excludeMatches
         },
         {
           id: 'ink-pro-cosmetics', matches, js: ['shield/pro/cosmetic-runner.js'], runAt: 'document_start',
-          world: 'ISOLATED', allFrames: true, persistAcrossSessions: true, excludeMatches
+          world: 'ISOLATED', allFrames: false, persistAcrossSessions: true, excludeMatches
         }
       ] : [])
     ] : [];
 
-    await syncStaticRulesets(usePro);
-    await dnr.updateDynamicRules({ removeRuleIds, addRules });
     try {
+      try { await syncStaticRulesets(state.lists); }
+      catch (err) {
+        if (!usePro) throw err;
+        const fallback = await apply({ ...state, mode: 'standard' }, prior);
+        fallback.health = 'Standard fallback · Pro lists could not be enabled';
+        await chrome.storage.local.set({ inkShield: fallback });
+        return fallback;
+      }
+      await dnr.updateDynamicRules({ removeRuleIds, addRules });
       if (registered.length) await script.unregisterContentScripts({ ids: registered.map(r => r.id) });
       if (specs.length) await script.registerContentScripts(specs);
       await chrome.storage.local.set({ inkShield: state });
     } catch (e) {
-      await syncStaticRulesets(prior.on && prior.mode === 'pro');
+      await syncStaticRulesets(previous);
       await dnr.updateDynamicRules({ removeRuleIds: addRules.map(r => r.id), addRules: old });
       const current = await script.getRegisteredContentScripts({ ids: scriptIds });
       if (current.length) await script.unregisterContentScripts({ ids: current.map(r => r.id) });
@@ -191,18 +242,30 @@
 
     if (usePro) void loadCosmetics();
 
-    for (const t of await chrome.tabs.query({})) {
-      if (!t.id) continue;
+    const tabs = (await chrome.tabs.query({})).filter(t => t.id && !t.discarded);
+    // Finish each tab's cleanup before injecting its replacement. Bound startup work on large sessions.
+    async function refresh(t) {
       const host = hostOf(t.url);
-      if (!state.on || !host || excluded(host, paused)) {
-        void chrome.tabs.sendMessage(t.id, { action: 'inkShieldStop' }).catch(() => { });
-      } else if (!prior.on || prior.mode !== state.mode || excluded(host, prior.paused)) {
-        const mainFiles = usePro ? ['shield/defuse.js', 'shield/pro/scriptlets.js'] : ['shield/defuse.js'];
+      const skip = !state.on || !host || excluded(host, paused);
+      const switching = prior.mode !== state.mode;
+      if (skip || switching) {
+        await chrome.tabs.sendMessage(t.id, { action: 'inkShieldStop' }).catch(() => {});
+        if (prior.on && host) await script.executeScript({
+          target: { tabId: t.id }, world: 'MAIN',
+          func: () => { if (typeof window.__inkShieldRestore === 'function') window.__inkShieldRestore(); }
+        }).catch(() => {});
+      }
+      if (!skip && (!prior.on || switching || excluded(host, prior.paused))) {
+        const mainFiles = ['shield/defuse.js'];
+        if (usePro && covered(host, domainsIndex)) mainFiles.push('shield/pro/scriptlets.js');
         const isoFiles = usePro ? ['shield/page.js', 'shield/pro/cosmetic-runner.js'] : ['shield/page.js'];
-        void script.executeScript({ target: { tabId: t.id, allFrames: true }, files: mainFiles, world: 'MAIN' }).catch(() => { });
-        void script.executeScript({ target: { tabId: t.id, allFrames: true }, files: isoFiles, world: 'ISOLATED' }).catch(() => { });
+        await Promise.allSettled([
+          script.executeScript({ target: { tabId: t.id }, files: mainFiles, world: 'MAIN', injectImmediately: true }),
+          script.executeScript({ target: { tabId: t.id }, files: isoFiles, world: 'ISOLATED', injectImmediately: true })
+        ]);
       }
     }
+    for (let i = 0; i < tabs.length; i += 6) await Promise.allSettled(tabs.slice(i, i+6).map(refresh));
     return state;
   }
 
@@ -230,7 +293,7 @@
           if (styles[d]) styleRules.push(...styles[d]);
           if (procedural[d]) procRules.push(...procedural[d]);
         }
-        const css = (selectors.length ? selectors.join(',') + '{display:none!important}\n' : '') + styleRules.join('\n');
+        const css = (selectors.length ? selectors.join('{display:none!important}\n') + '{display:none!important}\n' : '') + styleRules.join('\n');
         return { css, procedural: procRules };
       })().then(reply, () => reply({ css: '', procedural: [] }));
       return true;
@@ -268,7 +331,7 @@
       if (!prior.on) return;
       const expectedScripts = prior.mode === 'pro' ? 4 : 2;
       if (!await hasAccess()) await apply({ ...prior, on: false }, prior);
-      else if (update || (await script.getRegisteredContentScripts({ ids: scriptIds })).length < expectedScripts) {
+      else if (update || (await script.getRegisteredContentScripts({ ids: scriptIds })).length !== expectedScripts || (prior.mode === 'pro' && (prior.lists.length !== 4 || (await dnr.getEnabledRulesets()).length !== prior.lists.length)) || (prior.mode === 'standard' && !(await dnr.getDynamicRules()).some(owned))) {
         await apply({ ...prior }, prior);
       }
     }).catch(e => console.warn('Shield settings', e.message));

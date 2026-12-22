@@ -1,2 +1,2 @@
-99231af8b96fa23551db7fc836264dee51563b61be9b10252ae5fe5ecf2d9c24  Manga-Pro-Mobile.crx
-a3721074f46d5139969b11d67a9815742a9dfdc37d55ccb5ac0496ed80aa0ed3  Manga-Pro-Mobile.zip
+11e777ddf77be7fc9a93a5d5260a7de85d4a32cf080f143aac779695c15faf15  Manga-Pro-Mobile.crx
+8bc5cad5fe1641f807633f326934154558291e47cbf8aa79818f16be5f43848e  Manga-Pro-Mobile.zip

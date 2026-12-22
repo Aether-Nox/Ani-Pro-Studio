@@ -105,7 +105,7 @@ function createWorkerHarness(initialStorage = {}, hasHostPermission = true) {
   });
 
   return {
-    sendPopup, sendTab, dynamicRules, enabledRulesets, registeredScripts,
+    chrome, sendPopup, sendTab, dynamicRules, enabledRulesets, registeredScripts,
     executedScripts, tabMessages, storage,
     setPermission: (v) => { permission = v; },
     triggerPermRemoved: () => permRemovedListener(),
@@ -138,18 +138,18 @@ test('Shield worker: Standard mode loads dynamic rules, bait redirects, pause/re
   assert.ok(redirects.length >= 10);
   assert.ok(redirects.every(r => r.priority === 2 && r.action.redirect.extensionPath === '/shield/noop.js'));
 
-  // Verify both MAIN and ISOLATED scripts registered across all frames
+  // Verify both MAIN and ISOLATED scripts registered only on top-level pages
   assert.deepEqual([...h.registeredScripts.keys()].sort(), ['ink-main-shield', 'ink-page-shield']);
   assert.equal(h.registeredScripts.get('ink-main-shield').world, 'MAIN');
-  assert.equal(h.registeredScripts.get('ink-main-shield').allFrames, true);
+  assert.equal(h.registeredScripts.get('ink-main-shield').allFrames, false);
   assert.equal(h.registeredScripts.get('ink-page-shield').world, 'ISOLATED');
-  assert.equal(h.registeredScripts.get('ink-page-shield').allFrames, true);
+  assert.equal(h.registeredScripts.get('ink-page-shield').allFrames, false);
 
-  // Pause on active host adds priority-100 allowAllRequests and excludes host from content scripts
+  // Pause on active host adds high priority allowAllRequests and excludes host from content scripts
   const paused = await h.sendPopup({ op: 'pause', host: 'reader.example', tabId: 1 });
   assert.deepEqual([...paused.state.paused], ['reader.example']);
   const allowRule = [...h.dynamicRules.values()].find(r => r.action.type === 'allowAllRequests');
-  assert.equal(allowRule.priority, 100);
+  assert.equal(allowRule.priority, 2147483647);
   assert.deepEqual([...allowRule.condition.requestDomains], ['reader.example']);
   assert.deepEqual([...h.registeredScripts.get('ink-page-shield').excludeMatches], ['*://*.reader.example/*']);
 
@@ -335,4 +335,27 @@ test('Pro compiled artifacts: valid MV3 DNR rulesets, redirects, procedural AST 
     assert.doesNotMatch(code, /AIza[0-9A-Za-z_-]{30,}|AQ\.[0-9A-Za-z_-]{17,}/, `Hardcoded credential in ${file}`);
     assert.doesNotMatch(code, /https?:\/\/(?!easylist\.to|\*\/\*)/, `Unexpected external URL in ${file}`);
   }
+});
+test('Shield 2 capacity-aware fallback, limited lists, recovery and state rollback', async () => {
+  const h = createWorkerHarness();
+  const d = h.chrome.declarativeNetRequest;
+  d.getAvailableStaticRuleCount = async () => 30000;
+  const enable = () => h.sendPopup({op:'mode',mode:'pro',enable:true});
+  assert.equal((await enable()).state.mode,'standard');
+  assert.ok(h.dynamicRules.size > 100);
+  d.getAvailableStaticRuleCount = async () => JSON.parse(read('shield/pro/meta.json')).rulesetCounts.easylist;
+  const limited = await enable();
+  assert.equal(limited.state.count, JSON.parse(read('shield/pro/meta.json')).rulesetCounts.easylist);
+  assert.match(limited.state.health,/1\/4/);
+  d.getAvailableStaticRuleCount = async () => 200000;
+  assert.equal((await enable()).state.lists.length,4);
+  const update = d.updateDynamicRules;
+  let fail = true;
+  d.updateDynamicRules = async req => {
+    if (fail) { fail=false; throw Error('simulated error'); }
+    return update(req);
+  };
+  assert.equal((await h.sendPopup({op:'toggle',on:false})).error,'simulated error');
+  assert.equal(h.enabledRulesets.size,4);
+  assert.equal(h.storage.inkShield.on,true);
 });

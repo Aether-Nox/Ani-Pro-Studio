@@ -1,4 +1,1 @@
--keepattributes *Annotation*
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
-}
+# No JavaScript interface is exported.

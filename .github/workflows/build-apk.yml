@@ -10,6 +10,8 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: android-app
@@ -41,8 +43,24 @@ jobs:
             yes | "$SDKMANAGER" --licenses > /dev/null || true
           fi
 
-      - name: Run Kotlin unit tests & build release APK
-        run: gradle testDebugUnitTest assembleRelease --no-daemon
+      - name: Test and sign release with the persistent upload key
+        env:
+          STORE_B64: ${{ secrets.MP_RELEASE_STORE_B64 }}
+          MP_RELEASE_PASSWORD: ${{ secrets.MP_RELEASE_PASSWORD }}
+        run: |
+          set -eu
+          if [ -z "$STORE_B64" ] || [ -z "$MP_RELEASE_PASSWORD" ]; then
+            gradle testDebugUnitTest --no-daemon
+            echo "::error::Configure MP_RELEASE_STORE_B64 and MP_RELEASE_PASSWORD to sign an updatable release."
+            exit 1
+          fi
+          umask 077
+          export MP_RELEASE_STORE="$RUNNER_TEMP/mangapro.p12"
+          trap 'rm -f "$MP_RELEASE_STORE"' EXIT
+          printf '%s' "$STORE_B64" | base64 --decode > "$MP_RELEASE_STORE"
+          unset STORE_B64
+          export MP_VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))
+          gradle testDebugUnitTest assembleRelease --no-daemon
 
       - name: Verify APK size & INTERNET-only permission
         run: |
@@ -50,6 +68,9 @@ jobs:
           test -f "$APK"
           ls -lh "$APK"
           APKANALYZER=$(find "$ANDROID_HOME/cmdline-tools" -name apkanalyzer 2>/dev/null | head -n 1)
+          test -x "$APKANALYZER"
+          test "$(stat -c%s "$APK")" -lt 26214400
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
           if [ -n "$APKANALYZER" ]; then
             PERMS=$("$APKANALYZER" manifest permissions "$APK" | sort)
             echo "$PERMS"

@@ -3,9 +3,11 @@
   if (window.__inkMainShield) return;
   window.__inkMainShield = true;
 
+  const saved = new Map();
   const noop = () => {};
   const defineConst = (obj, prop, value) => {
     try {
+      saved.set(prop, Object.getOwnPropertyDescriptor(obj, prop));
       Object.defineProperty(obj, prop, {
         configurable: true,
         get: () => value,
@@ -36,28 +38,35 @@
   }
 
   // 2. Guard window.open() against popunder/click-hijack scripts
-  const origOpen = window.open.bind(window);
+  const origOpen = window.open;
   let lastClickTarget = null;
   let lastClickAt = 0;
 
-  window.addEventListener('pointerdown', (e) => {
+  const track = (e) => {
     if (e.isTrusted) {
       lastClickTarget = e.target;
       lastClickAt = performance.now();
     }
-  }, true);
+  };
+  window.addEventListener('pointerdown', track, true);
 
   const isSuspiciousPopup = (url) => {
-    if (!url || url === 'about:blank') return true;
+    if ((!url || url === 'about:blank') && !lastClickTarget) return true;
     try {
       const parsed = new URL(url, location.href);
       // Allow same-origin popups (OAuth/print/reader views)
-      if (parsed.origin === location.origin) return false;
+      if (parsed.origin === location.origin && url) return false;
       // If the user didn't click an explicit external link/button within 500ms, block it
       const recent = performance.now() - lastClickAt < 500;
       const explicitControl = lastClickTarget instanceof Element &&
         lastClickTarget.closest('a[href],button,[role="button"],input[type="submit"]');
       if (!recent || !explicitControl) return true;
+      const label = [explicitControl.textContent, explicitControl.value, explicitControl.getAttribute?.('aria-label'), explicitControl.title].join(' ').trim();
+      if (explicitControl.tagName === 'A' && explicitControl.href) {
+        try { if (new URL(explicitControl.href, location.href).origin !== parsed.origin) return true; } catch { return true; }
+      } else if (!/\b(log ?in|sign ?in|sign ?up|account|authenticate|authorize|pay|checkout|purchase|share|open|visit|support|connect|download|print|export|continue with)\b/i.test(label)) return true;
+      if (url && url !== 'about:blank' && !/^https?:$/.test(parsed.protocol)) return true;
+      lastClickTarget = null;
       // Block if the clicked <a> is an empty invisible overlay link
       if (explicitControl.tagName === 'A' && !explicitControl.textContent.trim() && !explicitControl.querySelector('img,svg')) {
         return true;
@@ -68,10 +77,23 @@
     return false;
   };
 
-  window.open = function(url, target, features) {
+  const guard = window.open = function(url, target, features) {
     if (isSuspiciousPopup(url)) {
       return { closed: false, close: noop, focus: noop, blur: noop, document: { write: noop, close: noop } };
     }
-    return origOpen(url, target, features);
+    return origOpen.call(window, url, target, features);
+  };
+  window.__inkShieldRestore = () => {
+    window.removeEventListener('pointerdown', track, true);
+    if (window.open === guard) window.open = origOpen;
+    for (const [prop, desc] of saved) {
+      try {
+        if (Object.getOwnPropertyDescriptor(window, prop)?.set !== noop) continue;
+        if (desc) Object.defineProperty(window, prop, desc);
+        else delete window[prop];
+      } catch {}
+    }
+    delete window.__inkMainShield;
+    delete window.__inkShieldRestore;
   };
 })();

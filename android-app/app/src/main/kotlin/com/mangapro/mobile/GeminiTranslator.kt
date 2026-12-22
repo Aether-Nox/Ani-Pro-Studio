@@ -1,21 +1,18 @@
 package com.mangapro.mobile
 
-import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
 class GeminiTranslator {
     private val models = listOf("gemini-flash-lite-latest", "gemini-flash-latest")
-    private val maxImageBytes = 12 * 1024 * 1024
+    private val maxImageBytes = 4 * 1024 * 1024
 
-    fun translate(keys: List<String>, targetLang: String, base64Jpeg: String, imageUrl: String, referer: String): String {
+    fun translate(keys: List<String>, targetLang: String, base64Jpeg: String, active: () -> Boolean = { true }): String {
         if (keys.isEmpty()) return JSONObject().put("error", "Add a Gemini API key in Settings.").toString()
-        val imgB64 = if (base64Jpeg.isNotBlank()) base64Jpeg else downloadBase64(imageUrl, referer)
-            ?: return JSONObject().put("error", "Could not read panel image.").toString()
-
+        if (!validImage(base64Jpeg)) return JSONObject().put("error", "Could not read this panel.").toString()
+        val imgB64 = base64Jpeg
         val prompt = "Translate every visible speech bubble, caption, and sign in this comic image into natural $targetLang. " +
             "Return ONLY valid JSON: {\"detectedLanguage\":\"...\",\"translations\":[{\"box_2d\":[ymin,xmin,ymax,xmax],\"original_text\":\"...\",\"translated\":\"...\",\"text_type\":\"dialogue\"}]}. " +
             "Coordinates must be 0..1000 integers tightly enclosing the text."
@@ -36,11 +33,13 @@ class GeminiTranslator {
         var lastError = "Translation failed."
         for (key in keys) {
             for (model in models) {
+                if (!active()) return JSONObject().put("error", "Cancelled").toString()
                 val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 15000
                     readTimeout = 45000
                     doOutput = true
+                    instanceFollowRedirects = false
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("x-goog-api-key", key)
                 }
@@ -61,13 +60,13 @@ class GeminiTranslator {
                         val cleaned = sb.toString().trim()
                             .replace(Regex("^\u0060{3}(?:json)?\\s*|\\s*\u0060{3}\$", RegexOption.IGNORE_CASE), "")
                             .trim()
-                        if (cleaned.startsWith("{")) return cleaned
+                        validated(cleaned)?.let { return it }
                         lastError = "Malformed model output ($model)"
                     } else {
                         lastError = "HTTP $code ($model)"
                     }
                 } catch (e: Exception) {
-                    lastError = e.message ?: "Network error"
+                    lastError = "Could not complete translation"
                 } finally {
                     conn.disconnect()
                 }
@@ -76,34 +75,28 @@ class GeminiTranslator {
         return JSONObject().put("error", lastError).toString()
     }
 
-    private fun downloadBase64(imageUrl: String, referer: String): String? {
-        if (!imageUrl.startsWith("http://") && !imageUrl.startsWith("https://")) return null
-        val conn = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 20000
-            instanceFollowRedirects = false
-            if (referer.startsWith("http")) setRequestProperty("Referer", referer)
-        }
-        return try {
-            if (conn.responseCode !in 200..299) return null
-            if (conn.contentLength > maxImageBytes) return null
-            val out = ByteArrayOutputStream()
-            val buf = ByteArray(16384)
-            var total = 0
-            conn.inputStream.use { input ->
-                while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    total += n
-                    if (total > maxImageBytes) return null
-                    out.write(buf, 0, n)
-                }
-            }
-            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn.disconnect()
-        }
+    internal fun validImage(image: String): Boolean {
+        if (image.length !in 12..maxImageBytes || image.length % 4 != 0 || !image.startsWith("/9j/")) return false
+        return image.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it in "+/=" }
     }
+
+    internal fun validated(text: String): String? = runCatching {
+        require(text.length <= 512000 && text.endsWith("}"))
+        val obj = JSONObject(text)
+        val rows = obj.getJSONArray("translations")
+        require(rows.length() <= 120)
+        for (i in 0 until rows.length()) {
+            val item = rows.getJSONObject(i)
+            val box = item.getJSONArray("box_2d")
+            require(box.length() == 4)
+            val coords = (0..3).map { index ->
+                val n = (box.get(index) as Number).toDouble()
+                require(n in 0.0..1000.0 && n == n.toInt().toDouble())
+                n.toInt()
+            }
+            require(coords[0] < coords[2] && coords[1] < coords[3])
+            require((item.get("translated") as String).trim().length in 1..3000)
+        }
+        obj.toString()
+    }.getOrNull()
 }
