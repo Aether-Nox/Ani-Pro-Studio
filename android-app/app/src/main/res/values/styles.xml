@@ -1,0 +1,17 @@
+<resources>
+    <style name="Theme.Ink" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorAccent">@color/inkAccent</item>
+        <item name="alertDialogTheme">@style/Theme.Ink.Dialog</item>
+        <item name="android:colorAccent">@color/inkAccent</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <style name="Theme.Ink.Dialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
+        <item name="colorAccent">@color/inkAccent</item>
+        <item name="android:windowBackground">@drawable/ink_dialog</item>
+        <item name="android:backgroundDimAmount">0.46</item>
+        <item name="android:windowMinWidthMinor">90%</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+    <color name="inkAccent">#B33720</color>
+    <color name="inkSurface">#FFFCF7</color>
+</resources>

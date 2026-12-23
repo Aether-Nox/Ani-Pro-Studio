@@ -39,6 +39,7 @@
   }
 
   // 2. Guard window.open() against popunder/click-hijack scripts
+  let allowOnce=false,lastBlocked=-Infinity;
   const ownPopup = !window.__inkFortress;
   const openDesc = Object.getOwnPropertyDescriptor(window, 'open');
   const origOpen = window.open;
@@ -82,8 +83,9 @@
   };
 
   const guard = function (url, target, features) {
-    if (isSuspiciousPopup(url)) {
-      window.__inkBlockedPopups++;
+    if (!allowOnce && isSuspiciousPopup(url)) {
+      const now=performance.now();
+      if(now-lastBlocked>=200){window.__inkBlockedPopups++;lastBlocked=now}
       return { closed: false, close: noop, focus: noop, blur: noop, document: { write: noop, close: noop } };
     }
     return origOpen.call(window, url, target, features);
@@ -128,7 +130,9 @@
     const bind=()=>{
       const event=new CustomEvent('__ink_bind_stop',{cancelable:true,detail:key});
       if(!dispatchEvent(event)){
-        window.addEventListener(key,restore,{once:true});
+        const permit=e=>{allowOnce=e.detail===true};
+        window.addEventListener(key+'-allow',permit);
+        window.addEventListener(key,()=>{window.removeEventListener(key+'-allow',permit);restore()},{once:true});
         return true;
       }
       return false;

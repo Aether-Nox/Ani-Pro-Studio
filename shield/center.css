@@ -27,3 +27,19 @@
 #shieldCenter output{flex:1;font-size:13px}
 #shieldCenter :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 @media(prefers-reduced-motion:no-preference){#shieldCenter button{transition:background .16s ease}}
+#shieldCenter .choiceLine{margin:8px 0 16px}
+#shieldCenter .choiceLine label{min-height:30px;color:var(--muted);font-size:13px}
+#shieldCenter .choices{display:flex;gap:3px;background:var(--paper);border-radius:14px;padding:4px;flex-wrap:wrap}
+#shieldCenter .choices button{flex:1 1 auto;border-color:transparent;color:var(--muted);background:transparent;font-size:13px;padding:6px 8px}
+#shieldCenter .choices button[aria-pressed=true]{background:var(--card);color:var(--accent);border-color:var(--edge);box-shadow:0 2px 5px #0001}
+#shieldCenter [hidden]{display:none!important}
+#shieldCenter .scores div{border-radius:12px}
+#shieldCenter .dock{z-index:1}
+#shieldCenter .shell{padding-bottom:env(safe-area-inset-bottom,0)}
+#shieldCenter .shell>.grid31{align-items:start}
+#shieldCenter section{overflow:clip}
+@media(max-width:480px){#shieldCenter .scores{grid-template-columns:repeat(2,minmax(0,1fr))}#shieldCenter .shell{padding-top:14px}#shieldCenter section{padding:14px}}
+
+[data-shield-profile="eco"] *,[data-shield-profile="eco"] *::before,[data-shield-profile="eco"] *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+[data-shield-profile="balanced"] :is(button,input,a){transition-duration:110ms}
+@media(prefers-reduced-motion:reduce){[data-shield-profile] *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}

@@ -67,6 +67,7 @@ internal class TabSession(
     @Volatile var scrollY: Int = 0
     @Volatile var paused: Boolean = false
     @Volatile var compatible: Boolean = false
+    val permitEvent = java.util.UUID.randomUUID().toString()
     @Volatile var tempAllowHost: String? = null
     @Volatile var popupGuardUntil: Long = 0L
     @Volatile var popupDialogOpen: Boolean = false

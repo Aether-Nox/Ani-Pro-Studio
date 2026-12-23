@@ -8,7 +8,7 @@
   const info = panel.querySelector('small');
   let tab, host = '', on = false, mode = 'standard', ready = false, health = '';
 
-  panel.querySelector('#shield-center').onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL('shield/control.html')+'?tab='+Number(tab?.id||0)});
+  panel.querySelector('#shield-center').onclick=()=>chrome.runtime.sendMessage({action:'openShieldCenter',tabId:tab?.id});
   const request = async data => {
     const response = await chrome.runtime.sendMessage({ action: 'inkShield', tabId:tab?.id, ...data });
     if (!response?.state) throw Error(response?.error || 'Filtering unavailable.');

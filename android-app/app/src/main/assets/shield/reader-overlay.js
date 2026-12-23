@@ -58,6 +58,15 @@
     done.ranges=merged;
   }
   function source(img) { return img.currentSrc || img.src || img; }
+  function paint(wrap,pos,translated){
+      const box = document.createElement('div');
+      box.pos = pos;
+      box.style.cssText='position:absolute;background:var(--mp-paper);color:var(--mp-text);display:grid;place-content:center;overflow-wrap:anywhere;white-space:normal;text-align:center;font:600 12px/1.15 system-ui,sans-serif;padding:2px;box-sizing:border-box;overflow:hidden;border-radius:3px';
+      ['left','top','width','height'].forEach((key,i)=>box.style[key]=pos[i]+'%');
+      box.textContent=translated;
+      box.title=translated;
+      wrap.appendChild(box);
+  }
   function sync() {
     raf = 0;
     for (const [img, wrap] of overlays) {
@@ -69,6 +78,16 @@
         continue;
       }
       const r = img.getBoundingClientRect();
+      if(r.bottom < -innerHeight || r.top > 2*innerHeight){
+        if(!wrap.parked){wrap.parked=true;wrap.replaceChildren();wrap.remove()}
+        continue;
+      }
+      if(wrap.parked){
+        wrap.parked=false;
+        wrap.size=wrap.last='';
+        for(const row of wrap.rows)paint(wrap,row.pos,row.translated);
+        document.documentElement.appendChild(wrap);
+      }
       const next = [r.left + scrollX, r.top + scrollY, r.width, r.height].join(',');
       if (next === wrap.last) continue;
       wrap.last = next;
@@ -78,12 +97,15 @@
       if(wrap.size!==size){wrap.size=size; for(const box of wrap.children)fit(box)}
     }
   }
-  function schedule() { if (overlays.size && !raf) raf = requestAnimationFrame(sync); }
+  function schedule() { if (!document.hidden && overlays.size && !raf) raf = requestAnimationFrame(sync); }
   const resize = new ResizeObserver(schedule);
   resize.observe(document.documentElement);
-  new MutationObserver(schedule).observe(document.documentElement, {
+  const mutations=new MutationObserver(schedule);
+  const watch=()=>mutations.observe(document.documentElement, {
     subtree:true, childList:true, attributes:true, attributeFilter:['class','style','src','srcset']
   });
+  watch();
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)mutations.disconnect();else{watch();schedule()}});
   for (const type of ['resize','scroll','load']) addEventListener(type,schedule,{capture:true,passive:true});
 
 
@@ -208,6 +230,7 @@
       wrap = document.createElement('div');
       wrap.className = 'mp-android-overlay';
       wrap.source = j.stamp;
+      wrap.rows=[];
       wrap.style.cssText='position:absolute;pointer-events:none;z-index:2147483640;overflow:hidden;contain:layout paint;content-visibility:auto;';
       theme(wrap);
       document.documentElement.appendChild(wrap);
@@ -218,15 +241,10 @@
       const mid = (top+bottom)/2;
       if (mid < j.start || mid >= j.end) continue;
       const pos = [x1/10,top*100/j.h,(x2-x1)/10,(bottom-top)*100/j.h];
-      if ([...wrap.children].some(el=>Math.abs(el.pos[1]-pos[1])<pos[3]*.4 && Math.abs(el.pos[0]-pos[0])<pos[2]*.4)) continue;
-      const box = document.createElement('div');
-      box.pos = pos;
-      box.style.cssText='position:absolute;background:var(--mp-paper);color:var(--mp-text);display:grid;place-content:center;overflow-wrap:anywhere;white-space:normal;text-align:center;font:600 12px/1.15 system-ui,sans-serif;padding:2px;box-sizing:border-box;overflow:hidden;border-radius:3px';
-      ['left','top','width','height'].forEach((key,i)=>box.style[key]=pos[i]+'%');
-      box.textContent=translated;
-      box.title=translated;
+      if (wrap.rows.some(el=>Math.abs(el.pos[1]-pos[1])<pos[3]*.4 && Math.abs(el.pos[0]-pos[0])<pos[2]*.4)) continue;
+      wrap.rows.push({pos,translated});
+      if(!wrap.parked)paint(wrap,pos,translated);
       wrap.size=wrap.last='';
-      wrap.appendChild(box);
     }
     sync();
     return true;

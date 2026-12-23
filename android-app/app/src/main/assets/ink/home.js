@@ -57,7 +57,16 @@
     chrome.storage.local.get(k).then(d=>$(k).checked=k==='inkArc'?d[k]!==false:d[k]===true);
     $(k).onchange=()=>chrome.storage.local.set({[k]:$(k).checked});
   }
+  // A reader close must never discard loaded files, draft settings, exports,
+  // translation workers with pending calls or a local editing workspace.
+  let workspaceTouched=false;
   const urls=new Set();
+  window.inkIdleHome=()=>{
+    if(workspaceTouched||!api.idle||urls.size||!$('studio').hidden||!$('shieldCenter').hidden||
+       $('pages').childElementCount||$('address').value.length>4096)return null;
+    return $('address').value;
+  };
+  document.addEventListener('input',e=>{if(e.target.closest?.('#shieldCenter'))workspaceTouched=true});
   function objectURL(blob){const url=URL.createObjectURL(blob);urls.add(url);return url}
   function clear(){
     dispatchEvent(new Event('inkChapterChanged'));
@@ -67,6 +76,7 @@
     urls.clear();$('release').hidden=true;$('workspace').firstChild.textContent='Open v18 workspace ';
   }
   function showStudio(video=false){
+    workspaceTouched=true;
     $('release').hidden=false;$('workspace').firstChild.textContent='Continue in v18 ';
     $('home').hidden=true;$('studio').hidden=false;
     $('track').hidden=!video;
@@ -134,6 +144,7 @@
     $('pages').append(img);
   }
   async function load(input){
+    workspaceTouched=true;
     const list=[...input.files];input.value='';
     if(!list.length)return;
     const file=list[0];

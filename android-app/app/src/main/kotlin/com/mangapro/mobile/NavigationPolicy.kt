@@ -28,8 +28,8 @@ internal class NavigationPolicy(private val suffix: (String) -> Boolean) {
     }
 
     fun child(now: Long) {
+        if (now - childAt >= 200) popups++
         childAt = now
-        popups++
     }
 
     fun reset() {

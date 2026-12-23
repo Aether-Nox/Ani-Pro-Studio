@@ -134,7 +134,7 @@
     incoming.fire({action:'initTranslation'},{id},()=>{});
     globalThis.__mpInk?.select('ink',mode);
   }
-  window.inkAndroid={request,send,hud,report,setChapter:value=>{chapter=value},get ready(){return booted}};
+  window.inkAndroid={request,send,hud,report,get idle(){return booted&&!timed&&!pending.size&&!ports.size},setChapter:value=>{chapter=value},get ready(){return booted}};
   window.addEventListener('message',e=>{
     if(connection||e.data!=='ink-private' || !e.ports[0])return;
     connection=e.ports[0];
@@ -146,6 +146,7 @@
           booted=false;
           window.shieldLegacy=!!m.legacy;
           prefs.shieldMemory=m.memory||'balanced';
+          document.documentElement.dataset.shieldProfile=prefs.shieldMemory;
           boot(m.keys||[],!m.legacy&&!m.keys?.length&&prefs.shieldMemory!=='performance');
           window.dispatchEvent(new CustomEvent('inkSettings',{detail:{language:m.language,mode:m.mode}}));
         }else if(m.action==='track'){

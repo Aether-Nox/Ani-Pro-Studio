@@ -8,7 +8,7 @@
   function configure(p){
     if(!p||p.legacy)return;
     pace=({eco:380,performance:95})[p.memory]||160;
-    if(Object.entries(p.sites||{}).some(([h,s])=>(location.hostname===h||location.hostname.endsWith('.'+h))&&s.disabled.includes('cosmetic'))){
+    if(p.muted||Object.entries(p.sites||{}).some(([h,s])=>(location.hostname===h||location.hostname.endsWith('.'+h))&&s.disabled.includes('cosmetic'))){
       muted=true;observer.disconnect();style.remove();clearTimeout(timer);
       for(const el of hidden)el.removeAttribute('data-ink-screen-ad');
     }
@@ -205,7 +205,7 @@
   // Stop click-hijack events hitting invisible overlays before page listeners fire
   function guardClick(e) {
     if (!e.isTrusted) return;
-    if (strictClicks && e.type === 'click' && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && globalThis.chrome?.runtime?.id) {
+    if (!temporary && strictClicks && e.type === 'click' && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && globalThis.chrome?.runtime?.id) {
       const dest = e.target?.closest?.('a[href]')?.href;
       if (typeof dest === 'string' && dest.startsWith(location.origin + '/'))
         chrome.runtime.sendMessage({ action: 'inkClick', dest:dest.split(/[?#]/)[0] }).catch(() => { });
@@ -221,7 +221,12 @@
     window.addEventListener(type, guardClick, { capture: true, signal: abort.signal });
   }
 
+  let temporary=false;
   const mainStopKeys = [];
+  function permit(value){
+    temporary=value;
+    for(const key of mainStopKeys)window.dispatchEvent(new CustomEvent(key+'-allow',{detail:value}));
+  }
   let strictClicks=false;
   window.addEventListener('__ink_bind_stop', e=>{
     if(!/^ink-[df]-[a-f0-9]{32}$/.test(e.detail)||mainStopKeys.length>=2)return;
@@ -229,10 +234,12 @@
     e.preventDefault();
     mainStopKeys.push(e.detail);
     if(e.detail.startsWith('ink-f-'))strictClicks=true;
+    if(temporary)queueMicrotask(()=>permit(true));
   },{capture:true,signal:abort.signal});
   window.dispatchEvent(new Event('__ink_ready'));
 
   function stop(m, sender, reply) {
+    if(m?.action==='shieldTemporary'&&sender.id===chrome.runtime.id){permit(!!m.enabled);reply?.({ok:true});return}
     if (m?.action !== 'inkShieldStop' || sender.id !== chrome.runtime.id) return;
     observer.disconnect();
     clearTimeout(timer);
@@ -256,8 +263,10 @@
     reply?.({ ok: true });
   }
 
-  if(typeof inkAndroidPolicy!=='undefined')configure(inkAndroidPolicy);
-  else globalThis.chrome?.storage?.local?.get('inkShield').then(x=>configure(x.inkShield?.prefs)).catch(()=>{});
+  if(typeof inkAndroidPolicy!=='undefined'){configure(inkAndroidPolicy);if(inkAndroidPolicy.permit)window.addEventListener(inkAndroidPolicy.permit,e=>permit(e.detail===true),{signal:abort.signal})}
+  else if(globalThis.chrome?.runtime?.id)chrome.runtime.sendMessage({action:'shieldPageConfig'}).then(p=>{
+    if(!abort.signal.aborted){configure(p);if(p?.temporary)permit(true)}
+  }).catch(()=>{});
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){observer.disconnect();clearTimeout(timer);timer=0;pending.clear()}
     else if(!muted){observer.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class']});schedule()}

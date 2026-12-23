@@ -32,6 +32,11 @@ const assert=require('node:assert/strict');
     await page.waitForTimeout(120);
     assert.equal(await page.evaluate(()=>document.querySelector('canvas').getBoundingClientRect().top-document.querySelector('.mp-android-overlay').getBoundingClientRect().top),0);
     assert(await page.evaluate(()=>{scrollTo(0,1300);return window.__mpReader.begin()>0}));
+    await page.evaluate(()=>{document.querySelector('#head').style.height='6000px';scrollTo(0,0)});
+    await page.locator('.mp-android-overlay').waitFor({state:'detached'});
+    await page.evaluate(()=>document.querySelector('#head').style.height='300px');
+    await page.locator('.mp-android-overlay').waitFor({state:'attached'});
+    assert.equal(await page.locator('.mp-android-overlay').textContent(),'Hello');
     await page.evaluate(()=>document.querySelector('canvas').remove());
     await page.locator('.mp-android-overlay').waitFor({state:'detached'});
     const full=await page.evaluate(async()=>{

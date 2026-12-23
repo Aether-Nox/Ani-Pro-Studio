@@ -7,6 +7,7 @@ const shared = new Set(['cloudfront.net','amazonaws.com','github.io','akamaihd.n
 const standard = new Set(json('domains.json').domains);
 const domains = new Set();
 const exceptions = new Set();
+const trackers = new Set();
 const scoped = new Set();
 const permitted = new Set(['urlFilter','resourceTypes','excludedResourceTypes','initiatorDomains','excludedInitiatorDomains','domainType','requestDomains','excludedRequestDomains']);
 for (const name of ['easylist','easyprivacy','ublock','annoyances_mobile']) {
@@ -20,6 +21,7 @@ for (const name of ['easylist','easyprivacy','ublock','annoyances_mobile']) {
     }
     if (!match || action.type !== 'block' || Object.keys(c).some(k => !permitted.has(k))) continue;
     const host = match[1].toLowerCase(), path = match[2].toLowerCase();
+    if (name==='easyprivacy' && path==='^' && !shared.has(host)) trackers.add(host);
     if (shared.has(host) || c.domainType === 'firstParty' || /[\t\n\r|]/.test(path)) continue;
     if (path === '^' && Object.keys(c).every(k => k === 'urlFilter' || k === 'domainType')) {
       domains.add(host);
@@ -51,6 +53,7 @@ const assets = {
   'cosmetics.json':'{\n'+cosmeticRows.join(',\n')+'\n}',
   'brave.txt':lines(json('brave.json').hosts),
   'domains.txt':lines(domains),
+  'trackers.txt':lines(trackers),
   'standard.txt':lines(standard),
   'scoped.tsv':lines([...scoped].filter(row => !exceptions.has(row.split('\t')[0]))),
   'hosts.txt':lines(json('pro/hosts.json')),

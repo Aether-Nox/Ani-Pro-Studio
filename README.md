@@ -1,14 +1,14 @@
-# Manga Pro 18.2.5 · ARC 3.0, ARC 2.0 and MANA
+# Manga Pro 18.2.6 · ARC 3.0, ARC 2.0 and MANA
 
 Manga Pro translates artwork and can show live subtitles for web video. It uses your Gemini credentials. This repository includes the browser bundles and the packaged extension. Older update notes and saved test logs describe earlier releases.
 
 [Project directory](PROJECT.md) · [Release guide](release/README.md)
 
-## Shield 3.0
+## Shield 3.1
 
-Choose **Standard**, **Pro** or **Fortress** from Shield. Fortress adds navigation protection and supplemental Brave domains. Use site compatibility for sign-in trouble or pause Shield on the site. See the [Shield guide](docs/guides/SHIELD3.md) and [test results](docs/results/SHIELD3.md).
+Open **Ink Control Center → Ad blocker** above Experimentation. The dashboard includes the Shield 3.0 fallback, memory profiles, six site controls and local diagnostics. Choose **Standard**, **Pro** or **Fortress** from Shield. Fortress adds navigation protection and supplemental Brave domains. Use site compatibility for sign-in trouble or pause Shield on the site. See the [Shield guide](docs/guides/SHIELD31.md) and [test results](docs/results/SHIELD31.md).
 
-The [Android APK](release/android/Manga-Pro-Shield-3.0.apk) includes Ink v18. Open a chapter, tap **Tr** and choose **Translate full chapter**. The [mobile extension](release/mobile/Manga-Pro-Mobile.crx) requires a browser that accepts local Chromium extensions.
+The [Android APK](release/android/Manga-Pro-Shield-3.1.apk) includes Ink v18. Open a chapter, tap the **Translate** icon and choose **Translate full chapter**. The [mobile extension](release/mobile/Manga-Pro-Mobile.crx) requires a browser that accepts local Chromium extensions.
 
 ## Choosing a translation engine
 

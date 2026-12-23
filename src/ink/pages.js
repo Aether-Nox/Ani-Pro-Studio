@@ -160,6 +160,64 @@
       if(code==='18'){
         const gpu=add('a',nav,'i-gpu','GPU settings');gpu.href='gpu.html';icon(gpu,'chip');
       }
+      if(code==='18'){
+        const shieldTab=add('button',nav,'','Ad blocker');
+        shieldTab.type='button';shieldTab.dataset.tab='ink-shield';icon(shieldTab,'shield');
+        const pane=add('section',q('main'),'section');
+        pane.id='ink-shield';
+        const frame=add('iframe',pane,'');
+        frame.title='Shield protection and diagnostics';
+        frame.style.cssText='display:block;border:none;width:100%;max-width:100%;height:max(245px,calc(100dvh - 168px));border-radius:16px';
+        shieldTab.onclick=()=>{
+          for(const b of nav.querySelectorAll('button[data-tab]'))b.setAttribute('aria-selected',String(b===shieldTab));
+          for(const p of document.querySelectorAll('main .section'))p.classList.toggle('active',p===pane);
+          if(!frame.hasAttribute('src'))frame.src=chrome.runtime.getURL('shield/control.html')+'?tab='+sourceTab;
+          window.scrollTo(0,0);
+        };
+        addEventListener('message',e=>{
+          if(e.source===frame.contentWindow&&e.origin===location.origin&&e.data==='inkShieldClose')nav.querySelector('[data-tab=dashboard]').click();
+        },{signal:events.signal});
+        // Keep the selected section visible when the sidebar becomes a scrolling tab row.
+        const positionTab=()=>{
+          if(shieldTab.getAttribute('aria-selected')!=='true'||nav.scrollWidth<=nav.clientWidth)return;
+          const parent=nav.getBoundingClientRect(),button=shieldTab.getBoundingClientRect();
+          nav.scrollLeft+=button.left+button.width/2-parent.left-parent.width/2;
+        };
+        const navSize=new ResizeObserver(positionTab);
+        navSize.observe(nav);
+        moves.push(()=>navSize.disconnect());
+        let sourceTab=0;
+        const syncShield=()=>{
+          const doc=frame.contentDocument,root=doc?.querySelector('#shieldCenter');
+          if(!root)return;
+          const ink=getComputedStyle(body),dark=body.dataset.inkScheme==='dark';
+          for(const [name,value] of Object.entries({paper:'paper',card:'surface',edge:'line',text:'ink',muted:'muted',accent:'red',wash:'hover',ok:'complete'})){
+            root.style.setProperty('--'+name,ink.getPropertyValue('--'+value));
+          }
+          root.style.colorScheme=dark?'dark':'light';
+          const css=doc.getElementById('ink-layout')||doc.createElement('style');
+          css.id='ink-layout';
+          css.textContent='#shieldCenter .scores{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:580px){#shieldCenter .scores{grid-template-columns:repeat(2,minmax(0,1fr))}}#shieldCenter .shell{padding-top:8px}#shieldCenter{font-family:system-ui,sans-serif}';
+          if(!css.isConnected)doc.head.append(css);
+        };
+        const appearance=new MutationObserver(syncShield);
+        appearance.observe(body,{attributes:true,attributeFilter:['data-ink-scheme','data-ink-scene']});
+        frame.addEventListener('load',syncShield,{signal:events.signal});
+        moves.push(()=>appearance.disconnect());
+        chrome.tabs.getCurrent().then(async t=>{
+          if(!t?.id)return;
+          const key='openShield:'+t.id;
+          const link=(await chrome.storage.session.get(key))[key];
+          if(!link)return;
+          await chrome.storage.session.remove(key);
+          if(!events.signal.aborted && Date.now()-link.at<30000){
+            sourceTab=Number(link.source)||0;
+            shieldTab.click();
+          }
+        }).catch(()=>{});
+
+        moves.push(()=>{pane.remove();shieldTab.remove()});
+      }
       // The experiment flag is never read from an imported local preference.
       const trial=add('button',nav,'','Experimentation');
       trial.type='button';trial.dataset.tab='ink-trial';icon(trial,'flask');
@@ -363,7 +421,10 @@
     }
   }
   document.documentElement.style.visibility='hidden';
+  const setProfile=p=>{document.documentElement.dataset.shieldProfile=p?.legacy?'performance':p?.memory||'balanced'};
+  chrome.storage.local.get('inkShield').then(s=>setProfile(s.inkShield?.prefs)).catch(()=>{});
   chrome.storage.onChanged.addListener((values,area)=>{
+    if(area==="local"&&values.inkShield)setProfile(values.inkShield.newValue?.prefs);
     if(area==='session'&&values.inkExperiment){
       changed=true;set(values.inkExperiment.newValue);
     }

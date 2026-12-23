@@ -37,7 +37,8 @@ def verify(tag, expected_hash=None):
                 if name.endswith('.html'):
                     for target in re.findall(r'(?:src|href)="([^"]+)"', payload.decode('utf8')):
                         if not target.startswith(('https:', '#')):
-                            assert target in expected, target
+                            from pathlib import PurePosixPath
+                            assert str(PurePosixPath(name).parent / target) in expected, target
         manifest = json.loads(z.read('manifest.json'))
         assert manifest['version'] == (tag or '18.2.6')
         print(manifest['version'], len(members), 'files verified', fingerprint)

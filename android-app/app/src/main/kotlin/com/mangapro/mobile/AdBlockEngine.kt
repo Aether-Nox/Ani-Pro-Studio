@@ -12,6 +12,35 @@ class AdBlockEngine(private val context: Context) {
     @Volatile var compatible = false
     fun strict(host: String?) = active(host) && fortress && !compatible
     val blocked = java.util.concurrent.atomic.AtomicLong()
+    val trackers = java.util.concurrent.atomic.AtomicLong()
+    val paths = java.util.concurrent.atomic.AtomicLong()
+    val substitutions = java.util.concurrent.atomic.AtomicLong()
+    // Drop the owner, never mutate data that interceptors are still reading.
+    private inner class PageData {
+        val trackerIndex by lazy { FilterIndex(readAssetBytes("shield/trackers.txt")) }
+        val scoped by lazy { NetworkFilters(FilterIndex(byteArrayOf()), FilterIndex(readAssetBytes("shield/scoped.tsv"))) }
+        val scriptletTemplate by lazy { readAssetText("shield/scriptlets.js") }
+        val scriptletArgs by lazy { FilterIndex(readAssetBytes("shield/scriptlet-args.json"), true) }
+        val cosmeticIndex by lazy { FilterIndex(readAssetBytes("shield/cosmetics.json"), true) }
+        val proceduralByDomain by lazy { FilterIndex(readAssetBytes("shield/procedural.json"), true) }
+    }
+    @Volatile private var pageData = PageData()
+    fun dropPageData() {
+        pageData = PageData()
+        trim()
+    }
+
+    private val trackerIndex get() = pageData.trackerIndex
+    private val recentSites = LinkedHashMap<String, Long>(32,0.75f,true)
+    fun siteBlocks(site:String?) = synchronized(recentSites) { recentSites[site] ?: 0L }
+    private fun record(host: String, page: String, firstParty: Boolean = false) {
+        synchronized(recentSites) {
+            recentSites[page] = (recentSites[page] ?: 0L) + 1
+            if (recentSites.size > 64) recentSites.remove(recentSites.keys.first())
+        }
+        blocked.incrementAndGet()
+        if (!firstParty && ShieldIndex.fallback(trackerIndex,host)) trackers.incrementAndGet()
+    }
     val fortressJs by lazy { readAssetText("shield/sites.js") + "\n" + readAssetText("shield/fortress.js") }
     @Volatile internal var config = ShieldConfig(JSONObject())
     @Volatile var temporary: String? = null
@@ -53,7 +82,7 @@ class AdBlockEngine(private val context: Context) {
 
     private val filters by lazy { DomainMatcher { readAssetBytes("shield/domains.txt").also { check(it.size > 50000) } } }
     private val standard by lazy { DomainMatcher { readAssetBytes("shield/standard.txt").also { check(it.size > 50000) } } }
-    private val scoped by lazy { NetworkFilters(FilterIndex(byteArrayOf()), FilterIndex(readAssetBytes("shield/scoped.tsv"))) }
+    private val scoped get() = pageData.scoped
 
     fun filterCount(): Int {
         if (!enabled || !ready) return 0
@@ -85,8 +114,8 @@ class AdBlockEngine(private val context: Context) {
     private val noopBytes: ByteArray by lazy { readAssetBytes("shield/noop.js") }
     val defuseJs: String by lazy { readAssetText("shield/defuse.js") }
     val pageJs: String by lazy { readAssetText("shield/page.js") }
-    private val scriptletTemplate by lazy { readAssetText("shield/scriptlets.js") }
-    private val scriptletArgs by lazy { FilterIndex(readAssetBytes("shield/scriptlet-args.json"), true) }
+    private val scriptletTemplate get() = pageData.scriptletTemplate
+    private val scriptletArgs get() = pageData.scriptletArgs
 
     fun scriptletsFor(host: String): String {
         if (!proMode || config.off(host, "scriptlets") || !hasScriptlets(host)) return ""
@@ -99,8 +128,8 @@ class AdBlockEngine(private val context: Context) {
         return scriptletTemplate.replace("/*host-table*/{}", entries.toString())
     }
 
-    private val cosmeticIndex by lazy { FilterIndex(readAssetBytes("shield/cosmetics.json"), true) }
-    private val proceduralByDomain by lazy { FilterIndex(readAssetBytes("shield/procedural.json"), true) }
+    private val cosmeticIndex get() = pageData.cosmeticIndex
+    private val proceduralByDomain get() = pageData.proceduralByDomain
 
     private val firstPartyAdPaths = listOf(
         "/popunder", "/popads", "/adserver/", "/pagead/", "/doubleclick/", "/adsystem/"
@@ -115,11 +144,26 @@ class AdBlockEngine(private val context: Context) {
     fun loadDomains() {
         hosts = FilterIndex(readAssetBytes("shield/hosts.txt"))
         check(hosts.size > 0)
-        if (enabled) {
+        if (enabled && config.memory != "eco") warmProfile()
+        ready = true
+    }
+
+    fun warmProfile() {
+        if (!enabled) return
+        if(config.native && !ShieldIndex.qualified) ShieldIndex.qualify(readAssetBytes("shield/standard.txt"))
+        if(config.memory == "performance") {
+            filters.warm(config.native)
+            standard.warm(config.native)
+            brave.warm(config.native)
+            scoped
+            cosmeticIndex
+            proceduralByDomain
+            scriptletArgs
+            trackerIndex
+        } else if(config.memory != "eco") {
             (if (proMode) filters else standard).warm(config.native)
             if (fortress) brave.warm(config.native)
         }
-        ready = true
     }
 
     fun intercept(url: String, pageHost: String?, destination: String): WebResourceResponse? =
@@ -170,6 +214,7 @@ class AdBlockEngine(private val context: Context) {
             firstPartyBaitContains.any { path.contains(it) }
         )
         if (thirdPartyBait || firstPartyBait) {
+            substitutions.incrementAndGet()
             return WebResourceResponse("application/javascript", "utf-8", ByteArrayInputStream(noopBytes))
         }
 
@@ -178,7 +223,8 @@ class AdBlockEngine(private val context: Context) {
             (type == "script" || type == "sub_frame" || type == "xmlhttprequest") &&
             firstPartyAdPaths.any { path.contains(it) }
         if (firstPartyAd) {
-            blocked.incrementAndGet()
+            paths.incrementAndGet()
+            record(host,page,true)
             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
         }
 
@@ -189,7 +235,7 @@ class AdBlockEngine(private val context: Context) {
                 (type == "script" || type == "xmlhttprequest" || type == "ping") &&
                 brave.matches(host, cfg.native))
         ) return null
-        blocked.incrementAndGet()
+        record(host,page)
         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
     }
 
@@ -212,11 +258,11 @@ class AdBlockEngine(private val context: Context) {
         val action = match(host, cfg)
         if (action < 0) return false
         if (action > 0) {
-            blocked.incrementAndGet()
+            record(host,page)
             return true
         }
         if (isStrict && !cfg.off(page, "brave") && brave.matches(host, cfg.native)) {
-            blocked.incrementAndGet()
+            record(host,page)
             return true
         }
         return false
@@ -228,16 +274,20 @@ class AdBlockEngine(private val context: Context) {
         val selectors = mutableListOf<String>()
         val styles = mutableListOf<String>()
         val proc = JSONArray()
+        val cssEnabled = !config.off(host,"cosmetic")
+        val proceduresEnabled = !config.off(host,"procedural")
+        if(!cssEnabled && !proceduresEnabled) return ""
+        val pageRules=pageData
         for (i in 0..(parts.size - 2).coerceAtLeast(0)) {
             val d = parts.subList(i, parts.size).joinToString(".")
-            val row = if (config.off(host, "cosmetic")) null else cosmeticIndex.values(d).firstOrNull()?.let { JSONArray(it) }
+            val row = if (!cssEnabled) null else pageRules.cosmeticIndex.values(d).firstOrNull()?.let { JSONArray(it) }
             row?.optJSONArray(0)?.let { arr ->
                 for (j in 0 until arr.length()) selectors.add(arr.getString(j))
             }
             row?.optJSONArray(1)?.let { arr ->
                 for (j in 0 until arr.length()) styles.add(arr.getString(j))
             }
-            if (!config.off(host, "procedural")) proceduralByDomain.values(d).firstOrNull()?.let { JSONArray(it) }?.let { arr ->
+            if (proceduresEnabled) pageRules.proceduralByDomain.values(d).firstOrNull()?.let { JSONArray(it) }?.let { arr ->
                 for (j in 0 until arr.length()) proc.put(arr.get(j))
             }
         }

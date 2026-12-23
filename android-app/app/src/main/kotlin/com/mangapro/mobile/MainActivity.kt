@@ -1,5 +1,6 @@
 package com.mangapro.mobile
 
+import com.mangapro.mobile.ReaderChrome.Glyph
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.ClipData
@@ -39,6 +40,13 @@ import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 
 class MainActivity : AppCompatActivity() {
+    // Only the main thread creates or destroys Android WebViews. A second
+    // activity or a pending popup can share Chromium's renderer.
+    private companion object {
+        var activityCount = 0
+        var popupViews = 0
+    }
+    private var lastRenderer: androidx.webkit.WebViewRenderProcess? = null
     private val groups = mutableListOf<TabGroup>()
     private var activeGroup: TabGroup? = null
     private var activeTab: TabSession? = null
@@ -52,11 +60,37 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shieldBtn: Button
     private lateinit var shield: AdBlockEngine
     private lateinit var layout: LinearLayout
+    private lateinit var addressFrame: LinearLayout
+    private lateinit var translateBtn: Button
+    private lateinit var settingsBtn: Button
+    private lateinit var homeBtn: Button
+    private lateinit var loading: ProgressBar
+    private var showingProgress=false
     private lateinit var bar: LinearLayout
     private lateinit var contentFrame: FrameLayout
     private lateinit var emptyTabHint: TextView
     private lateinit var bottomStrip: BottomTabStrip
     private lateinit var engine: InkEngine
+    private var inkRetired = false
+    private val inkShown get() = ::engine.isInitialized && !inkRetired && engine.view.isShown
+    private var pendingInk: (() -> Unit)? = null
+    private var pressureUntil = 0L
+    private fun ensureInk() {
+        if (::engine.isInitialized && !inkRetired) return
+        inkRetired = false
+        engine = InkEngine(this, inkChrome(), ::onInkRequest)
+        engine.view.visibility = View.GONE
+        layout.addView(engine.view)
+    }
+
+    private fun deferInk(action: () -> Unit): Boolean {
+        ensureInk()
+        if (engine.ready) return false
+        val id = epoch
+        pendingInk = { if (id == epoch && !isDestroyed) action() }
+        return true
+    }
+
 
     private var darkReader = false
     private var loaded = false
@@ -145,6 +179,7 @@ class MainActivity : AppCompatActivity() {
                 toast("Tab limit (${TabPoolPolicy.MAX_TABS}) reached; closed oldest tab")
             }
         }
+        if (group !in groups) groups.add(group)
         val tab = TabSession(
             groupId = group.id,
             navigation = NavigationPolicy { it in suffixes }
@@ -159,7 +194,14 @@ class MainActivity : AppCompatActivity() {
         wv.url?.takeIf { it.startsWith("https://") }?.let { tab.url = it }
         wv.title?.takeIf { it.isNotBlank() }?.let { tab.title = it.take(48) }
         val bundle = Bundle()
-        if (wv.saveState(bundle) != null) tab.savedState = bundle
+        tab.savedState = runCatching {
+            if (wv.saveState(bundle) == null) return@runCatching null
+            val parcel = android.os.Parcel.obtain()
+            try {
+                parcel.writeBundle(bundle)
+                bundle.takeIf { parcel.dataSize() <= 256 * 1024 }
+            } finally { parcel.recycle() }
+        }.getOrNull()
     }
 
     private fun removeTabScripts(tab: TabSession) {
@@ -170,16 +212,22 @@ class MainActivity : AppCompatActivity() {
         tab.docStartHandlers.clear()
     }
 
-    private fun hibernateTab(tab: TabSession, dropSavedState: Boolean = false) {
+    private fun hibernateTab(tab: TabSession, dropSavedState: Boolean = false, dead: Boolean = false) {
         val wv = tab.webView
         if (wv != null) {
-            saveTabSnapshot(tab)
-            removeTabScripts(tab)
-            wv.onPause()
-            wv.stopLoading()
+            if (!dead) {
+                if(dropSavedState) tab.scrollY = wv.scrollY else saveTabSnapshot(tab)
+                removeTabScripts(tab)
+                wv.onPause()
+                wv.stopLoading()
+            } else {
+                tab.docStartHandlers.clear()
+                tab.earlyHandler = null
+                tab.earlyHost = null
+            }
+            tab.webView = null
             contentFrame.removeView(wv)
             wv.destroy()
-            tab.webView = null
             tab.captureAllowed = false
         }
         if (dropSavedState) tab.savedState = null
@@ -195,7 +243,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun hibernateAllTabs(dropSavedState: Boolean = false) {
         for (tab in allTabs()) hibernateTab(tab, dropSavedState)
-        shield.trim()
+        shield.dropPageData()
         spareBitmap?.recycle()
         spareBitmap = null
         renderTabStrip()
@@ -219,9 +267,10 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            visibility = if (tab === activeTab && !engine.view.isShown) View.VISIBLE else View.GONE
+            visibility = if (tab === activeTab && !inkShown) View.VISIBLE else View.GONE
         }
         tab.webView = wv
+        wv.setOnScrollChangeListener { _, _, y, _, _ -> if (tab.webView === wv) tab.scrollY = y }
         contentFrame.addView(wv)
         syncDocumentStartShieldForTab(tab)
         return wv
@@ -235,7 +284,6 @@ class MainActivity : AppCompatActivity() {
             captionJob?.cancel()
             filtering?.cancel()
             if (prev != null) {
-                saveTabSnapshot(prev)
                 prev.webView?.onPause()
                 prev.webView?.visibility = View.GONE
             }
@@ -254,7 +302,8 @@ class MainActivity : AppCompatActivity() {
 
         if (tab.url.isEmpty()) {
             emptyTabHint.visibility = View.VISIBLE
-            urlBar.setText("")
+            showAddress(null)
+            loading.progress=0
             if (focusUrlIfBlank) {
                 urlBar.requestFocus()
                 getSystemService(InputMethodManager::class.java)
@@ -270,22 +319,111 @@ class MainActivity : AppCompatActivity() {
                 tab.pendingRestoreScrollY = tab.scrollY
                 val state = tab.savedState
                 tab.savedState = null
-                val restored = state != null && wv.restoreState(state) != null
+                prepareScriptletsForTab(tab, Uri.parse(tab.url))
+                val restored = state != null && runCatching { wv.restoreState(state) != null }.getOrDefault(false)
                 if (!restored) {
-                    prepareScriptletsForTab(tab, Uri.parse(tab.url))
                     wv.loadUrl(tab.url)
                 }
             }
-            urlBar.setText(tab.url)
+            showAddress(tab.url)
+            loading.progress = wv.progress.takeIf { it < 100 } ?: 0
         }
 
         enforceLiveCap(tab)
-        shieldBtn.text = modeName()
-        engine.send(ink("mode").put("mode", modeName()))
+        releaseLater()
+        refreshShield()
+        if (::engine.isInitialized && !inkRetired) engine.send(ink("mode").put("mode", modeName()))
         renderTabStrip()
     }
 
+    private fun releasableRenderer(view:WebView?): androidx.webkit.WebViewRenderProcess? {
+        if (view == null || shield.config.legacy || activityCount != 1 || popupViews != 0) return null
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_TERMINATE) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_RENDERER)) return null
+        return runCatching { WebViewCompat.getWebViewRenderProcess(view) }.getOrNull()
+    }
+
+    // A fresh home is safe only after the last tab has gone and both sides
+    // of the private port agree that Ink is idle. Never terminate a shared renderer.
+    private fun finishReaderSession() {
+        if (activeTab != null || allTabs().isNotEmpty()) { lastRenderer=null; return }
+        shield.temporary = null
+        shield.compatible = false
+        shield.pausedHost = null
+        emptyTabHint.visibility = View.GONE
+        renderTabStrip()
+        val id = epoch
+        fun current() = !isDestroyed && !isFinishing && activeTab == null && epoch == id
+        fun canRelease() = current() && !inkShown && !centerOpen && pendingInk == null &&
+            chooser == null && pendingExport == null && packNonce == null &&
+            batch?.isCompleted != false && captionJob?.isCompleted != false
+        val reader = lastRenderer
+        lastRenderer = null
+        if (!::engine.isInitialized || inkRetired) {
+            // Direct shared URL launch, without a workspace. All site views are gone.
+            if(reader != null && canRelease() && activityCount==1 && popupViews==0 &&
+                runCatching { reader.terminate() }.getOrDefault(false)) {
+                layout.postDelayed({ if(current()) showInk(true,true) },100)
+            } else showInk(true,true)
+            return
+        }
+        if (!canRelease() || !engine.ready || releasableRenderer(engine.view)==null) {
+            showInk(true,true)
+            return
+        }
+        val target = engine
+        var settled = false
+        val timeout = Runnable {
+            if (!settled && current()) {
+                settled = true
+                showInk(true,true)
+            }
+        }
+        layout.postDelayed(timeout,250)
+        target.view.evaluateJavascript("window.inkIdleHome?.() ?? null") { raw ->
+            if (settled || !current()) return@evaluateJavascript
+            settled = true
+            layout.removeCallbacks(timeout)
+            val address = runCatching { JSONArray("[$raw]").get(0) as? String }.getOrNull()
+            val renderer = if (target === engine && !inkRetired) releasableRenderer(target.view) else null
+            if (address == null || renderer == null || !canRelease() || !target.ready) {
+                showInk(true,true)
+                return@evaluateJavascript
+            }
+            layout.removeView(target.view)
+            target.destroy()
+            inkRetired = true
+            // The last app-owned WebView has now been destroyed. A provider
+            // can keep the unused renderer warm even after every view closes.
+            runCatching { renderer.terminate() }
+            // Let WebView finish detaching the last document before creating the home.
+            layout.postDelayed({
+                if (current() && inkRetired) {
+                    showInk(true,true)
+                    if(address.isNotEmpty()) {
+                        val resume = pendingInk
+                        pendingInk = {
+                            resume?.invoke()
+                            if (current()) engine.send(ink("address").put("text",address))
+                        }
+                    }
+                }
+            },100)
+        }
+    }
+
+    // Final close only. Keep the browser cache warm for future visits.
+    private fun releaseReaderMemory() {
+        lastRenderer = if (!::engine.isInitialized || inkRetired) releasableRenderer(browser) else null
+        releaseJob?.cancel()
+        releaseJob = null
+        spareBitmap?.recycle()
+        spareBitmap = null
+        shield.dropPageData()
+    }
+
     private fun closeTab(tab: TabSession, autoNavigate: Boolean = true) {
+        if (autoNavigate && allTabs().size == 1) releaseReaderMemory()
         val wasActive = tab === activeTab
         if (wasActive) {
             epoch++
@@ -316,7 +454,7 @@ class MainActivity : AppCompatActivity() {
                 shield.compatible = false
                 shield.temporary = null
                 urlBar.setText("")
-                showInk(true, true)
+                finishReaderSession()
             }
         } else {
             renderTabStrip()
@@ -324,6 +462,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closeGroup(group: TabGroup) {
+        if (groups.all { it === group || it.tabs.isEmpty() }) releaseReaderMemory()
         val affectedActive = activeTab?.groupId == group.id
         if (affectedActive) {
             epoch++
@@ -338,13 +477,23 @@ class MainActivity : AppCompatActivity() {
         if (activeGroup === group) activeGroup = groups.firstOrNull()
         if (affectedActive) {
             val next = allTabs().maxByOrNull { it.lastUsedAt }
-            if (next != null) selectTab(next) else showInk(true, true)
+            if (next != null) selectTab(next) else finishReaderSession()
         } else {
             renderTabStrip()
         }
     }
 
+    private fun confirmCloseAll() {
+        if (allTabs().size <= 1) closeAllTabsAndFreeMemory() else {
+            AlertDialog.Builder(this).setTitle("Close all ${allTabs().size} tabs?")
+                .setMessage("This closes every group. Unsaved changes on websites will be lost.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Close all") { _, _ -> closeAllTabsAndFreeMemory() }.show()
+        }
+    }
+
     private fun closeAllTabsAndFreeMemory() {
+        releaseReaderMemory()
         epoch++
         batch?.cancel()
         captionJob?.cancel()
@@ -356,13 +505,8 @@ class MainActivity : AppCompatActivity() {
         shield.temporary = null
         shield.pausedHost = null
         shield.compatible = false
-        shield.trim()
-        spareBitmap?.recycle()
-        spareBitmap = null
         urlBar.setText("")
-        emptyTabHint.visibility = View.GONE
-        renderTabStrip()
-        showInk(true, true)
+        finishReaderSession()
     }
 
     private fun renderTabStrip() {
@@ -373,6 +517,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        activityCount++
         shield = AdBlockEngine(this)
         shield.config = ShieldConfig.read(prefs)
         shield.enabled = prefs.getBoolean("enabled", true)
@@ -389,67 +534,101 @@ class MainActivity : AppCompatActivity() {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
-        bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(12, 12, 12, 12)
+        val style = ReaderChrome(this, false)
+        bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(style.dp(3),style.dp(4),style.dp(3),style.dp(4))
         }
-
+        bar.addView(row)
+        loading = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            isIndeterminate = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        bar.addView(loading,LinearLayout.LayoutParams(-1,style.dp(2)))
+        addressFrame = LinearLayout(this).apply {
+            gravity=Gravity.CENTER_VERTICAL
+            layoutParams=LinearLayout.LayoutParams(0,style.dp(44),1f)
+        }
         urlBar = EditText(this).apply {
             hint = "Search or address"
             textSize = 14f
             setSelectAllOnFocus(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine(true)
+            background = null
+            setPadding(style.dp(12),0,style.dp(4),0)
             imeOptions = EditorInfo.IME_ACTION_GO
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0,-1,1f)
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO) { loadInput(text.toString()); true } else false
             }
         }
         shieldBtn = Button(this).apply {
             text = modeName()
+            setSingleLine(true)
+            isAllCaps = false
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textSize = 11f
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            stateListAnimator = null
+            setPadding(style.dp(7),0,style.dp(12),0)
+            compoundDrawablePadding=style.dp(3)
+            layoutParams = LinearLayout.LayoutParams(-2,-1)
             setOnClickListener { chooseShield() }
         }
-        val translateBtn = Button(this).apply {
-            text = "Tr"
+        addressFrame.addView(urlBar)
+        addressFrame.addView(shieldBtn)
+        translateBtn = Button(this).apply {
             contentDescription = "Translate full chapter, visible panels or stop"
             setOnClickListener {
                 if (batch?.isActive == true) { batch?.cancel(); toast("Translation stopped") }
                 else if (browser == null) toast("Open a webpage first")
-                else AlertDialog.Builder(this@MainActivity).setTitle("Translate with v18")
-                    .setItems(arrayOf("Translate full chapter", "Translate visible panels", "Import loaded pages into Ink")) { _, choice ->
-                        when (choice) {
-                            0 -> confirmFull()
-                            1 -> startBatch()
-                            2 -> startBatch(true)
-                        }
-                    }.show()
+                else ReaderChrome(this@MainActivity,darkReader).sheet("Translate","INK   /   V18",listOf(
+                    "Translate full chapter" to Glyph.TRANSLATE,
+                    "Translate visible panels" to Glyph.AREA,
+                    "Import loaded pages into Ink" to Glyph.PAGES
+                )) { choice ->
+                    when(choice) {
+                        0 -> confirmFull()
+                        1 -> startBatch()
+                        2 -> startBatch(true)
+                    }
+                }
             }
         }
-        val settingsBtn = Button(this).apply {
-            text = "•••"
+        settingsBtn = Button(this).apply {
             contentDescription = "Reader menu"
             setOnClickListener { menu() }
         }
-        val homeBtn = Button(this).apply {
-            text = "⌂"
-            textSize = 22f
+        homeBtn = Button(this).apply {
             contentDescription = "Ink home"
             setOnClickListener { batch?.cancel(); showInk(true, true) }
         }
-        for (button in listOf(homeBtn, shieldBtn, translateBtn, settingsBtn)) {
-            button.isAllCaps = false
-            button.setTextColor(Color.rgb(199, 77, 47))
-            button.setBackgroundResource(android.R.drawable.list_selector_background)
-            button.minWidth = (48 * resources.displayMetrics.density).toInt()
-            button.minimumWidth = button.minWidth
-            button.setPadding(12, 0, 12, 0)
+        row.addView(homeBtn)
+        row.addView(addressFrame)
+        row.addView(translateBtn)
+        row.addView(settingsBtn)
+        urlBar.setOnFocusChangeListener { _, focused ->
+            shieldBtn.visibility = if(focused) View.GONE else View.VISIBLE
+            if (focused) {
+                showingProgress=false
+                urlBar.setText(lastPage.orEmpty())
+                urlBar.selectAll()
+            } else if(!focused && !showingProgress) showAddress(lastPage)
         }
-        bar.addView(homeBtn); bar.addView(urlBar); bar.addView(shieldBtn); bar.addView(translateBtn); bar.addView(settingsBtn)
-
         emptyTabHint = TextView(this).apply {
-            text = "New tab · Enter an address or search above"
-            textSize = 14f
+            text = "Search or enter a website above"
+            textSize = 15f
+            setPadding(style.dp(16),0,style.dp(16),0)
+            setOnClickListener {
+                urlBar.requestFocus()
+                getSystemService(InputMethodManager::class.java)?.showSoftInput(urlBar,InputMethodManager.SHOW_IMPLICIT)
+            }
             gravity = Gravity.CENTER
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
@@ -481,16 +660,19 @@ class MainActivity : AppCompatActivity() {
         root.addView(bar)
         root.addView(contentFrame)
         root.addView(bottomStrip)
-        engine = InkEngine(this, inkChrome(), ::onInkRequest)
-        root.addView(engine.view)
         layout = root
         setContentView(root)
-        updateAppearance(false)
+        updateAppearance(prefs.getBoolean("readerDark",false))
 
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = back()
         })
-        showInk(true)
+        val direct = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.dataString
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        }
+        if (direct == null || !(direct.startsWith("https://") || direct.startsWith("http://"))) showInk(true)
         urlBar.isEnabled = false
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
@@ -498,17 +680,18 @@ class MainActivity : AppCompatActivity() {
                     shield.loadDomains()
                     shield.pageJs
                     shield.defuseJs
-                    if (shield.config.native) ShieldIndex.available()
+                    if (shield.config.memory == "performance") shield.modernJs
                     if (shield.fortress && shield.config.legacy) shield.fortressJs
                 }.isSuccess
             }
             if (!loaded) toast("Filters unavailable. Browsing without protection.")
             else syncDocumentStartShieldAll()
             urlBar.isEnabled = true
-            shieldBtn.text = modeName()
+            refreshShield()
             this@MainActivity.loaded = true
-            engine.send(ink("mode").put("mode", modeName()))
+            if (::engine.isInitialized && !inkRetired) engine.send(ink("mode").put("mode", modeName()))
             queued?.let { loadInput(it); queued = null } ?: handleIntent(intent)
+            if (activeTab == null && !inkShown) showInk(true)
         }
     }
 
@@ -564,7 +747,7 @@ class MainActivity : AppCompatActivity() {
             hibernateBackgroundTabs(dropSavedState = false)
             toast("Background tabs hibernated")
         })
-        entries.add("Close all tabs & free memory" to { closeAllTabsAndFreeMemory() })
+        entries.add("Close all tabs & free memory" to { confirmCloseAll() })
 
         AlertDialog.Builder(this)
             .setTitle("All Tabs (${allTabs().size}) · ● Live  ○ Hibernated")
@@ -719,7 +902,7 @@ class MainActivity : AppCompatActivity() {
                         )
                         groups.add(created)
                         val next = createTab(created)
-                        val wasInk = engine.view.isShown
+                        val wasInk = inkShown
                         selectTab(next)
                         if (wasInk) showInk(false)
                         loadInTab(next, url)
@@ -808,7 +991,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, value:Int) {
+                if (view != null && view === browser) loading.progress = if(value < 100) value else 0
+            }
             override fun onReceivedTitle(view: WebView?, title: String?) {
+                if (view == null || view !== tab.webView) return
                 if (!title.isNullOrBlank()) {
                     tab.title = title.take(48)
                     if (tab.groupId == activeGroup?.id) renderTabStrip()
@@ -823,20 +1010,22 @@ class MainActivity : AppCompatActivity() {
                     // Freeze cross-site redirects on the parent tab for 3s to stop reverse-popunder swaps
                     tab.popupGuardUntil = maxOf(tab.popupGuardUntil, now + 3000L)
                 }
-                if (!isUserGesture || resultMsg == null) return false
+                if (view !== tab.webView || tab !== activeTab || inkShown || !isUserGesture || resultMsg == null) return false
                 val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
                 val child = WebView(this@MainActivity)
+                popupViews++
                 child.settings.apply { allowContentAccess = false; allowFileAccess = false }
                 var closed = false
                 fun closeChild() {
                     if (closed) return
                     closed = true
+                    popupViews--
                     child.stopLoading()
                     child.destroy()
                 }
                 child.webViewClient = object : WebViewClient() {
                     override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
-                        if (!closed) { closed = true; v.destroy() }
+                        if (!closed) { closed = true; popupViews--; v.destroy() }
                         return true
                     }
                     override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
@@ -849,7 +1038,7 @@ class MainActivity : AppCompatActivity() {
                             isStrict = shield.fortress && !tab.compatible,
                             isTempAllow = tab.tempAllowHost == tab.host
                         )
-                        if (!closed && !blockedAd && !tab.popupDialogOpen && req.isForMainFrame &&
+                        if (tab === activeTab && tab.webView === view && !isDestroyed && !inkShown && !closed && !blockedAd && !tab.popupDialogOpen && req.isForMainFrame &&
                             uri.scheme in setOf("http", "https") && uri.host != null && uri.userInfo == null
                         ) {
                             tab.popupDialogOpen = true
@@ -896,7 +1085,7 @@ class MainActivity : AppCompatActivity() {
                     if (tab !== activeTab && external) return true
 
                     // 2. Block main-frame ad/tracker redirects across Standard, Pro & Fortress
-                    if (shieldActive && shield.isBlockedMainFrame(
+                    if (shieldActive && request.method == "GET" && shield.isBlockedMainFrame(
                             url = upgradedUrl,
                             pageHost = tab.host,
                             isPaused = tab.paused,
@@ -908,8 +1097,8 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
 
-                    // 3. Block reverse-popunder tab swaps right after a new tab/window opens (even if hasGesture == true)
-                    if (shieldActive && external && (tab.popupDialogOpen || now < tab.popupGuardUntil)) {
+                    // Preserve genuine external taps and never replay POST requests.
+                    if (shieldActive && request.method == "GET" && !shield.config.off(tab.host,"navigation") && external && !request.hasGesture() && (tab.popupDialogOpen || now < tab.popupGuardUntil)) {
                         if (tab === activeTab && !tab.popupDialogOpen) confirmRedirect(tab, Uri.parse(upgradedUrl))
                         return true
                     }
@@ -956,7 +1145,9 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                if (view == null || view !== tab.webView) return
                 val cleanUrl = url.orEmpty()
+                if (cleanUrl != tab.url) tab.pendingRestoreScrollY = 0
                 tab.url = cleanUrl
                 tab.host = runCatching { Uri.parse(cleanUrl).host?.lowercase() }.getOrNull()
                 tab.tempAllowHost = null
@@ -967,23 +1158,25 @@ class MainActivity : AppCompatActivity() {
                     batch?.cancel()
                     captionJob?.cancel()
                     filtering?.cancel()
-                    shieldBtn.text = modeName()
-                    urlBar.setText(cleanUrl)
+                    refreshShield()
+                    showAddress(cleanUrl)
                 }
                 if (tab.groupId == activeGroup?.id) renderTabStrip()
             }
 
             override fun onPageCommitVisible(view: WebView?, url: String?) {
+                if (view == null || view !== tab.webView) return
                 if (url != view?.url || url?.startsWith("https://") != true) return
                 injectShieldForTab(tab)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (view == null || view !== tab.webView) return
                 if (url != view?.url || url?.startsWith("https://") != true) return
                 injectShieldForTab(tab)
                 view?.evaluateJavascript(readerOverlayJs + "\nwindow.__mpReader?.setDark($darkReader)", null)
                 val restoreY = tab.pendingRestoreScrollY
-                if (restoreY > 0 && view != null) {
+                if (restoreY > 0) {
                     tab.pendingRestoreScrollY = 0
                     view.postDelayed({
                         if (tab.webView === view && view.scrollY == 0) view.scrollTo(0, restoreY)
@@ -995,9 +1188,9 @@ class MainActivity : AppCompatActivity() {
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 if (view !== tab.webView || isDestroyed) return true
                 val now = SystemClock.elapsedRealtime()
-                val retryUrl = tab.url.takeIf { tab === activeTab && !engine.view.isShown && now - tab.lastRecoveryAt > 60000 && it.startsWith("https://") }
+                val retryUrl = tab.url.takeIf { tab === activeTab && !inkShown && now - tab.lastRecoveryAt > 60000 && it.startsWith("https://") }
                 tab.lastRecoveryAt = now
-                hibernateTab(tab, dropSavedState = true)
+                hibernateTab(tab, dropSavedState = true, dead = true)
                 if (tab === activeTab) {
                     epoch++
                     batch?.cancel()
@@ -1007,6 +1200,7 @@ class MainActivity : AppCompatActivity() {
                     if (retryUrl != null) {
                         val wv = ensureTabWebView(tab)
                         wv.visibility = View.VISIBLE
+                        tab.pendingRestoreScrollY = tab.scrollY
                         prepareScriptletsForTab(tab, Uri.parse(retryUrl))
                         wv.loadUrl(retryUrl)
                     } else {
@@ -1069,7 +1263,7 @@ class MainActivity : AppCompatActivity() {
               const h = location.hostname.toLowerCase();
               const matches=arr=>arr.some(site=>site===h||h.endsWith('.'+site));
               if (matches($paused)) return;
-              const inkAndroidPolicy={memory:'$profile',sites:matches($visualOff)?{[h]:{disabled:['cosmetic']}}:{}};
+              const inkAndroidPolicy={permit:'${tab.permitEvent}',memory:'$profile',sites:matches($visualOff)?{[h]:{disabled:['cosmetic']}}:{}};
               const allowPopup=matches($popupOff);
               ${shield.pageJs}
               ;
@@ -1106,9 +1300,7 @@ class MainActivity : AppCompatActivity() {
                     if (!early) {
                         val cfg = shield.config
                         val allowPopup = cfg.off(host, "popup")
-                        if (!cfg.off(host, "cosmetic")) {
-                            add("var inkAndroidPolicy={memory:'${cfg.memory}',sites:{}};\n" + shield.pageJs)
-                        }
+                        add("(()=>{const inkAndroidPolicy={permit:'${tab.permitEvent}',muted:${cfg.off(host,"cosmetic")},memory:'${cfg.memory}',sites:{}};\n" + shield.pageJs + "\n})();")
                         if (shield.fortress && !tab.compatible && !cfg.off(host, "navigation")) {
                             add(if (cfg.legacy) shield.fortressJs else if (allowPopup) shield.navJs else shield.modernJs)
                         }
@@ -1195,7 +1387,7 @@ class MainActivity : AppCompatActivity() {
                 Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
             }
         } finally {
-            if (!isDestroyed && !shield.config.legacy && shield.config.memory != "eco" && bitmap.byteCount <= 4194304 && spareBitmap == null) {
+            if (!isDestroyed && browser === target && SystemClock.elapsedRealtime() >= pressureUntil && !shield.config.legacy && shield.config.memory != "eco" && bitmap.byteCount <= 4194304 && spareBitmap == null) {
                 bitmap.eraseColor(0)
                 spareBitmap = bitmap
             } else bitmap.recycle()
@@ -1215,13 +1407,14 @@ class MainActivity : AppCompatActivity() {
         val id = epoch
         val page = wv.url
         AlertDialog.Builder(this).setTitle("Translate full chapter?")
-            .setMessage("Scroll through this page and send detected panels to Gemini. API charges apply. Stay here until it finishes. Restricted images require separate crop permission. Tap Tr to stop.")
+            .setMessage("Scroll through this page and send detected panels to Gemini. API charges apply. Stay here until it finishes. Restricted images require separate crop permission. Tap the stop icon to cancel.")
             .setPositiveButton("Translate") { _, _ ->
                 wv.postDelayed({ if (!isDestroyed && wv === browser && page == wv.url && epoch == id && wv.isShown) startBatch(full = true) }, 200)
             }.setNegativeButton("Cancel", null).show()
     }
 
     private fun startBatch(chapter: Boolean = false, full: Boolean = false) {
+        if (deferInk { startBatch(chapter, full) }) return
         if (batch?.isActive == true) { batch?.cancel(); toast("Translation stopped"); return }
         val wv = browser ?: return
         val url = wv.url ?: return
@@ -1229,6 +1422,7 @@ class MainActivity : AppCompatActivity() {
         val id = epoch
         if (!wv.isShown) return
         batch = scope.launch {
+            translationIcon(true)
             try {
                 if (!engine.ready) { toast("v18 is starting. Try again shortly."); return@launch }
                 if (!chapter && keyCount == 0) { toast("Add a Gemini key in Settings"); return@launch }
@@ -1241,7 +1435,7 @@ class MainActivity : AppCompatActivity() {
                 if (chapter) engine.send(ink("newChapter").put("url", source))
                 var success = 0
                 var failure = ""
-                toast(if (full) "Translating chapter. Tap Tr to stop." else if (chapter) "Importing up to $count sections. Tap Tr to stop." else "Translating $count sections. Tap Tr to stop.")
+                toast(if (full) "Translating chapter. Tap the stop icon to cancel." else if (chapter) "Importing up to $count sections. Tap the stop icon to cancel." else "Translating $count sections. Tap the stop icon to cancel.")
                 val manager = getSystemService(ActivityManager::class.java)
                 val memory = ActivityManager.MemoryInfo()
                 manager?.getMemoryInfo(memory)
@@ -1266,13 +1460,14 @@ class MainActivity : AppCompatActivity() {
                         if (count == 0) continue
                         count = minOf(count, 500 - total)
                         next = 0
-                        urlBar.setText("Chapter · $success done · Tr to stop")
+                        if(!urlBar.hasFocus()){showingProgress=true;urlBar.setText("$success sections done")}
                     }
                     total += count
                     coroutineScope {
-                        repeat(parallelism) {
+                        repeat(parallelism) { lane ->
                             launch {
                                 while (next < count && !halt) {
+                                    if (lane > 0 && SystemClock.elapsedRealtime() < pressureUntil) break
                                     val index = next++
                                     ensureActive()
                                     if (id != epoch || browser !== wv || wv.url != url) break
@@ -1357,12 +1552,39 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 toast("Translation unavailable. Check the reader and key settings.")
             } finally {
+                if (!isDestroyed && (batch == coroutineContext[Job] || batch?.isActive != true)) translationIcon(false)
                 if (epoch == id && browser === wv) {
-                    if (full) urlBar.setText(wv.url)
+                    if (full) showAddress(wv.url)
                     wv.evaluateJavascript("window.__mpReader?.finish()", null)
                 }
             }
         }
+    }
+
+    private fun showAddress(raw: String?) {
+        showingProgress = false
+        val value=raw.orEmpty()
+        val label = if (urlBar.hasFocus()) value else runCatching {
+            val uri=Uri.parse(value)
+            if(uri.scheme=="https") uri.encodedAuthority ?: value else value
+        }.getOrDefault(value)
+        urlBar.setText(label)
+        urlBar.setSelection(0)
+    }
+
+    private fun refreshShield() {
+        val style=ReaderChrome(this,darkReader)
+        val label=if(shield.enabled && activeTab?.tempAllowHost!=null) "Allow" else modeName()
+        val ink=if(label in listOf("Off","Paused","Allow")) style.muted else style.accent
+        shieldBtn.text = label
+        shieldBtn.setTextColor(ink)
+        shieldBtn.setCompoundDrawables(style.icon(Glyph.SHIELD,ink,14),null,null,null)
+        shieldBtn.contentDescription="Shield · $label"
+    }
+
+    private fun translationIcon(running:Boolean) {
+        ReaderChrome(this,darkReader).command(translateBtn,if(running) Glyph.STOP else Glyph.TRANSLATE,true)
+        translateBtn.contentDescription = if(running) "Stop translation" else "Translate full chapter, visible panels or stop"
     }
 
     private fun modeName() = when {
@@ -1377,6 +1599,7 @@ class MainActivity : AppCompatActivity() {
     private fun ink(action: String) = JSONObject().put("action", action)
 
     private fun bootInk() {
+        if (!::engine.isInitialized || inkRetired) return
         scope.launch {
             val target = engine
             val stored = withContext(Dispatchers.IO) { runCatching { vault.read() } }
@@ -1394,22 +1617,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun showInk(show: Boolean, home: Boolean = false) {
         if (show) {
+            ensureInk()
             if (home) batch?.cancel()
             captionJob?.cancel()
             activeTab?.let {
-                saveTabSnapshot(it)
                 it.webView?.onPause()
             }
             if (home) {
                 val tabCount = allTabs().size
-                val hostLabel = currentHost?.let { h -> if (tabCount > 1) "$h ($tabCount tabs)" else h }.orEmpty()
-                engine.send(ink("home").put("mode", modeName()).put("host", hostLabel))
+                val hostLabel = currentHost?.let { h -> if (tabCount > 1) "$h ($tabCount tabs)" else h } ?: if(tabCount>0) "$tabCount tabs" else ""
+                val homeMessage = { engine.send(ink("home").put("mode", modeName()).put("host", hostLabel)) }
+                if (!deferInk(homeMessage)) homeMessage()
             }
         } else {
-            if (engine.view.isShown) engine.send(ink("home"))
+            if (inkShown) engine.send(ink("home"))
             activeTab?.let { selectTab(it) }
         }
-        engine.view.visibility = if (show) View.VISIBLE else View.GONE
+        if (::engine.isInitialized && !inkRetired) engine.view.visibility = if (show) View.VISIBLE else View.GONE
         contentFrame.visibility = if (show) View.GONE else View.VISIBLE
         bar.visibility = if (show) View.GONE else View.VISIBLE
         bottomStrip.visibility = if (show) View.GONE else View.VISIBLE
@@ -1424,13 +1648,22 @@ class MainActivity : AppCompatActivity() {
         val controller = androidx.core.view.WindowCompat.getInsetsController(window, layout)
         controller.isAppearanceLightStatusBars = !dark
         controller.isAppearanceLightNavigationBars = !dark
-        layout.setBackgroundColor(Color.parseColor(if (dark) "#0f141f" else "#f5f5f7"))
-        urlBar.setTextColor(Color.parseColor(if (dark) "#f5f5f7" else "#172033"))
-        urlBar.setHintTextColor(Color.parseColor(if (dark) "#b1bdd2" else "#60697c"))
-        emptyTabHint.setTextColor(Color.parseColor(if (dark) "#b1bdd2" else "#60697c"))
-        for (i in 0 until bar.childCount) {
-            (bar.getChildAt(i) as? Button)?.setTextColor(Color.parseColor(if (dark) "#ff8968" else "#b53720"))
-        }
+        val chrome = ReaderChrome(this,dark)
+        layout.setBackgroundColor(chrome.paper)
+        bar.setBackgroundColor(chrome.paper)
+        chrome.command(homeBtn,Glyph.BOOK)
+        chrome.command(settingsBtn,Glyph.MENU)
+        translationIcon(batch?.isActive==true)
+        addressFrame.background = chrome.tile(chrome.card,16,chrome.border)
+        urlBar.setTextColor(chrome.ink)
+        urlBar.setHintTextColor(chrome.muted)
+        emptyTabHint.setTextColor(chrome.muted)
+        emptyTabHint.compoundDrawablePadding=chrome.dp(14)
+        emptyTabHint.setCompoundDrawables(null,chrome.icon(Glyph.BOOK,chrome.accent,38),null,null)
+        shieldBtn.background = android.graphics.drawable.InsetDrawable(chrome.touch(chrome.tint,11),0,chrome.dp(6),chrome.dp(6),chrome.dp(6))
+        refreshShield()
+        loading.progressTintList = android.content.res.ColorStateList.valueOf(chrome.accent)
+        loading.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(chrome.border)
         bottomStrip.applyTheme(dark)
         renderTabStrip()
     }
@@ -1439,6 +1672,10 @@ class MainActivity : AppCompatActivity() {
         when (data.optString("action")) {
             "shieldCenter" -> shieldControl(data)
             "ready" -> {
+                if (inkShown && activeTab != null && !centerOpen && pendingInk == null) engine.send(ink("mode").put("mode", modeName()))
+                val pending = pendingInk
+                pendingInk = null
+                pending?.invoke()
                 val cfg = shield.config
                 if (!checkStarted && !cfg.legacy && cfg.prefs.optBoolean("auto") && shield.enabled &&
                     System.currentTimeMillis() - prefs.getLong("lastPackCheck", 0) > 86400000L) {
@@ -1462,7 +1699,7 @@ class MainActivity : AppCompatActivity() {
                 captionJob?.cancel()
                 chooser = null
                 pendingExport = null
-                val shown = engine.view.isShown
+                val shown = inkShown
                 layout.removeView(engine.view)
                 engine.destroy()
                 engine = InkEngine(this, inkChrome(), ::onInkRequest)
@@ -1470,7 +1707,10 @@ class MainActivity : AppCompatActivity() {
                 layout.addView(engine.view)
                 toast("Ink restarted. Reopen unsaved files and resume translation.")
             }
-            "appearance" -> updateAppearance(data.optBoolean("dark"))
+            "appearance" -> {
+                updateAppearance(data.optBoolean("dark"))
+                prefs.edit().putBoolean("readerDark",darkReader).apply()
+            }
             "connected" -> bootInk()
             "browse" -> loadInput(data.optString("query"), openInNewTab = activeTab?.url?.isNotEmpty() == true)
             "settings" -> openSettingsDialog()
@@ -1480,6 +1720,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun captions() {
+        if (deferInk { captions() }) return
         if (captionJob?.isActive == true) {
             captionJob?.cancel()
             toast("Subtitles stopped")
@@ -1535,6 +1776,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun visibleInInk() {
+        if (deferInk { visibleInInk() }) return
         val wv = browser ?: return
         val id = epoch
         val page = wv.url ?: return
@@ -1576,9 +1818,11 @@ class MainActivity : AppCompatActivity() {
             "Open visible area in Ink",
             "Hibernate background tabs",
             "Close current tab",
-            "Close site and free memory"
+            if(allTabs().size > 1) "Close all tabs and free memory" else "Close site and free memory"
         )
-        AlertDialog.Builder(this).setTitle("Manga Pro · Ink").setItems(items) { _, index ->
+        val glyphs = listOf(Glyph.PLUS,Glyph.TABS,Glyph.PAGES,Glyph.MARK,Glyph.RELOAD,Glyph.SETTINGS,
+            Glyph.CAPTIONS,Glyph.AREA,Glyph.SLEEP,Glyph.CLOSE,Glyph.CLEAR)
+        ReaderChrome(this,darkReader).sheet("Reader",currentHost ?: "INK   /   V18",items.zip(glyphs)){ index ->
             when (index) {
                 0 -> {
                     val t = createTab(ensureDefaultGroup())
@@ -1587,8 +1831,9 @@ class MainActivity : AppCompatActivity() {
                 1 -> openGroupManagerDialog()
                 2 -> startBatch(true)
                 3 -> activeTab?.url?.takeIf { it.startsWith("https://") }?.let {
-                    engine.send(ink("bookmark").put("url", it.substringBefore('#').substringBefore('?')))
                     showInk(true, true)
+                    val mark = { engine.send(ink("bookmark").put("url", it.substringBefore('#').substringBefore('?'))) }
+                    if (!deferInk(mark)) mark()
                 }
                 4 -> browser?.reload()
                 5 -> openSettingsDialog()
@@ -1596,9 +1841,9 @@ class MainActivity : AppCompatActivity() {
                 7 -> visibleInInk()
                 8 -> { hibernateBackgroundTabs(); toast("Background tabs hibernated") }
                 9 -> activeTab?.let { closeTab(it) }
-                10 -> closeAllTabsAndFreeMemory()
+                10 -> confirmCloseAll()
             }
-        }.show()
+        }
     }
 
     private fun handleIntent(incoming: Intent) {
@@ -1646,6 +1891,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadInTab(tab: TabSession, url: String) {
+        if(tab.webView == null && shield.config.memory == "performance" && allTabs().none { it.isLive }) {
+            scope.launch(Dispatchers.Default) { shield.warmProfile() }
+        }
         tab.navigation.reset()
         tab.popupGuardUntil = 0L
         tab.popupDialogOpen = false
@@ -1657,7 +1905,7 @@ class MainActivity : AppCompatActivity() {
         refreshTabShieldFlags(tab)
         val wv = ensureTabWebView(tab)
         emptyTabHint.visibility = View.GONE
-        wv.visibility = if (tab === activeTab && !engine.view.isShown) View.VISIBLE else View.GONE
+        wv.visibility = if (tab === activeTab && !inkShown) View.VISIBLE else View.GONE
         prepareScriptletsForTab(tab, Uri.parse(url))
         wv.loadUrl(url)
         renderTabStrip()
@@ -1674,13 +1922,15 @@ class MainActivity : AppCompatActivity() {
         } else {
             activeTab!!
         }
-        val wasInk = engine.view.isShown
+        val wasInk = inkShown
+        if (!tab.isLive) { tab.url = ""; tab.savedState = null }
         selectTab(tab)
-        if (wasInk) showInk(false)
+        if (wasInk || contentFrame.visibility != View.VISIBLE) showInk(false)
         urlBar.clearFocus()
         getSystemService(InputMethodManager::class.java)
             ?.hideSoftInputFromWindow(urlBar.windowToken, 0)
         loadInTab(tab, url)
+        enforceLiveCap(tab)
         tab.webView?.requestFocus()
     }
 
@@ -1727,7 +1977,7 @@ class MainActivity : AppCompatActivity() {
         }
         try {
             require(
-                mime.isNotEmpty() && pendingExport == null && engine.view.isShown &&
+                mime.isNotEmpty() && pendingExport == null && inkShown &&
                     name.matches(Regex("[A-Za-z0-9_ .-]{1,96}")) && size in 1..134217728
             )
             pendingExport = token to size
@@ -1774,7 +2024,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmRedirect(tab: TabSession, uri: Uri) {
-        if (redirectPrompt?.isShowing == true || isFinishing || engine.view.isShown) return
+        if (redirectPrompt?.isShowing == true || isFinishing || inkShown) return
         val id = epoch
         redirectPrompt = AlertDialog.Builder(this).setTitle("Fortress held a redirect")
             .setMessage("Stay on this page or continue to " + uri.host + "?")
@@ -1798,10 +2048,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun releaseLater() {
         releaseJob?.cancel()
-        if (allTabs().none { it.isLive } || !engine.view.isShown || shield.config.memory != "eco" || centerOpen) return
+        if (allTabs().none { it.isLive } || centerOpen) return
         releaseJob = scope.launch {
-            delay(60000)
-            if (engine.view.isShown && !centerOpen && batch?.isActive != true) {
+            delay(when(shield.config.memory) { "eco" -> 60000L; "performance" -> 600000L; else -> 180000L })
+            if (!inkShown) hibernateBackgroundTabs()
+            if (inkShown && !centerOpen && batch?.isActive != true) {
                 // Hibernate WebViews to free RAM while preserving open tabs, URLs, and scroll positions
                 hibernateAllTabs(dropSavedState = false)
             }
@@ -1817,21 +2068,25 @@ class MainActivity : AppCompatActivity() {
             JSONArray(js("(()=>{const s=window.__inkFortress?.stats;return [window.__inkOverlayCount||0,(window.__inkBlockedPopups||0)+(s?.popups||0),s?.recovered||0]})()"))
         }.getOrNull()
         val totalHeld = allTabs().sumOf { it.navigation.held }
-        val stats = JSONObject().put("matches", shield.blocked.get()).put("redirects", totalHeld)
+        val pageCount = shield.siteBlocks(currentHost)
+        val total = shield.blocked.get()
+        val trackers = shield.trackers.get().coerceAtMost(total)
+        val stats = JSONObject().put("ads", total-trackers).put("trackers",trackers).put("matches", total).put("redirects", totalHeld)
             .put("overlays", counters?.optInt(0)).put("popups", counters?.optInt(1)).put("recovered", counters?.optInt(2))
-            .put("reasons", JSONArray().put("Session network blocks include host and path rules"))
-        val core = if (cfg.native && ShieldIndex.available()) "Rust + Kotlin" else "Kotlin"
+            .put("reasons", JSONArray().put("This site $pageCount · first-party paths ${shield.paths.get()} · bait substitutions ${shield.substitutions.get()} · EasyPrivacy hosts $trackers · other blocks counted as ads"))
+        val core = if (cfg.native && ShieldIndex.approved()) "Rust + Kotlin" else "Kotlin"
         val liveCount = allTabs().count { it.isLive }
         val info = JSONObject().put("prefs", cfg.prefs).put("pack", cfg.pack).put("previous", data.optJSONObject("previous"))
             .put("canRollback", data.has("previous")).put("history", data.optJSONArray("history"))
             .put("host", currentHost.orEmpty()).put("mode", modeName()).put("native", core)
             .put("temporary", activeTab?.tempAllowHost != null).put("version", cfg.pack.optLong("version"))
             .put("message", message).put("stats", stats).put("filters", shield.filterCount())
-            .put("memory", "App PSS ${android.os.Debug.getPss() / 1024} MiB · $liveCount/${allTabs().size} live tabs · ${shield.hits.get()} cache hits")
+            .put("memory", "App PSS ${android.os.Debug.getPss() / 1024} MiB · $liveCount/${allTabs().size} live tabs · ${shield.hits.get()} cache hits · ${if(cfg.native) ShieldIndex.report else "Kotlin"}")
         engine.send(ink("shieldView").put("data", info))
     }
 
     private fun shieldControl(m: JSONObject) {
+        if (m.optString("op") == "status" && deferInk { shieldControl(m) }) return
         scope.launch {
             val op = m.optString("op")
             val cfg = shield.config
@@ -1850,6 +2105,8 @@ class MainActivity : AppCompatActivity() {
                         val allow = if (m.optBoolean("clear")) null else currentHost
                         activeTab?.tempAllowHost = allow
                         shield.temporary = allow
+                        refreshShield()
+                        activeTab?.let { t -> t.webView?.evaluateJavascript("dispatchEvent(new CustomEvent('${t.permitEvent}',{detail:${allow!=null}}))", null) }
                         showDashboard("Network & navigation exception applied until navigation")
                         return@launch
                     }
@@ -1876,7 +2133,6 @@ class MainActivity : AppCompatActivity() {
                     "rollback", "verified" -> {
                         if (op == "verified") {
                             check(packNonce == m.optString("nonce"))
-                            prefs.edit().putLong("lastPackCheck", System.currentTimeMillis()).apply()
                         }
                         val next = if (op == "rollback") data.getJSONObject("previous") else m.getJSONObject("pack")
                         data.put("previous", cfg.pack).put("pack", next)
@@ -1891,14 +2147,21 @@ class MainActivity : AppCompatActivity() {
                 data.put("hosts", m.getJSONArray("hosts")).put("allow", m.getJSONArray("allow"))
                 val next = ShieldConfig(data)
                 check(data.toString().length < 1500000)
-                prefs.edit().putString("shield31Backup", cfg.data.toString()).putString("shield31", data.toString()).apply()
+                val editor = prefs.edit().putString("shield31Backup", cfg.data.toString()).putString("shield31", data.toString())
+                if (next.prefs.optString("pin") != cfg.prefs.optString("pin")) editor.remove("lastPackCheck")
+                if (op == "verified") editor.putLong("lastPackCheck", System.currentTimeMillis())
+                editor.apply()
                 shield.config = next
                 shield.trim()
                 if (next.memory == "eco") {
                     spareBitmap?.recycle()
                     spareBitmap = null
                 }
-                for (t in allTabs()) t.tempAllowHost = null
+                if (op == "save") {
+                    hibernateBackgroundTabs()
+                    scope.launch(Dispatchers.Default) { shield.warmProfile() }
+                    for (t in allTabs()) t.tempAllowHost = null
+                }
                 shield.temporary = null
                 activeTab?.let { enforceLiveCap(it) }
                 syncDocumentStartShieldAll()
@@ -1960,9 +2223,11 @@ class MainActivity : AppCompatActivity() {
                         .putBoolean("fortress", shield.fortress)
                     if (host != null) editor.putBoolean("compatible:$host", compatible.isChecked)
                     editor.apply()
+                    hibernateBackgroundTabs()
+                    scope.launch(Dispatchers.Default) { shield.warmProfile() }
                     syncDocumentStartShieldAll()
-                    shieldBtn.text = modeName()
-                    engine.send(ink("mode").put("mode", modeName()))
+                    refreshShield()
+                    if (::engine.isInitialized && !inkRetired) engine.send(ink("mode").put("mode", modeName()))
                     browser?.reload()
                 }.show()
         }
@@ -2014,6 +2279,7 @@ class MainActivity : AppCompatActivity() {
                         prefs.edit().putString("lang", langInput.text.toString().ifBlank { "English" }).apply()
                         if (host != null && pause.isChecked != (activeTab?.paused == true)) {
                             prefs.edit().putBoolean("paused:$host", pause.isChecked).apply()
+                            hibernateBackgroundTabs()
                             syncDocumentStartShieldAll()
                             if (currentHost == host) browser?.reload()
                         }
@@ -2029,11 +2295,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun back() {
-        if (centerOpen && engine.view.isShown) {
+        if (centerOpen && inkShown) {
             engine.view.evaluateJavascript("document.getElementById(\"close31\")?.click()", null)
             return
         }
-        if (engine.view.isShown) {
+        if (inkShown) {
             engine.view.evaluateJavascript("window.inkBack?.()") {
                 if (it != "true" && !isDestroyed) finish()
             }
@@ -2044,26 +2310,39 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        if (!engine.view.isShown) activeTab?.webView?.onPause()
+        if (!inkShown) activeTab?.webView?.onPause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        if (!engine.view.isShown) activeTab?.webView?.onResume()
+        if (!inkShown) activeTab?.webView?.onResume()
     }
 
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (::shield.isInitialized) shield.trim()
+        if (::shield.isInitialized) {
+            shield.trim()
+            if (level >= TRIM_MEMORY_RUNNING_LOW) {
+                pressureUntil = SystemClock.elapsedRealtime() + when(shield.config.memory) {
+                    "eco" -> 180000L
+                    "performance" -> 30000L
+                    else -> 90000L
+                }
+                hibernateBackgroundTabs(dropSavedState = true)
+                spareBitmap?.recycle()
+                spareBitmap = null
+            }
+        }
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
             hibernateBackgroundTabs(dropSavedState = level >= TRIM_MEMORY_BACKGROUND)
             spareBitmap?.recycle()
             spareBitmap = null
         }
         if (level >= TRIM_MEMORY_BACKGROUND) {
-            browser?.clearCache(false)
-            if (engine.view.isShown) hibernateAllTabs(dropSavedState = true)
+            shield.dropPageData()
+            if (inkShown) hibernateAllTabs(dropSavedState = true)
         }
     }
 
@@ -2080,8 +2359,9 @@ class MainActivity : AppCompatActivity() {
         chooser = null
         for (tab in allTabs()) hibernateTab(tab, dropSavedState = true)
         groups.clear()
-        engine.destroy()
+        if (::engine.isInitialized && !inkRetired) engine.destroy()
         spareBitmap?.recycle()
+        activityCount--
         super.onDestroy()
     }
 }

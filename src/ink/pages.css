@@ -336,3 +336,7 @@ body[data-ink-page] .i-host-choices{max-height:210px;overflow:auto;width:100%;mi
 body[data-ink-page] .i-host-choices label{display:flex;align-items:center;gap:8px;padding:6px;overflow-wrap:anywhere}
 body[data-ink-page] .i-host-choices input[type=checkbox]{width:16px;flex:none}
 body[data-ink-page] .i-host-review output{font-size:13px;line-height:1.5}
+
+[data-shield-profile="eco"] *,[data-shield-profile="eco"] *::before,[data-shield-profile="eco"] *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+[data-shield-profile="balanced"] :is(button,input,a){transition-duration:110ms}
+@media(prefers-reduced-motion:reduce){[data-shield-profile] *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}

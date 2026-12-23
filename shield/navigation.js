@@ -35,9 +35,10 @@
     (sameSite(u.hostname, selfHost) && safePath.test(u.pathname))
   );
 
+  let temporary=false, lastBlocked=-Infinity;
   let click = null, opened = null;
   function track(e) {
-    if (!e.isTrusted || e.defaultPrevented) return;
+    if (temporary || !e.isTrusted || e.defaultPrevented) return;
     const element = e.composedPath().find(n => n?.matches?.('a[href],button,[role=button],input[type=submit]'));
     const anchor = element?.matches('a[href]') ? element : null;
     const dest = anchor ? url(anchor.href) : null;
@@ -62,12 +63,15 @@
   for (const name of ['click','auxclick']) addEventListener(name, track, opts);
 
   const blocked = () => {
-    stats.popups++;
+    if(perfNow()-lastBlocked>=200){stats.popups++;lastBlocked=perfNow()}
     return { closed: false, close() { }, focus() { }, blur() { }, document: { write() { }, close() { } } };
   };
 
   function guarded(raw, target, features) {
-    return Reflect.apply(baseOpen,this || window,arguments);
+    if(!temporary && click && perfNow()-click.at<750){
+      opened={dest:url(raw||'about:blank'),t:perfNow(),blocked:false};
+    }
+    return Reflect.apply(baseOpen,this||window,arguments);
     const dest = url(raw || 'about:blank'), t = perfNow();
     const fresh = !!click && t - click.at < 750 && !click.used;
     const blockClick = () => {
@@ -76,6 +80,25 @@
     };
     if (!dest || trap(dest) || !fresh) return blockClick();
     const blank = dest.href === 'about:blank';
+    if(blank && click.flow && click.element && !click.used){
+      // Delay opening until the site supplies an eligible destination.
+      const intent=click, until=t+8000;
+      let closed=false,child=null;
+      const go=href=>{
+        if(closed||child||temporary||intent!==click||perfNow()>until)return;
+        const next=url(href);
+        if(!isHttp(next)||(!safeFlow(next)&&!same(intent.dest,next))||trap(next)){
+          closed=true;blockClick();return;
+        }
+        opened={dest:next,t:perfNow(),blocked:false};
+        child=Reflect.apply(baseOpen,window,[next.href,target,features]);
+        closed=!child;
+      };
+      click.used=true;
+      const locationProxy={assign:go,replace:go,set href(href){go(href)}};
+      return {get closed(){return closed||!!child?.closed},close(){closed=true;child?.close()},focus(){child?.focus()},
+        get location(){return locationProxy},set location(href){go(href)},document:{write(){},close(){}}};
+    }
     if (!blank && !isHttp(dest)) return blockClick();
     if (!(click.flow && safeFlow(dest))) {
       if (blank || !click.element) return blockClick();
@@ -157,7 +180,7 @@
   } catch { }
 
   function guardNavigation(e) {
-    if (!e.isTrusted || !e.cancelable || e.hashChange || e.downloadRequest != null ||
+    if (temporary || !e.isTrusted || !e.cancelable || e.hashChange || e.downloadRequest != null ||
       ['reload', 'traverse'].includes(e.navigationType)) return;
     const dest = url(e.destination.url);
     if (!isHttp(dest)) return;
@@ -224,6 +247,7 @@
     const bind=()=>{
       const event=new CustomEvent('__ink_bind_stop',{cancelable:true,detail:key});
       if(!dispatchEvent(event)){
+        window.addEventListener(key+'-allow',e=>{temporary=e.detail===true;click=null;opened=null},opts);
         window.addEventListener(key,stop,{once:true});
         return true;
       }

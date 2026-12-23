@@ -34,7 +34,7 @@ function Get-ShieldMemory {
     $processes = Invoke-ShieldAdb shell ps -A
     $renderer = ($processes | Where-Object { $_ -match 'webview:sandboxed_process' } | Select-Object -First 1) -split '\s+'
     Invoke-ShieldAdb shell dumpsys meminfo $package | Select-String 'TOTAL PSS'
-    if ($renderer.Count -gt 1) { Invoke-ShieldAdb shell dumpsys meminfo $renderer[1] | Select-String 'TOTAL PSS' }
+    if ($renderer.Count -gt 1) { Write-Output "WebView renderer $($renderer[1])"; Invoke-ShieldAdb shell dumpsys meminfo $renderer[1] | Select-String 'TOTAL PSS' }
 }
 $logStart = (Invoke-ShieldAdb shell date '+%s.000').Trim()
 $apk = Join-Path (Split-Path -Parent $PSScriptRoot) 'release/android/Manga-Pro-Shield-3.1.apk'
@@ -84,10 +84,24 @@ foreach ($site in $sites) {
     Start-Sleep -Seconds 2
     Get-ShieldMemory
 }
+Select-ShieldNode ((Get-ShieldTree).SelectSingleNode("//node[starts-with(@content-desc,'Translate full chapter')]"))
+$actions=Get-ShieldTree
+foreach ($label in 'Translate full chapter','Translate visible panels','Import loaded pages into Ink'){
+    if(!$actions.SelectSingleNode("//node[@text='$label']")) {throw "Missing translation action $label"}
+}
+Invoke-ShieldAdb shell input keyevent 4
+Start-Sleep -Milliseconds 500
 Select-ShieldNode ((Get-ShieldTree).SelectSingleNode("//node[@content-desc='Reader menu']"))
 Select-ShieldNode ((Get-ShieldTree).SelectSingleNode("//node[@text='Close site and free memory']"))
 Start-Sleep -Seconds 5
-if ((Get-ShieldTree).SelectSingleNode("//node[@content-desc='Reader menu']")) { throw 'Reader still active' }
-Write-Output 'Site closed, Ink home'
+$home = Get-ShieldTree
+if ($home.SelectSingleNode("//node[@content-desc='Reader menu']")) { throw 'Reader still active' }
+if (!$home.SelectSingleNode("//node[contains(@text,'Your reading room')]")) { throw 'Ink did not reopen' }
+Write-Output 'Site closed, Ink home (+5s plus UI inspection)'
 Get-ShieldMemory
+foreach ($elapsed in 15,30,60) {
+    Start-Sleep -Seconds $(if($elapsed -eq 15){10}elseif($elapsed -eq 30){15}else{30})
+    Write-Output "Retained at approximately $elapsed seconds"
+    Get-ShieldMemory
+}
 if (Invoke-ShieldAdb logcat -b crash -d -T $logStart | Select-String -SimpleMatch $package) { throw 'App crash found in emulator logs' }

@@ -325,6 +325,17 @@ const server = http.createServer((req, res) => {
     // TEST 4: PAUSE / RESUME / TEARDOWN
     // =========================================================================
     const until=Date.now()+Number(process.env.SHIELD_ENDURANCE_MS||0);
+    if(process.env.SHIELD_CHURN==='8200'){
+      await page.evaluate(async()=>{
+        const c=document.createElement('aside');document.body.append(c);
+        for(let i=0;i<8200;i++){
+          const d=document.createElement('div');d.textContent='Chapter '+i;c.replaceChildren(d);
+          if(i%50===0)await new Promise(r=>setTimeout(r,0));
+        }
+        c.remove();
+      });
+      console.log('8200 batched DOM replacements completed');
+    }
     const rounds = Number(process.env.SHIELD_STRESS_ROUNDS || 5);
     for (let i=0; i<rounds||Date.now()<until; i++) {
       await page.evaluate(()=> {
@@ -334,7 +345,7 @@ const server = http.createServer((req, res) => {
         document.querySelector('#cycle')?.remove();
         chunk.id='cycle';
       });
-      await page.waitForTimeout(220);
+      if(process.env.SHIELD_FAST_CHURN!=='1')await page.waitForTimeout(220);
     }
     await page.evaluate(()=>document.querySelector('#cycle')?.remove());
     await cdp.send('HeapProfiler.collectGarbage');
@@ -400,16 +411,29 @@ const server = http.createServer((req, res) => {
     assert.equal(new URL(page.url()).pathname,'/next-chapter');
     assert.equal(popupsOpened,0);
     const metrics=(await cmd({op:'status'})).state.dashboard;
-    assert(metrics.popups>=5&&metrics.redirects>=1,JSON.stringify(metrics));
+    assert(metrics.popups>=2&&metrics.popups<5&&metrics.redirects>=1,JSON.stringify(metrics));
     await cmd({op:'profile'});
     await page.waitForFunction(()=>!window.__inkFortress&&window.__inkMainShield);
     await cmd({op:'profile'});
     await page.waitForFunction(()=>window.__inkFortress);
+    await page.evaluate(()=>{
+      const b=document.createElement('button');b.id='login-flow';b.textContent='Sign in';
+      b.style='position:fixed;left:10px;top:10px;z-index:2147483647';
+      b.onclick=()=>{
+        const w=window.open('about:blank','_blank');
+        w.location.href='http://offer.test:'+location.port+'/pay-offer';
+        b.dataset.blocked=String(w.closed);
+      };
+      document.body.append(b);
+    });
+    await page.click('#login-flow');
+    assert.equal(await page.getAttribute('#login-flow','data-blocked'),'true');
+    assert.equal(popupsOpened,0);
     const dashboardTab=await popup.evaluate(async()=> (await chrome.tabs.query({active:true,currentWindow:true}))[0].id);
-    const center=await ctx.newPage();
+    let center=await ctx.newPage();
     await center.goto(base+'shield/control.html?tab='+dashboardTab);
     const changeProfile=async(legacy)=>{
-      await center.selectOption('#legacy31',String(legacy));
+      await center.locator('.choiceLine').first().locator('button').nth(legacy).click();
       await center.click('#save31');
       await center.waitForFunction(v=>document.querySelector('output').textContent==='Settings applied' && document.querySelector('#summary31').textContent.startsWith(v?'3.0':'3.1'),legacy);
     };
@@ -419,8 +443,24 @@ const server = http.createServer((req, res) => {
       await center.setViewportSize({width,height:760});
       assert(await center.evaluate(()=>shieldCenter.scrollWidth<=shieldCenter.clientWidth));
     }
-    await center.selectOption('#memory31','eco');
+    await center.getByRole('button',{name:'Eco',exact:true}).click();
     await center.fill('#custom31','ads.custom.test');
+    await center.uncheck('#setting-cosmetic');
+    await changeProfile(0);
+    await page.waitForFunction(()=>!Array.from(document.querySelectorAll('style')).some(s=>s.textContent.includes('data-ink-screen-ad')));
+    await center.check('#setting-cosmetic');
+    await changeProfile(0);
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('style')).some(s=>s.textContent.includes('data-ink-screen-ad')));
+    await center.click('#temp31');
+    await center.waitForFunction(()=>document.querySelector('#temp31').textContent.startsWith('Resume'));
+    const before=await page.evaluate(()=>window.__inkFortress.stats.popups);
+    const [allowed]=await Promise.all([page.waitForEvent('popup',{timeout:7000}),page.evaluate(()=>{window.open('/adclick/temp-probe','_blank')})]);
+    if(!allowed.isClosed()) await allowed.close().catch(()=>{});
+    assert.equal(await page.evaluate(()=>window.__inkFortress.stats.popups),before);
+    await center.click('#temp31');
+    await center.waitForFunction(()=>document.querySelector('#temp31').textContent.startsWith('Allow'));
+    await page.evaluate(()=>{window.open('/adclick/temp-probe','_blank')});
+    assert((await page.evaluate(()=>window.__inkFortress.stats.popups))>before);
     await center.uncheck('#setting-popup');
     await changeProfile(0);
     const config=()=>worker.evaluate(async()=>({scripts:(await chrome.scripting.getRegisteredContentScripts()).map(s=>s.id),
@@ -452,6 +492,35 @@ const server = http.createServer((req, res) => {
         assert.equal((await cmd({op:'mode',mode:'fortress'})).state.mode,'fortress');
         console.log('100 concurrent local reader tabs and two mode switches passed');
       }finally{await popup.evaluate(ids=>chrome.tabs.remove(ids),tabs)}
+    }
+    await center.close();
+    const nextCenter=ctx.waitForEvent('page');
+    await popup.evaluate(tabId=>chrome.runtime.sendMessage({action:'openShieldCenter',tabId}),dashboardTab);
+    center=await nextCenter;
+    await center.waitForURL(base+'options18.html');
+    assert.equal(center.url(),base+'options18.html');
+    await center.locator('button[data-tab="ink-shield"] + button[data-tab="ink-trial"]').waitFor();
+    await center.frameLocator('#ink-shield iframe').locator('#save31').waitFor();
+    await center.frameLocator('#ink-shield iframe').getByText('reader.test',{exact:true}).waitFor();
+    assert(!await center.getByText('Manage API keys from extension options.').isVisible());
+    if(process.env.SHIELD_LAYOUT){
+      fs.mkdirSync('reports/shield-31-audit',{recursive:true});
+      for(const [width,height] of [[1440,900],[768,900],[393,852],[320,640],[844,390]]){
+        await center.setViewportSize({width,height});
+        await center.waitForTimeout(300);
+        const metrics=await center.evaluate(()=>{
+          const frame=document.querySelector('#ink-shield iframe');
+          const r=frame.getBoundingClientRect(), panel=frame.contentDocument.querySelector('#shieldCenter');
+          return [document.documentElement.scrollWidth,innerWidth,Math.round(r.left),Math.round(r.right),panel.scrollWidth,panel.clientWidth];
+        });
+        assert(metrics[0]<=metrics[1]+1 && metrics[2]>=0 && metrics[3]<=metrics[1]+1 && metrics[4]<=metrics[5]+1);
+        console.log('Embedded dimensions',width,metrics);
+        await center.screenshot({path:'reports/shield-31-audit/center-'+width+'.png'});
+      }
+    }
+    for(const width of [320,393,768,1366]){
+      await center.setViewportSize({width,height:760});
+      assert(await center.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow '+width);
     }
     await center.close();
     await page.bringToFront();

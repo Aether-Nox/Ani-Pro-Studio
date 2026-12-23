@@ -7,7 +7,7 @@
         android:usesCleartextTraffic="false"
         android:label="Manga Pro"
         android:hardwareAccelerated="true"
-        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
+        android:theme="@style/Theme.Ink">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"

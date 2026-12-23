@@ -57,13 +57,21 @@ const server=http.createServer((req,res)=>{
     await p.waitForFunction(()=>out.some(m=>['ready','failed'].includes(m.action)));
     console.log(await p.locator('#notice').textContent());
     assert(await p.evaluate(()=>inkAndroid.ready));
+    assert.equal(await p.evaluate(()=>inkIdleHome()),'');
+    await p.fill('#address','https://example.org/unsent');
+    assert.equal(await p.evaluate(()=>inkIdleHome()),'https://example.org/unsent');
+    await p.fill('#address','');
+    await p.evaluate(()=>document.querySelector('#pages').append(document.createElement('img')));
+    assert.equal(await p.evaluate(()=>inkIdleHome()),null);
+    await p.evaluate(()=>document.querySelector('#pages').replaceChildren());
     await p.evaluate(()=>port.postMessage(JSON.stringify({action:'shieldView',data:{prefs:ShieldPolicy.normalize(),mode:'Pro',stats:{},host:'reader.example',native:'Kotlin',pack:ShieldPolicy.empty()}})));
     await p.locator('#shieldCenter').waitFor();
-    await p.selectOption('#memory31','eco');
+    await p.getByRole('button',{name:'Eco',exact:true}).click();
     await p.fill('#custom31','ads.example');
     await p.click('#save31');
     await p.waitForFunction(()=>out.some(m=>m.op==='save'&&m.prefs.memory==='eco'&&m.hosts.includes('ads.example')));
     await p.click('#close31');
+    assert.equal(await p.evaluate(()=>inkIdleHome()),null,'preserve settings and active workspace');
     assert(!await p.evaluate(()=>JSON.stringify(localStorage).includes('A'.repeat(36))));
     await p.locator('#theme').click();
     await p.locator('#theme').click();
@@ -147,6 +155,7 @@ const server=http.createServer((req,res)=>{
     assert.equal(await p.locator('#pages img[data-translated]').count(),0);
     await send({action:'home'});
     await p.waitForSelector('#home',{state:'visible'});
+    assert.equal(await p.evaluate(()=>inkIdleHome()),null,'opened workspace remains pinned after returning home');
     const zip=new (require('../vendor/jszip.min.js'))();
     zip.file('10.jpg',Buffer.from(data,'base64'));zip.file('2.jpg',Buffer.from(data,'base64'));
     const cbz=await zip.generateAsync({type:'nodebuffer'});
@@ -154,6 +163,7 @@ const server=http.createServer((req,res)=>{
     await p.waitForFunction(()=>document.querySelectorAll('#pages img').length===2);
     await send({action:'home'});
     await p.waitForSelector('#home',{state:'visible'});
+    assert.equal(await p.evaluate(()=>inkIdleHome()),null,'opened workspace remains pinned after returning home');
     const wav=Buffer.alloc(44+16000*2*7);
     wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);
     wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(16000,24);wav.writeUInt32LE(32000,28);

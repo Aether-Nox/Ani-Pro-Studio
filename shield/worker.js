@@ -313,6 +313,7 @@
     if(!state.on && policy)await clearTemporary().catch(()=>{});
     gestures.clear(); children.clear(); recoveries.clear();
     if (usePro && !modern) void loadCosmetics();
+    if(usePro && modern && state.prefs.memory==='performance')void Promise.allSettled(['youtube.com','google.com','reddit.com','webtoons.com'].map(h=>fast.read(h,'performance')));
 
     const tabs = (await chrome.tabs.query({})).filter(t => t.id && !t.discarded);
     // Finish each tab's cleanup before injecting its replacement. Bound startup work on large sessions.
@@ -378,7 +379,7 @@
   const gestures = new Map(), children = new Map(), recoveries = new Map();
   const strict = (state, h) => state.on && state.mode === 'fortress' && h &&
     !excluded(h, state.paused) && !excluded(h, state.compatible) && !excluded(h,disabled(state,'navigation'));
-  const recent = (item, ms = 6000) => item && Date.now() - item.at < ms;
+  const recent = (item, ms = 8000) => item && Date.now() - item.at < ms;
   function remember(map, id, data) {
     for (const [key, r] of map) if (!recent(r, 60000)) map.delete(key);
     if (map.size >= 128) map.delete(map.keys().next().value);
@@ -433,15 +434,17 @@
     try {
       const [a, b] = await Promise.all([
         script.executeScript({ target, world: 'MAIN', func: () => { const s = window.__inkFortress?.stats; return [window.__inkBlockedPopups || 0, s?.popups || 0, s?.redirects || 0, s?.recovered || 0] } }),
-        script.executeScript({ target, world: 'ISOLATED', func: () => globalThis.__inkOverlayCount || 0 })
+        script.executeScript({ target, world: 'ISOLATED', func: () => [globalThis.__inkOverlayCount || 0,Math.round((performance.memory?.usedJSHeapSize||0)/1048576)] })
       ]);
       const count = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
       const [base, extra, redirects, recovered] = (a?.[0]?.result || []).map(count);
-      Object.assign(out, { popups: base + extra, redirects, recovered, overlays: count(b?.[0]?.result) });
+      Object.assign(out, { popups: base + extra, redirects, recovered, overlays: count(b?.[0]?.result?.[0]??b?.[0]?.result),heap:count(b?.[0]?.result?.[1]) });
     } catch { }
     try {
       const matches = await dnr.getMatchedRules({ tabId: id });
       out.matches = matches.rulesMatchedInfo.length;
+      out.ads=matches.rulesMatchedInfo.filter(r=>r.rule?.rulesetId==='pro_easylist').length;
+      out.trackers=matches.rulesMatchedInfo.filter(r=>r.rule?.rulesetId==='pro_easyprivacy').length;
       out.reasons=[...new Set(matches.rulesMatchedInfo.map(x=>x.rule?.rulesetId).filter(Boolean))].slice(0,6);
     } catch { }
     return out;
@@ -457,6 +460,15 @@
   chrome.runtime.onMessage.addListener((m, s, reply) => {
     if (s.id !== chrome.runtime.id) return;
 
+    if(m?.action==='shieldPageConfig' && s.tab?.id && s.frameId===0){
+      const h=hostOf(s.url);
+      Promise.all([read(),dnr.getSessionRules()]).then(([st,rules])=>{
+        const temporary=rules.some(r=>r.id===tempId(s.tab.id)&&r.condition.initiatorDomains?.includes(h));
+        if(temporary)temporaryTabs.add(s.tab.id);
+        reply({memory:st.prefs.memory,legacy:st.prefs.legacy,muted:excluded(h,disabled(st,'cosmetic')),temporary});
+      }).catch(()=>reply({}));
+      return true;
+    }
     if (m?.action === 'inkClick' && s.tab?.id && s.frameId === 0 && typeof m.dest === 'string' && m.dest.length < 4096) {
       const site = hostOf(s.url);
       if (site && hostOf(m.dest) === site) {
@@ -499,6 +511,19 @@
       return true;
     }
 
+    if(m?.action==='openShieldCenter' && s.url===chrome.runtime.getURL('popup.html')){
+      // Keep the options URL exact so existing settings and vault checks still apply.
+      (async()=>{
+        const target=await chrome.tabs.create({url:'about:blank',active:false});
+        const key='openShield:'+target.id;
+        try{
+          await chrome.storage.session.set({[key]:{source:m.tabId||0,at:Date.now()}});
+          await chrome.tabs.update(target.id,{url:chrome.runtime.getURL('options18.html'),active:true});
+          reply({ok:true});
+        }catch(err){await chrome.storage.session.remove(key);throw err}
+      })().catch(()=>reply({error:'Could not open Shield settings.'}));
+      return true;
+    }
     if(policy && m?.action==='shieldCenter' && s.url?.split('?')[0]===chrome.runtime.getURL('shield/control.html')){
       change(()=>control(m)).then(reply,e=>reply({error:e.message}));return true;
     }
@@ -551,11 +576,13 @@
     }else if(m.op==='temporary'){
       if(!host||host!==m.host||!prior.on||prefs.legacy)throw Error('Open the dashboard from an active website.');
       const id=tempId(tab.id);
-      if(m.clear)temporaryTabs.delete(tab.id);else temporaryTabs.add(tab.id);
+
       await dnr.updateSessionRules({removeRuleIds:[id],addRules:m.clear?[]:[{
         id,priority:2147483646,action:{type:'allow'},condition:{tabIds:[tab.id],initiatorDomains:[host],
         resourceTypes:['script','image','sub_frame','xmlhttprequest','media','ping','websocket','other']}
       }]});
+      if(m.clear)temporaryTabs.delete(tab.id);else temporaryTabs.add(tab.id);
+      await chrome.tabs.sendMessage(tab.id,{action:'shieldTemporary',enabled:!m.clear}).catch(()=>{});
     }else if(m.op==='update'||m.op==='rollback'){
       if(prefs.legacy)throw Error('Select Shield 3.1 first.');
       if(m.op==='update'&&!prefs.feed)throw Error('Configure a trusted update source first.');
@@ -573,7 +600,7 @@
     const rules=await dnr.getSessionRules().catch(()=>[]);
     const d=await dashboard(state,m.tabId,true);
     return {message:m.op==="status"?"Settings loaded":"Settings applied",prefs,host,mode:state.on?state.mode:'Off',stats:d,health:state.health,version:pack.version,history,
-      filters:state.count,canRollback:!!previousPack,temporary:rules.some(r=>r.id===tempId(m.tabId)),cache:fast.info(),native:prefs.legacy?'Browser DNR + original filters':indexFailure?'Index unavailable · original filters':'Browser DNR + Rust WebAssembly'};
+      filters:state.count,canRollback:!!previousPack,temporary:rules.some(r=>r.id===tempId(m.tabId)&&r.condition.initiatorDomains?.includes(host)),cache:fast.info(),native:prefs.legacy?'Browser DNR + original filters':indexFailure?'Index unavailable · original filters':'Browser DNR + Rust WebAssembly'};
   }
   async function clearTemporary(id){
     if(!dnr?.getSessionRules)return;
@@ -587,7 +614,7 @@
     if(!policy||!on||prefs.legacy||!prefs.auto||!prefs.feed||!await hasAccess())return;
     const {lastChecked=0}=await chrome.storage.local.get('lastChecked');
     if(Date.now()-lastChecked<86400000)return;
-    await chrome.storage.local.set({lastChecked:Date.now()});
+
     await control({op:'update',automatic:true});
   }
   if(policy)chrome.runtime.onStartup?.addListener(()=>change(checkUpdates).catch(()=>{}));
