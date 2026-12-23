@@ -5,7 +5,7 @@ files.push('welcome.html', 'welcome.css', 'welcome.js', 'icons/ink-day.webp', 'i
   'dist/storage.wasm', 'dist/storage-policy.js', 'dist/storage-worker.js', 'dist/storage17.js', 'dist/storage18.js', 'dist/ink-icons.js', 'dist/ink-hud.js', 'dist/ink-pages.css', 'dist/ink-pages.js', 'icons/skyline.jpg',
   ...[16, 32, 48, 128].map(n => 'icons/ink' + n + '.png'));
 files.push(
-  'shield/fortress.js','shield/brave.json','shield/BRAVE-LICENSE.txt','shield/worker.js', 'shield/page.js', 'shield/defuse.js', 'shield/noop.js',
+  'shield/sites.js','shield/fortress.js','shield/brave.json','shield/BRAVE-LICENSE.txt','shield/worker.js', 'shield/page.js', 'shield/defuse.js', 'shield/noop.js',
   'shield/menu.js', 'shield/domains.json', 'shield/NOTICE.txt','shield/pro/procedural.json','shield/pro/rulesets/annoyances_mobile.json',
   'shield/pro/cosmetic-runner.js', 'shield/pro/cosmetics.json',
   'shield/pro/scriptlets.js', 'shield/pro/meta.json', 'shield/pro/hosts.json',

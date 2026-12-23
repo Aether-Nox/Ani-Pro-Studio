@@ -86,6 +86,15 @@ class InkEngine(context: Context, chrome: WebChromeClient, val handle: (JSONObje
                 })
                 v.postWebMessage(WebMessage("ink-private",arrayOf(pair[1])),Uri.parse(ORIGIN))
             }
+            override fun onRenderProcessGone(v: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                ready = false
+                runCatching { channel?.close() }
+                channel = null
+                waiting.values.toList().forEach { it.cancel() }
+                waiting.clear()
+                if (!disposed) handle(JSONObject().put("action", "rendererGone"))
+                return true
+            }
         }
         loadUrl(START)
     }
@@ -107,7 +116,7 @@ class InkEngine(context: Context, chrome: WebChromeClient, val handle: (JSONObje
 
     fun destroy() {
         disposed = true
-        channel?.close()
+        runCatching { channel?.close() }
         channel = null
         waiting.values.toList().forEach { it.cancel() }
         waiting.clear()

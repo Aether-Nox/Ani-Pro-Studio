@@ -53,8 +53,8 @@
     language=e.detail.language||'English';
     $('shieldState').textContent='Shield 3.0 · '+e.detail.mode;
   });
-  for(const k of ['inkDetail','inkScan']){
-    chrome.storage.local.get(k).then(d=>$(k).checked=d[k]===true);
+  for(const k of ['inkDetail','inkArc']){
+    chrome.storage.local.get(k).then(d=>$(k).checked=k==='inkArc'?d[k]!==false:d[k]===true);
     $(k).onchange=()=>chrome.storage.local.set({[k]:$(k).checked});
   }
   const urls=new Set();

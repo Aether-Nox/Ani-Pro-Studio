@@ -3,6 +3,60 @@
   if (window.__mpReader) return;
   const overlays = new Map(), completed = new WeakMap();
   let jobs = [], raf = 0;
+  let capturing=false, dark=matchMedia('(prefers-color-scheme: dark)').matches;
+  function setDark(value) {
+    dark=!!value;
+    for(const wrap of overlays.values()) theme(wrap);
+  }
+  function theme(wrap){
+    wrap.style.setProperty('--mp-paper',dark?'#191e28':'#fff');
+    wrap.style.setProperty('--mp-text',dark?'#f4f0ea':'#111');
+    wrap.style.setProperty('visibility',capturing?'hidden':'visible','important');
+  }
+  function hideOverlays(){
+    capturing=true;
+    for(const wrap of overlays.values()) theme(wrap);
+    return true;
+  }
+  function restoreOverlays(){
+    capturing=false;
+    for(const wrap of overlays.values()) theme(wrap);
+  }
+  function fit(box){
+    if(!box.clientWidth||!box.clientHeight)return;
+    let lo=5,hi=22;
+    while(lo<hi){
+      const mid=(lo+hi+1)>>1;
+      box.style.fontSize=mid+'px';
+      if(box.scrollHeight>box.clientHeight||box.scrollWidth>box.clientWidth)hi=mid-1;
+      else lo=mid;
+    }
+    box.style.fontSize=lo+'px';
+  }
+  // Store source pixels, independent of viewport height or mode-specific padding.
+  function gaps(img,stamp,start,end){
+    const done=completed.get(img), ranges=[];
+    if(done?.src===stamp)for(const [a,b] of done.ranges){
+      if(a>=end)break;
+      if(start<a)ranges.push([start,a]);
+      start=Math.max(start,b);
+    }
+    if(start<end)ranges.push([start,end]);
+    return ranges;
+  }
+  function mark(j){
+    const a=Math.max(j.start,Math.round(j.y)), b=Math.min(j.end,Math.round(j.bottom));
+    if(b<=a)return;
+    let done=completed.get(j.img);
+    if(done?.src!==j.stamp)completed.set(j.img,done={src:j.stamp,ranges:[]});
+    const merged=[];
+    for(const range of [...done.ranges,[a,b]].sort((x,y)=>x[0]-y[0])){
+      const last=merged.at(-1);
+      if(last&&last[1]>=range[0])last[1]=Math.max(last[1],range[1]);
+      else merged.push(range);
+    }
+    done.ranges=merged;
+  }
   function source(img) { return img.currentSrc || img.src || img; }
   function sync() {
     raf = 0;
@@ -20,6 +74,8 @@
       wrap.last = next;
       Object.assign(wrap.style, {left:(r.left + scrollX)+'px',top:(r.top + scrollY)+'px',
         width:r.width+'px',height:r.height+'px'});
+      const size=r.width+','+r.height;
+      if(wrap.size!==size){wrap.size=size; for(const box of wrap.children)fit(box)}
     }
   }
   function schedule() { if (overlays.size && !raf) raf = requestAnimationFrame(sync); }
@@ -64,10 +120,10 @@
         const end=Math.min(h,start+step);
         // Keep the next section in the viewport on tall cross-origin strips.
         if(r.top+end*r.height/h>innerHeight+1&&r.top+start*r.height/h>0)break;
-        const done=completed.get(img);
-        if(done?.src!==stamp||!done.tiles.has('full:'+start+':'+end)){
+        for(const [a,b] of gaps(img,stamp,start,end)){
+          if(jobs.length>=12)return jobs.length;
           const pad=Math.ceil(72/scale);
-          jobs.push({img,stamp,w,h,scale,start,end,y:Math.max(0,start-pad),bottom:Math.min(h,end+pad),full:true});
+          jobs.push({img,stamp,w,h,scale,start:a,end:b,y:Math.max(0,a-pad),bottom:Math.min(h,b+pad),full:true});
         }
         seen.through=start=end;
       }
@@ -104,13 +160,15 @@
       const scale = Math.min(1,1100 / w);
       const step = Math.max(1,Math.floor(2300 / scale));
       const stamp = source(img);
-      const done = completed.get(img);
       for (let start = chapter ? 0 : Math.floor(Math.max(0,-r.top)*h/r.height/step)*step;
            start < h && (chapter || r.top + start*r.height/h < innerHeight) && jobs.length < limit; start += step) {
-        if (!chapter && done?.src === stamp && done.tiles.has(start)) continue;
+        const end=Math.min(h,start+step);
         const pad = chapter ? 0 : Math.ceil(120 / scale);
-        jobs.push({img,stamp,w,h,scale,start,end:Math.min(h,start+step),
-          y:Math.max(0,start-pad), bottom:Math.min(h,start+step+pad)});
+        for(const [a,b] of chapter?[[start,end]]:gaps(img,stamp,start,end)){
+          if(jobs.length>=limit)break;
+          if(!chapter && (r.top+b*r.height/h<=0||r.top+a*r.height/h>=innerHeight))continue;
+          jobs.push({img,stamp,w,h,scale,start:a,end:b,y:Math.max(0,a-pad),bottom:Math.min(h,b+pad)});
+        }
       }
       if (jobs.length >= limit) break;
     }
@@ -139,14 +197,11 @@
       return [Math.max(0,r.left/innerWidth),top/innerHeight,Math.min(1,r.right/innerWidth),bottom/innerHeight];
     } finally { c.width = c.height = 0; }
   }
-  function render(index,rows) {
+  function render(index,rows,complete=true) {
     const j = jobs[index];
     if (!j || !j.img.isConnected || source(j.img)!==j.stamp) return false;
     const img = j.img;
-    let done = completed.get(img);
-    if (!done || done.src !== j.stamp) completed.set(img,done={src:j.stamp,tiles:new Set()});
-    if(j.full)done.tiles.add('full:'+j.start+':'+j.end);
-    else if (!j.visibleOnly) done.tiles.add(j.start);
+    if(complete)mark(j);
     if (!rows.length) return true;
     let wrap = overlays.get(img);
     if (!wrap) {
@@ -154,6 +209,7 @@
       wrap.className = 'mp-android-overlay';
       wrap.source = j.stamp;
       wrap.style.cssText='position:absolute;pointer-events:none;z-index:2147483640;overflow:hidden;';
+      theme(wrap);
       document.documentElement.appendChild(wrap);
       overlays.set(img,wrap); resize.observe(img);
     }
@@ -165,9 +221,11 @@
       if ([...wrap.children].some(el=>Math.abs(el.pos[1]-pos[1])<pos[3]*.4 && Math.abs(el.pos[0]-pos[0])<pos[2]*.4)) continue;
       const box = document.createElement('div');
       box.pos = pos;
-      box.style.cssText='position:absolute;background:#fff;color:#111;display:flex;align-items:center;justify-content:center;text-align:center;font:600 clamp(10px,2.4vw,16px)/1.15 system-ui,sans-serif;padding:2px;box-sizing:border-box;overflow:hidden;border-radius:3px';
+      box.style.cssText='position:absolute;background:var(--mp-paper);color:var(--mp-text);display:grid;place-content:center;overflow-wrap:anywhere;white-space:normal;text-align:center;font:600 12px/1.15 system-ui,sans-serif;padding:2px;box-sizing:border-box;overflow:hidden;border-radius:3px';
       ['left','top','width','height'].forEach((key,i)=>box.style[key]=pos[i]+'%');
       box.textContent=translated;
+      box.title=translated;
+      wrap.size=wrap.last='';
       wrap.appendChild(box);
     }
     sync();
@@ -233,5 +291,5 @@
     return true;
   }
 
-  window.__mpReader = {openTrack,nextLines,putLines,closeTrack,begin,tile,render,finish,fullBegin,fullNext};
+  window.__mpReader = {setDark,hideOverlays,restoreOverlays,openTrack,nextLines,putLines,closeTrack,begin,tile,render,finish,fullBegin,fullNext};
 })();

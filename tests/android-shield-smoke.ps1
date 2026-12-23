@@ -36,6 +36,7 @@ function Get-ShieldMemory {
     Invoke-ShieldAdb shell dumpsys meminfo $package | Select-String 'TOTAL PSS'
     if ($renderer.Count -gt 1) { Invoke-ShieldAdb shell dumpsys meminfo $renderer[1] | Select-String 'TOTAL PSS' }
 }
+$logStart = (Invoke-ShieldAdb shell date '+%s.000').Trim()
 $apk = Join-Path (Split-Path -Parent $PSScriptRoot) 'release/android/Manga-Pro-Shield-3.0.apk'
 Invoke-ShieldAdb install -r $apk
 Invoke-ShieldAdb shell am start -W -S -n "$package/.MainActivity"
@@ -83,4 +84,10 @@ foreach ($site in $sites) {
     Start-Sleep -Seconds 2
     Get-ShieldMemory
 }
-if (Invoke-ShieldAdb logcat -b crash -d | Select-String -SimpleMatch $package) { throw 'App crash found in emulator logs' }
+Select-ShieldNode ((Get-ShieldTree).SelectSingleNode("//node[@content-desc='Reader menu']"))
+Select-ShieldNode ((Get-ShieldTree).SelectSingleNode("//node[@text='Close site and free memory']"))
+Start-Sleep -Seconds 5
+if ((Get-ShieldTree).SelectSingleNode("//node[@content-desc='Reader menu']")) { throw 'Reader still active' }
+Write-Output 'Site closed, Ink home'
+Get-ShieldMemory
+if (Invoke-ShieldAdb logcat -b crash -d -T $logStart | Select-String -SimpleMatch $package) { throw 'App crash found in emulator logs' }

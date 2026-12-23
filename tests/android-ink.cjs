@@ -20,7 +20,16 @@ const server=http.createServer((req,res)=>{
     browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true});
     const p=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true});
     p.setDefaultTimeout(10000);
-    let hits=0, audioHits=0;
+    let hits=0, audioHits=0, throttle=false;
+    const routes=[];
+    await p.exposeFunction('recordEngine', (name,arc)=>routes.push([name,arc]));
+    await p.addInitScript(()=>{
+      const native=Worker.prototype.postMessage;
+      Worker.prototype.postMessage=function(m,...args){
+        if(m?.request?.data?.action==='translateImage')window.recordEngine(m.request.action,m.request.data.arc3);
+        return native.call(this,m,...args);
+      };
+    });
     const errors=[];
     p.on('pageerror',e=>{errors.push(e.message);console.log('error',e.message)});
     p.on('console',m=>{if(m.type()==='error')console.log('console',m.text().slice(0,135))});
@@ -29,6 +38,7 @@ const server=http.createServer((req,res)=>{
       if(u.origin===origin)return r.continue();
       if(u.hostname!=='generativelanguage.googleapis.com')return r.abort();
       hits++;
+      if(throttle)return r.fulfill({status:429,headers:{'Access-Control-Allow-Origin':'*'},json:{error:{code:429,status:'RESOURCE_EXHAUSTED',message:'Requests per minute. Please retry in 2s.'}}});
       const audio=r.request().postData()?.includes('Transcribe and translate spoken');
       if(audio)audioHits++;
       const response=audio?{cues:[{source:'こんにちは',text:'Hi!',startMs:10,endMs:350}]}:r.request().postData()?.includes('Translate each numbered caption')?{cues:[{id:0,text:'Hello'},{id:1,text:'Welcome'}]}:{detectedLanguage:'Japanese',translations:[{box_2d:[240,120,530,600],s:'こんにちは',t:'Hello',k:'dialogue'}]};
@@ -95,6 +105,22 @@ const server=http.createServer((req,res)=>{
     };
     await send({action:'panel',language:'English',image:data,url:origin+'/chapters/raw',series:'reader',id:504});
     assert.equal((await reply(504)).result.translations[0].translated,'Hello');
+    assert.deepEqual(routes.at(-1),['mpArc',true]);
+    const probe=async(id,language)=>{
+      await send({action:'panel',language,image:data,url:origin+'/chapters/probe',series:'reader',id});
+      return (await reply(id)).result;
+    };
+    throttle=true;
+    const limited=await probe(880,'German');
+    throttle=false;
+    assert.equal(limited.rateLimited,true,JSON.stringify(limited));
+    assert.equal(limited.daily,false);
+    assert.equal((await probe(881,'German')).translations[0].translated,'Hello');
+    await p.evaluate(()=>chrome.storage.local.set({inkArc:false}));
+    assert.equal((await probe(882,'Italian')).translations[0].translated,'Hello');
+    assert.deepEqual(routes.at(-1),['mp18',false]);
+    await p.evaluate(()=>chrome.storage.local.set({inkArc:true}));
+    console.log('ARC default, simulated HTTP 429, recovery and MANA fallback passed');
     await send({action:'track',language:'English',lines:['こんにちは','안녕하세요'],id:505});
     const sub=await reply(505);
     assert.deepEqual(sub.result.cues?.map(x=>x.text),['Hello','Welcome'],JSON.stringify(sub));

@@ -9,7 +9,7 @@
   const owned = r => r.id >= base && r.id < base + maxRules;
   const hasAccess = () => chrome.permissions.contains({ origins: matches });
   const available = () => !!(dnr?.updateDynamicRules && script?.registerContentScripts);
-  const hostOf = url => {try {const u=new URL(url);return /^https?:$/.test(u.protocol)?u.hostname:''}catch{return ''}};
+  const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.hostname : '' } catch { return '' } };
   const excluded = (host, paused) => paused.some(h => h === host || host.endsWith('.' + h));
 
   let cosmeticsPromise = null;
@@ -41,12 +41,14 @@
     const { inkShield } = await chrome.storage.local.get('inkShield');
     return {
       on: inkShield?.on === true,
-      mode: ['pro','fortress'].includes(inkShield?.mode) ? inkShield.mode : 'standard',
+      mode: ['pro', 'fortress'].includes(inkShield?.mode) ? inkShield.mode : 'standard',
       compatible: inkShield?.compatible || [],
       paused: inkShield?.paused || [],
       version: inkShield?.version || '',
       count: inkShield?.count || 0,
-      health: inkShield?.health || '', lists: inkShield?.lists || []
+      health: inkShield?.health || '', lists: inkShield?.lists || [],
+      braveHosts: inkShield?.braveHosts||0,
+      dynamicRuleCount: Number.isInteger(inkShield?.dynamicRuleCount) ? inkShield.dynamicRuleCount : null
     };
   };
 
@@ -92,6 +94,8 @@
     const previous = (await dnr.getEnabledRulesets?.() || []).filter(id => PRO_RULESETS.includes(id));
     let usePro = state.on && state.mode !== 'standard';
     let domainsIndex;
+    state.braveHosts=0;
+    if (!usePro) cosmeticsPromise = null;
     state.health = '';
     state.lists = [];
     if (usePro) {
@@ -118,13 +122,14 @@
     if (state.on) {
       if (!await hasAccess()) throw Error('Allow website access to enable ad blocking.');
 
+      const addRule = (rule) => addRules.push({ id: base + addRules.length, ...rule });
+
       if (!usePro) {
         const { version, domains } = await (await fetch(chrome.runtime.getURL('shield/domains.json'))).json();
         state.version = version;
         state.count = domains.length;
 
         const subTypes = ['script', 'image', 'sub_frame', 'xmlhttprequest', 'media', 'ping', 'websocket', 'other'];
-        const addRule = (rule) => addRules.push({ id: base + addRules.length, ...rule });
 
         for (let i = 0; i < domains.length; i += 500) {
           const chunk = domains.slice(i, i + 500);
@@ -157,27 +162,13 @@
           }
         });
 
-        for (const urlFilter of ['/popunder', '/popads', '/adserver/', '/pagead/', '/doubleclick/', '/adsystem/']) {
-          addRule({
-            priority: 1,
-            action: { type: 'block' },
-            condition: { urlFilter, resourceTypes: ['script', 'sub_frame', 'xmlhttprequest'] }
-          });
-        }
-
-        const baitRules = [
+        // Third-party bait stubs (Standard only; Pro/Fortress use AdGuard static surrogates)
+        for (const cond of [
           { requestDomains: ['pagead2.googlesyndication.com'], urlFilter: '/pagead/js/adsbygoogle.js' },
           { requestDomains: ['securepubads.g.doubleclick.net'], urlFilter: '/tag/js/gpt.js' },
           { requestDomains: ['imasdk.googleapis.com'], urlFilter: '/js/sdkloader/ima3.js' },
-          { requestDomains: ['c.amazon-adsystem.com'], urlFilter: '/aax2/apstag.js' },
-          { urlFilter: '/ads.js^' },
-          { urlFilter: '/advert.js^' },
-          { urlFilter: '/adframe.js^' },
-          { urlFilter: '/prebid.js^' },
-          { urlFilter: '/fuckadblock' },
-          { urlFilter: '/blockadblock' }
-        ];
-        for (const cond of baitRules) {
+          { requestDomains: ['c.amazon-adsystem.com'], urlFilter: '/aax2/apstag.js' }
+        ]) {
           addRule({
             priority: 2,
             action: { type: 'redirect', redirect: { extensionPath: '/shield/noop.js' } },
@@ -186,17 +177,38 @@
         }
       }
 
-      if (state.mode==='fortress') {
-        const {hosts}=await (await fetch(chrome.runtime.getURL('shield/brave.json'))).json();
-        const exceptions=[...new Set([...paused,...state.compatible])];
-        for(let i=0;i<hosts.length;i+=500){
-          const condition={requestDomains:hosts.slice(i,i+500),resourceTypes:['script','xmlhttprequest','ping']};
-          if(exceptions.length)condition.excludedInitiatorDomains=exceptions;
-          addRules.push({id:base+addRules.length,priority:1,action:{type:'block'},condition});
+      if (state.mode === 'fortress') {
+        const { hosts } = await (await fetch(chrome.runtime.getURL('shield/brave.json'))).json();
+        const exceptions = [...new Set([...paused, ...state.compatible])];
+
+        for (let i = 0; i < hosts.length; i += 500) {
+          const condition = { requestDomains: hosts.slice(i, i + 500), resourceTypes: ['script', 'xmlhttprequest', 'ping'] };
+          if (exceptions.length) condition.excludedInitiatorDomains = exceptions;
+          addRule({ priority: 1, action: { type: 'block' }, condition });
+
         }
-        state.count+=addRules.length;
+        state.braveHosts=hosts.length;
       }
-      // Per-site pause works identically in both Standard and Pro modes
+
+      // Shared across Standard, Pro & Fortress: self-hosted ad paths & generic bait scripts.
+      // Scoped to firstParty when Pro static rulesets are active so static surrogates stay untouched.
+      const pathScope = usePro ? { domainType: 'firstParty' } : {};
+      for (const urlFilter of ['/popunder', '/popads', '/adserver/', '/pagead/', '/doubleclick/', '/adsystem/']) {
+        addRule({
+          priority: 1,
+          action: { type: 'block' },
+          condition: { urlFilter, resourceTypes: ['script', 'sub_frame', 'xmlhttprequest'], ...pathScope }
+        });
+      }
+      for (const urlFilter of ['/ads.js^', '/advert.js^', '/adframe.js^', '/prebid.js^', '/fuckadblock', '/blockadblock']) {
+        addRule({
+          priority: 2,
+          action: { type: 'redirect', redirect: { extensionPath: '/shield/noop.js' } },
+          condition: { urlFilter, resourceTypes: ['script', 'xmlhttprequest'], ...pathScope }
+        });
+      }
+
+      // Per-site pause works identically in Standard, Pro & Fortress modes
       if (paused.length) {
         addRules.push({
           id: base + maxRules - 1,
@@ -210,17 +222,17 @@
     const excludeMatches = paused.map(h => '*://*.' + h + '/*');
     const specs = state.on ? [
       {
-        id: 'ink-main-shield', matches, js: ['shield/defuse.js'], runAt: 'document_start',
-        world: 'MAIN', allFrames: false, persistAcrossSessions: true, excludeMatches
-      },
-      {
         id: 'ink-page-shield', matches, js: ['shield/page.js'], runAt: 'document_start',
         world: 'ISOLATED', allFrames: false, persistAcrossSessions: true, excludeMatches
       },
-      ...(state.mode==='fortress' ? [{
-        id:'ink-fortress', matches, js:['shield/fortress.js'], runAt:'document_start',world:'MAIN',
-        allFrames:false,persistAcrossSessions:true,excludeMatches:[...new Set([...excludeMatches,...state.compatible.map(h=>'*://*.'+h+'/*')])]
+      ...(state.mode === 'fortress' ? [{
+        id: 'ink-fortress', matches, js: ['shield/sites.js','shield/fortress.js'], runAt: 'document_start', world: 'MAIN',
+        allFrames: false, persistAcrossSessions: true, excludeMatches: [...new Set([...excludeMatches, ...state.compatible.map(h => '*://*.' + h + '/*')])]
       }] : []),
+      {
+        id: 'ink-main-shield', matches, js: ['shield/defuse.js'], runAt: 'document_start',
+        world: 'MAIN', allFrames: false, persistAcrossSessions: true, excludeMatches
+      },
       ...(usePro ? [
         {
           id: 'ink-pro-scriptlets', matches: [...domainsIndex].map(h => '*://*.' + h + '/*'), js: ['shield/pro/scriptlets.js'], runAt: 'document_start',
@@ -245,17 +257,21 @@
       await dnr.updateDynamicRules({ removeRuleIds, addRules });
       if (registered.length) await script.unregisterContentScripts({ ids: registered.map(r => r.id) });
       if (specs.length) await script.registerContentScripts(specs);
+      state.dynamicRuleCount = addRules.length;
       await chrome.storage.local.set({ inkShield: state });
     } catch (e) {
       await syncStaticRulesets(previous);
-      await dnr.updateDynamicRules({ removeRuleIds: addRules.map(r => r.id), addRules: old });
+      await dnr.updateDynamicRules({
+        removeRuleIds: [...new Set([...removeRuleIds, ...addRules.map(r => r.id)])],
+        addRules: old
+      });
       const current = await script.getRegisteredContentScripts({ ids: scriptIds });
       if (current.length) await script.unregisterContentScripts({ ids: current.map(r => r.id) });
       if (registered.length) await script.registerContentScripts(registered);
       throw e;
     }
 
-    gestures.clear();children.clear();recoveries.clear();
+    gestures.clear(); children.clear(); recoveries.clear();
     if (usePro) void loadCosmetics();
 
     const tabs = (await chrome.tabs.query({})).filter(t => t.id && !t.discarded);
@@ -263,99 +279,128 @@
     async function refresh(t) {
       const host = hostOf(t.url);
       const skip = !state.on || !host || excluded(host, paused);
-      const switching = prior.mode !== state.mode || strict(prior,host)!==strict(state,host);
+
+      const switching =
+        prior.mode !== state.mode ||
+        strict(prior, host) !== strict(state, host);
+
       if (skip || switching) {
-        await chrome.tabs.sendMessage(t.id, { action: 'inkShieldStop' }).catch(() => {});
-        if (prior.on && host) await script.executeScript({
-          target: { tabId: t.id }, world: 'MAIN',
-          func: () => { window.__inkFortress?.stop?.(); if (typeof window.__inkShieldRestore === 'function') window.__inkShieldRestore(); }
-        }).catch(() => {});
+        // Stop isolated-world shield first.
+        await chrome.tabs.sendMessage(t.id, {
+          action: 'inkShieldStop'
+        }).catch(() => { });
+
       }
-      if (!skip && (!prior.on || switching || excluded(host, prior.paused))) {
+
+      if (
+        !skip &&
+        (!prior.on || switching || excluded(host, prior.paused))
+      ) {
         const mainFiles = ['shield/defuse.js'];
-        if(strict(state,host))mainFiles.push('shield/fortress.js');
-        if (usePro && covered(host, domainsIndex)) mainFiles.push('shield/pro/scriptlets.js');
-        const isoFiles = usePro ? ['shield/page.js', 'shield/pro/cosmetic-runner.js'] : ['shield/page.js'];
-        await Promise.allSettled([
-          script.executeScript({ target: { tabId: t.id }, files: mainFiles, world: 'MAIN', injectImmediately: true }),
-          script.executeScript({ target: { tabId: t.id }, files: isoFiles, world: 'ISOLATED', injectImmediately: true })
-        ]);
+
+        if (strict(state, host)) {
+          mainFiles.unshift('shield/sites.js','shield/fortress.js');
+        }
+
+        if (usePro && covered(host, domainsIndex)) {
+          mainFiles.push('shield/pro/scriptlets.js');
+        }
+
+        const isoFiles = usePro
+          ? ['shield/page.js', 'shield/pro/cosmetic-runner.js']
+          : ['shield/page.js'];
+
+        // Register isolated-world stop listeners first.
+        await script.executeScript({
+          target: { tabId: t.id },
+          files: isoFiles,
+          world: 'ISOLATED',
+          injectImmediately: true
+        }).catch(() => { });
+
+        // Then inject MAIN-world protections.
+        await script.executeScript({
+          target: { tabId: t.id },
+          files: mainFiles,
+          world: 'MAIN',
+          injectImmediately: true
+        }).catch(() => { });
       }
     }
-    for (let i = 0; i < tabs.length; i += 6) await Promise.allSettled(tabs.slice(i, i+6).map(refresh));
+    for (let i = 0; i < tabs.length; i += 6) await Promise.allSettled(tabs.slice(i, i + 6).map(refresh));
     return state;
   }
 
 
   // Ephemeral correlation only. Never persist browsing URLs or act on a page-supplied tab ID.
   const gestures = new Map(), children = new Map(), recoveries = new Map();
-  const strict = (state,h) => state.on && state.mode==='fortress' && h &&
-    !excluded(h,state.paused) && !excluded(h,state.compatible);
-  const recent = (item,ms=6000) => item && Date.now()-item.at<ms;
-  function remember(map,id,data){
-    for(const [key,r] of map)if(!recent(r,60000))map.delete(key);
-    if(map.size>=128)map.delete(map.keys().next().value);
-    map.set(id,{...data,at:Date.now()});
+  const strict = (state, h) => state.on && state.mode === 'fortress' && h &&
+    !excluded(h, state.paused) && !excluded(h, state.compatible);
+  const recent = (item, ms = 6000) => item && Date.now() - item.at < ms;
+  function remember(map, id, data) {
+    for (const [key, r] of map) if (!recent(r, 60000)) map.delete(key);
+    if (map.size >= 128) map.delete(map.keys().next().value);
+    map.set(id, { ...data, at: Date.now() });
   }
-  function pair(id,g){
-    if(!recent(g)||!g.childMatch||!g.swap||g.swap===g.site)return;
-    remember(recoveries,id,{site:g.site,other:g.swap,hops:g.hops||1});
+  function pair(id, g) {
+    if (!recent(g) || !g.childMatch || !g.swap || g.swap === g.site) return;
+    remember(recoveries, id, { site: g.site, other: g.swap, hops: g.hops || 1 });
   }
-  chrome.tabs.onCreated?.addListener(tab=>{
-    const id=tab.openerTabId;
-    if(!id)return;
-    const g=gestures.get(id);
-    if(!recent(g))return;
-    remember(children,tab.id,{id,g});
-    checkChild(tab.id,tab.pendingUrl||tab.url);
+  chrome.tabs.onCreated?.addListener(tab => {
+    const id = tab.openerTabId;
+    if (!id) return;
+    const g = gestures.get(id);
+    if (!recent(g)) return;
+    remember(children, tab.id, { id, g });
+    checkChild(tab.id, tab.pendingUrl || tab.url);
   });
-  function checkChild(id,href){
-    const child=children.get(id);
-    if(!recent(child)||!recent(child.g)||!href)return;
-    if(href.split(/[?#]/)[0]===child.g.dest){
-      child.g.childMatch=true;
-      pair(child.id,child.g);
+  function checkChild(id, href) {
+    const child = children.get(id);
+    if (!recent(child) || !recent(child.g) || !href) return;
+    if (href.split(/[?#]/)[0] === child.g.dest) {
+      child.g.childMatch = true;
+      pair(child.id, child.g);
     }
   }
-  chrome.tabs.onUpdated?.addListener((id,change)=>{
-    if(!change.url)return;
-    checkChild(id,change.url);
-    const g=gestures.get(id);
-    if(!recent(g))return;
-    const next=hostOf(change.url);
-    if(!next||next===g.site){recoveries.delete(id);g.swap=null;return}
-    if(next!==g.swap){
-      g.hops=(g.hops||0)+1;
-      g.swap=next;
+  chrome.tabs.onUpdated?.addListener((id, change) => {
+    if (!change.url) return;
+    checkChild(id, change.url);
+    const g = gestures.get(id);
+    if (!recent(g)) return;
+    const next = hostOf(change.url);
+    if (!next || next === g.site) { recoveries.delete(id); g.swap = null; return }
+    if (next !== g.swap) {
+      g.hops = (g.hops || 0) + 1;
+      g.swap = next;
       // A rapid chain after an explicitly internal link merits a recovery
       // offer even when the site used noopener to sever the opener link.
-      if(g.hops>=3)remember(recoveries,id,{site:g.site,other:next,hops:g.hops});
-      else pair(id,g);
+      if (g.hops >= 3) remember(recoveries, id, { site: g.site, other: next, hops: g.hops });
+      else pair(id, g);
     }
   });
-  chrome.tabs.onRemoved?.addListener(id=>{
-    children.delete(id);gestures.delete(id);recoveries.delete(id);
+  chrome.tabs.onRemoved?.addListener(id => {
+    children.delete(id); gestures.delete(id); recoveries.delete(id);
   });
-  async function dashboard(state,id){
-    const tab=id&&await chrome.tabs.get(id).catch(()=>null);
-    const host=hostOf(tab?.url), r=recoveries.get(id);
-    if(!tab?.active||!host||!state.on)return {};
-    const out={hops:recent(r,60000)?r.hops:0,compatible:excluded(host,state.compatible),canRestore:!!(recent(r,60000)&&r.other===host&&strict(state,r.site))};
-    if(excluded(host,state.paused))return out;
-    const target={tabId:id};
-    try{
-      const [a,b]=await Promise.all([
-        script.executeScript({target,world:'MAIN',func:()=>{const s=window.__inkFortress?.stats;return [window.__inkBlockedPopups||0,s?.popups||0,s?.redirects||0,s?.recovered||0]}}),
-        script.executeScript({target,world:'ISOLATED',func:()=>globalThis.__inkOverlayCount||0})
+  async function dashboard(state, id) {
+    const tab = id && await chrome.tabs.get(id).catch(() => null);
+    const host = hostOf(tab?.url), r = recoveries.get(id);
+    if (!tab?.active || !host || !state.on) return {};
+    const out = { hops: recent(r, 60000) ? r.hops : 0, compatible: excluded(host, state.compatible), canRestore: !!(recent(r, 60000) && r.other === host && strict(state, r.site)) };
+    if (excluded(host, state.paused)) return out;
+    const target = { tabId: id };
+    try {
+      const [a, b] = await Promise.all([
+        script.executeScript({ target, world: 'MAIN', func: () => { const s = window.__inkFortress?.stats; return [window.__inkBlockedPopups || 0, s?.popups || 0, s?.redirects || 0, s?.recovered || 0] } }),
+        script.executeScript({ target, world: 'ISOLATED', func: () => globalThis.__inkOverlayCount || 0 })
       ]);
-      const count=n=>Number.isSafeInteger(n)&&n>=0?n:0;
-      const [base,extra,redirects,recovered]=(a?.[0]?.result||[]).map(count);
-      Object.assign(out,{popups:base+extra,redirects,recovered,overlays:count(b?.[0]?.result)});
-    }catch{}
-    try{
-      const matches=await dnr.getMatchedRules({tabId:id});
-      out.matches=matches.rulesMatchedInfo.length;
-    }catch{}
+      const count = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
+      const [base, extra, redirects, recovered] = (a?.[0]?.result || []).map(count);
+      Object.assign(out, { popups: base + extra, redirects, recovered, overlays: count(b?.[0]?.result) });
+    } catch { }
+    try {
+      const matches = await dnr.getMatchedRules({ tabId: id });
+      out.matches = matches.rulesMatchedInfo.length;
+    } catch { }
     return out;
   }
 
@@ -369,12 +414,12 @@
   chrome.runtime.onMessage.addListener((m, s, reply) => {
     if (s.id !== chrome.runtime.id) return;
 
-    if(m?.action==='inkClick' && s.tab?.id && s.frameId===0 && typeof m.dest==='string' && m.dest.length<4096){
-      const site=hostOf(s.url);
-      if(site && hostOf(m.dest)===site){
-        const at=Date.now();
-        void read().then(st=>{
-          if(strict(st,site)&&Date.now()-at<750)remember(gestures,s.tab.id,{site,dest:m.dest.split(/[?#]/)[0]});
+    if (m?.action === 'inkClick' && s.tab?.id && s.frameId === 0 && typeof m.dest === 'string' && m.dest.length < 4096) {
+      const site = hostOf(s.url);
+      if (site && hostOf(m.dest) === site) {
+        const at = Date.now();
+        void read().then(st => {
+          if (strict(st, site) && Date.now() - at < 750) remember(gestures, s.tab.id, { site, dest: m.dest.split(/[?#]/)[0] });
         });
       }
       return;
@@ -404,26 +449,26 @@
       if (!available()) throw Error('This browser lacks extension filtering support.');
       const prior = await read(), state = { ...prior };
       const proReady = Boolean((await proMetadata())?.totalDnrRules);
-      if (m.op === 'status') return { ...state, on: state.on && await hasAccess(), proReady, dashboard:await dashboard(state,m.tabId) };
-      if (m.op==='restore'){
-        if(!(await dashboard(state,m.tabId)).canRestore)throw Error('No recent redirect to restore.');
-        recoveries.delete(m.tabId);gestures.delete(m.tabId);
+      if (m.op === 'status') return { ...state, on: state.on && await hasAccess(), proReady, dashboard: await dashboard(state, m.tabId) };
+      if (m.op === 'restore') {
+        if (!(await dashboard(state, m.tabId)).canRestore) throw Error('No recent redirect to restore.');
+        recoveries.delete(m.tabId); gestures.delete(m.tabId);
         await chrome.tabs.goBack(m.tabId);
-        return {...state,proReady};
+        return { ...state, proReady };
       }
       if (m.op === 'toggle') state.on = m.on === true;
       else if (m.op === 'mode') {
-        state.mode = ['pro','fortress'].includes(m.mode)?m.mode:'standard';
+        state.mode = ['pro', 'fortress'].includes(m.mode) ? m.mode : 'standard';
         if (m.enable === true) state.on = true;
-      } else if (m.op === 'pause'||m.op==='profile') {
+      } else if (m.op === 'pause' || m.op === 'profile') {
         const tab = await chrome.tabs.get(m.tabId);
         const host = hostOf(tab.url);
         if (!host || host !== m.host || !state.on || !tab.active || !/^([a-z0-9-]+\.)+[a-z0-9-]+$/.test(host)) {
           throw Error('Open this menu on the website again.');
         }
-        if(m.op==='profile'){
-          state.compatible=excluded(host,prior.compatible)?prior.compatible.filter(h=>!excluded(host,[h])):[...prior.compatible,host];
-        }else state.paused = excluded(host, prior.paused)
+        if (m.op === 'profile') {
+          state.compatible = excluded(host, prior.compatible) ? prior.compatible.filter(h => !excluded(host, [h])) : [...prior.compatible, host];
+        } else state.paused = excluded(host, prior.paused)
           ? prior.paused.filter(h => !excluded(host, [h]))
           : [...prior.paused, host];
       } else throw Error('Unknown ad setting.');
@@ -434,12 +479,59 @@
 
   function reconcile(update = false) {
     if (!available()) return;
+
     change(async () => {
       const prior = await read();
-      if (!prior.on) return;
-      const expectedScripts = prior.mode === 'fortress' ? 5 : prior.mode === 'pro' ? 4 : 2;
-      if (!await hasAccess()) await apply({ ...prior, on: false }, prior);
-      else if (update || (await script.getRegisteredContentScripts({ ids: scriptIds })).length !== expectedScripts || (prior.mode !== 'standard' && (prior.lists.length !== 4 || (await dnr.getEnabledRulesets()).length !== prior.lists.length)) || (prior.mode === 'standard' && !(await dnr.getDynamicRules()).some(owned))) {
+      if (!prior.on) {
+        const [scripts, rules, enabled] = await Promise.all([
+          script.getRegisteredContentScripts({ids:scriptIds}), dnr.getDynamicRules(), dnr.getEnabledRulesets?.()||[]
+        ]);
+        if(scripts.length || rules.some(owned) || enabled.some(id=>PRO_RULESETS.includes(id)))
+          await apply({...prior},prior);
+        return;
+      }
+
+      if (!await hasAccess()) {
+        await apply({ ...prior, on: false }, prior);
+        return;
+      }
+
+      if (update) {
+        await apply({ ...prior }, prior);
+        return;
+      }
+
+      const expectedScripts = scriptIds.filter(id =>
+        id==='ink-fortress' ? prior.mode==='fortress' :
+        !id.startsWith('ink-pro-') || prior.mode!=='standard');
+
+      const [registered, enabledRulesets, dynamicRules] = await Promise.all([
+        script.getRegisteredContentScripts({ ids: scriptIds }),
+        dnr.getEnabledRulesets ? dnr.getEnabledRulesets() : [],
+        dnr.getDynamicRules()
+      ]);
+
+      const rulesets = enabledRulesets.filter(id => PRO_RULESETS.includes(id));
+      const ownedRules = dynamicRules.filter(owned);
+      const dynamicInvalid = prior.dynamicRuleCount === null
+        ? ownedRules.length === 0
+        : ownedRules.length !== prior.dynamicRuleCount ||
+          ownedRules.some(r=>r.id!==base+maxRules-1 && r.id>=base+prior.dynamicRuleCount) ||
+          (prior.mode==='fortress' && ownedRules.reduce((n,r)=>n+(r.condition?.requestDomains?.length && r.action.type==='block' ? r.condition.requestDomains.length:0),0)!==prior.braveHosts);
+
+      const invalid =
+        registered.length !== expectedScripts.length ||
+        expectedScripts.some(id=>!registered.some(s=>s.id===id)) ||
+        registered.some(x=>x.id==='ink-fortress') !== (prior.mode==='fortress') ||
+        (prior.mode==='fortress' && !prior.braveHosts) ||
+        (prior.mode==='standard' && rulesets.length>0) ||
+        prior.lists.some(id=>!rulesets.includes(id)) ||
+        (prior.mode !== 'standard' &&
+          (prior.lists.length !== PRO_RULESETS.length ||
+           rulesets.length !== prior.lists.length)) ||
+        dynamicInvalid;
+
+      if (invalid) {
         await apply({ ...prior }, prior);
       }
     }).catch(e => console.warn('Shield settings', e.message));

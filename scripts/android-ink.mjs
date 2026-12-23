@@ -5,13 +5,13 @@ import {transform} from './mobile.mjs';
 const dir='android-app/app/src/main/assets/ink/';
 const parts={};
 const paths=['vendor/jszip.min.js','vendor/JSZip-LICENSE.md','icons/ink-day.webp','icons/ink-night.webp','icons/ink128.png',
-  ...['core','core18','advanced_renderer','ink-hud','background','v18-worker','v18-content','wasm-config','v17-pcm','live18-pcm'].map(x=>'dist/'+x+'.js'),
+  ...['core','core18','advanced_renderer','ink-hud','background','storage18','v18-content','wasm-config','v17-pcm','live18-pcm'].map(x=>'dist/'+x+'.js'),
   'dist/strip_scan.wasm','dist/manga_core.wasm'];
 for(const path of paths) {
   let bytes=readFileSync(path);
   if(path.endsWith('.js'))bytes=Buffer.from(transform(path,bytes.toString('utf8')));
-  if(['dist/core.js','dist/background.js','dist/v18-worker.js','dist/wasm-config.js'].includes(path)){
-    parts[path]=bytes.toString('utf8');continue;
+  if(['dist/core.js','dist/background.js','dist/storage18.js','dist/wasm-config.js'].includes(path)){
+    parts[path]=bytes.toString('utf8').replace('MAX_DECODED_BYTES = 64','MAX_DECODED_BYTES = 48');continue;
   }
   if(path==='dist/v18-content.js'){
     const reader=bytes.toString()
@@ -41,7 +41,8 @@ const entry=readFileSync('scripts/android-worker.js','utf8');
 const worker=entry+'\nfunction loadV18(){\n'+[
   parts['dist/core.js'],parts['dist/wasm-config.js'],
   parts['dist/background.js'].replace(/^importScripts\([^\n]+\n/,''),
-  parts['dist/v18-worker.js']
+  // The APK uses v18's native IndexedDB paths and Keystore, without desktop storage hooks.
+  parts['dist/storage18.js'].replace("inkPolicy.install(MangaCore,'manga-pro-v18');",'')
 ].join('\n;\n')+'\n}\n';
 emit('dist/android-worker.js',Buffer.from(worker));
 function emit(path,bytes){

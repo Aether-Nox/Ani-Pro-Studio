@@ -2,7 +2,7 @@
 (() => {
   if (globalThis.__inkPageShield) return;
 
-  globalThis.__inkOverlayCount=0;
+  globalThis.__inkOverlayCount = 0;
   const style = document.createElement('style');
   style.textContent = [
     // Major ad networks, slots, banners & native ad widgets
@@ -15,10 +15,10 @@
     'iframe[src*="doubleclick.net/"],iframe[src*="googlesyndication.com/"],iframe[src*="exoclick"],iframe[src*="juicyads"],iframe[src*="trafficjunky"],iframe[src*="adsterra"],iframe[src*="popads"],iframe[src*="hilltopads"],iframe[src*="a-ads.com"],iframe[title="Advertisement" i]',
     '[data-ink-screen-ad]'
   ].join(',') + '{display:none!important;pointer-events:none!important}' +
-  // Keep common anti-adblock bait elements measurable (offsetHeight > 0) but invisible
-  '.adsbox,.ad-bait,.pub_300x250,.pub_300x250m,.pub_728x90,.text-ad,.textAd,.text_ad{opacity:0!important;pointer-events:none!important;position:fixed!important;left:-9999px!important;top:-9999px!important;width:1px!important;height:1px!important;display:block!important}' +
-  // Scroll/blur unlock applied only when an anti-adblock wall is removed
-  'html[data-ink-unlocked],body[data-ink-unlocked]{overflow:auto!important;position:static!important;filter:none!important}';
+    // Keep common anti-adblock bait elements measurable (offsetHeight > 0) but invisible
+    '.adsbox,.ad-bait,.pub_300x250,.pub_300x250m,.pub_728x90,.text-ad,.textAd,.text_ad{opacity:0!important;pointer-events:none!important;position:fixed!important;left:-9999px!important;top:-9999px!important;width:1px!important;height:1px!important;display:block!important}' +
+    // Scroll/blur unlock applied only when an anti-adblock wall is removed
+    'html[data-ink-unlocked],body[data-ink-unlocked]{overflow:auto!important;position:static!important;filter:none!important}';
 
   if (/(^|\.)youtube\.com$/.test(location.hostname)) {
     style.textContent +=
@@ -87,7 +87,7 @@
         if (layer !== el && layer.childElementCount !== 1) return;
         if (!/^(?:ad|offer|advertisement|sponsored)?$/i.test((el.title || '').trim())) return;
         let doc = null;
-        try { doc = el.contentDocument; } catch {}
+        try { doc = el.contentDocument; } catch { }
         if (doc?.querySelector(protectedUI) || authOrConsentRe.test(doc?.body?.innerText || '')) return;
         markHidden(layer);
         return;
@@ -110,7 +110,7 @@
       const isBlank = !src || src === 'about:blank' || el.hasAttribute('srcdoc');
       const looksLikeVideo = /youtube|vimeo|dailymotion|twitch|player|embed|captcha|turnstile|hcaptcha|recaptcha|auth|login|oauth|accounts\.google/i.test(src);
       let doc = null;
-      try { doc = el.contentDocument; } catch {}
+      try { doc = el.contentDocument; } catch { }
       if (doc?.querySelector(protectedUI) || authOrConsentRe.test(doc?.body?.innerText || '')) return;
       if ((isCrossOrigin || isBlank) && !looksLikeVideo && !layer.querySelector('form,input,video,audio')) {
         markHidden(layer);
@@ -195,10 +195,10 @@
   // Stop click-hijack events hitting invisible overlays before page listeners fire
   function guardClick(e) {
     if (!e.isTrusted) return;
-    if(e.type==='pointerdown' && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && globalThis.chrome?.runtime?.id){
-      const dest=e.target?.closest?.('a[href]')?.href;
-      if(typeof dest==='string'&&dest.startsWith(location.origin+'/'))
-        chrome.runtime.sendMessage({action:'inkClick',dest}).catch(()=>{});
+    if (strictClicks && e.type === 'click' && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && globalThis.chrome?.runtime?.id) {
+      const dest = e.target?.closest?.('a[href]')?.href;
+      if (typeof dest === 'string' && dest.startsWith(location.origin + '/'))
+        chrome.runtime.sendMessage({ action: 'inkClick', dest:dest.split(/[?#]/)[0] }).catch(() => { });
     }
     if (e.target instanceof Element) inspectOverlay(e.target);
     if (e.target?.closest?.('[data-ink-screen-ad]')) {
@@ -210,10 +210,25 @@
     window.addEventListener(type, guardClick, { capture: true, signal: abort.signal });
   }
 
-  function stop(m, sender) {
+  const mainStopKeys = [];
+  let strictClicks=false;
+  window.addEventListener('__ink_bind_stop', e=>{
+    if(!/^ink-[df]-[a-f0-9]{32}$/.test(e.detail)||mainStopKeys.length>=2)return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    mainStopKeys.push(e.detail);
+    if(e.detail.startsWith('ink-f-'))strictClicks=true;
+  },{capture:true,signal:abort.signal});
+  window.dispatchEvent(new Event('__ink_ready'));
+
+  function stop(m, sender, reply) {
     if (m?.action !== 'inkShieldStop' || sender.id !== chrome.runtime.id) return;
     observer.disconnect();
     clearTimeout(timer);
+    // Tear down MAIN-world guards in reverse registration order.
+    for (const key of mainStopKeys.splice(0).reverse()) {
+      window.dispatchEvent(new Event(key));
+    }
     abort.abort();
     style.remove();
     pending.clear();
@@ -227,6 +242,7 @@
     chrome.runtime.onMessage.removeListener(stop);
     delete globalThis.__inkOverlayCount;
     delete globalThis.__inkPageShield;
+    reply?.({ ok: true });
   }
 
   globalThis.__inkPageShield = true;

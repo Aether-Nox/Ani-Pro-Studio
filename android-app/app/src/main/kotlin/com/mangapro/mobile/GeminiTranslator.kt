@@ -3,6 +3,8 @@ package com.mangapro.mobile
 import org.json.JSONArray
 import org.json.JSONObject
 class GeminiTranslator {
+    private val keyFormat = Regex("""(?:[A-Za-z0-9_-]{20,512}|AQ\.[A-Za-z0-9_-]{17,509})""")
+    internal fun validKey(value: String) = keyFormat.matches(value)
     private val maxImageBytes = 4 * 1024 * 1024
 
     internal fun validImage(image: String): Boolean {

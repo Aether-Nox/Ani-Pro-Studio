@@ -43,7 +43,11 @@ const {byDomain,styles} = json('pro/cosmetics.json');
 const cosmeticRows = [...new Set([...Object.keys(byDomain), ...Object.keys(styles)])]
   .filter(h => /^[a-z0-9.-]+$/.test(h)).sort()
   .map(h => JSON.stringify(h) + ':' + JSON.stringify([byDomain[h] || [], styles[h] || []]));
+const procedures=json('pro/procedural.json');
+const rows=Object.keys(procedures).sort().map(h=>JSON.stringify(h)+':'+JSON.stringify(procedures[h]));
 const assets = {
+  'procedural.json':'{\n'+rows.join(',\n')+'\n}',
+  'suffixes.txt':JSON.parse(readFileSync('shield/sites.js','utf8').match(/const suffixData=("[^\n]+");/)[1]).trim()+'\n',
   'cosmetics.json':'{\n'+cosmeticRows.join(',\n')+'\n}',
   'brave.txt':lines(json('brave.json').hosts),
   'domains.txt':lines(domains),
@@ -53,9 +57,15 @@ const assets = {
   'version.txt':json('pro/meta.json').version
 };
 if (domains.size < 50000 || standard.size < 20000) throw Error('Incomplete filter lists');
-for (const file of ['noop.js','fortress.js','BRAVE-LICENSE.txt','defuse.js','page.js','pro/scriptlets.js','pro/procedural.json','NOTICE.txt']) {
+for (const file of ['noop.js','sites.js','fortress.js','BRAVE-LICENSE.txt','defuse.js','page.js','pro/scriptlets.js','NOTICE.txt']) {
   assets[file.split('/').pop()] = readFileSync('shield/'+file,'utf8').replaceAll('\r\n','\n');
 }
+// Package the unchanged functions separately from the per-host argument map.
+const scriptlets=assets['scriptlets.js'];
+const mapLine=/  const MAP = (\{[^\n]+\});\n/.exec(scriptlets);
+const table=JSON.parse(mapLine[1]);
+assets['scriptlet-args.json']='{\n'+Object.keys(table).sort().map(h=>JSON.stringify(h)+':'+JSON.stringify(table[h])).join(',\n')+'\n}';
+assets['scriptlets.js']=scriptlets.replace(mapLine[0],'  const MAP = /*host-table*/{};\n');
 mkdirSync(dir,{recursive:true});
 for (const [name, data] of Object.entries(assets)) {
   const target = join(dir,name);

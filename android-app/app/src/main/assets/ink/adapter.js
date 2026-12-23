@@ -62,7 +62,10 @@
     if(!worker)return {error:'Open the v18 workspace first.'};
     await ready;
     if(request?.action!=='mp18')return {error:'Unavailable in this workspace'};
-    if(request.data?.action==='translateImage'&&prefs.inkScan)request.data.deepScan=true;
+    if(request.data?.action==='translateImage'){
+      const arc=prefs.inkArc!==false;
+      request={action:arc?'mpArc':'mp18',data:{...request.data,arc,arc3:arc,deepScan:false}};
+    }
     if(request.data?.action==='captureRegion'){
       const {viewport:v,rect:r}=request.data;
       return new Promise(resolve=>{
@@ -80,7 +83,7 @@
       worker.postMessage({id:key,request,url});
     });
   }
-  const runtime={id,getManifest:()=>({version:'18.2.3'}),getURL:p=>new URL(p,appOrigin+'/').href,
+  const runtime={id,getManifest:()=>({version:'18.2.5'}),getURL:p=>new URL(p,appOrigin+'/').href,
     onMessage:incoming,sendMessage:request,connect({name}){
       const token=++serial;
       const port={onMessage:channel(),onDisconnect:channel(),postMessage:data=>worker.postMessage({port:token,data}),
@@ -142,9 +145,9 @@
           pending.get(m.id)?.(m.image?{base64Data:m.image}:{error:m.error});
         }else if(m.action==='panel'){
           const data={action:'translateImage',imageUrl:'',base64Data:m.image,targetLang:m.language,api:'cascade',
-            series:m.series,enableSlicing:true,boost:true,highDetail:!!prefs.inkDetail,deepScan:!!prefs.inkScan};
+            series:m.series,enableSlicing:true,boost:true,highDetail:!!prefs.inkDetail,deepScan:false};
           const result=await request({action:'mp18',data},m.url);
-          send({action:'result',id:m.id,result:{translations:result?.translations||[],error:result?.error||'',partial:!!result?.partial}});
+          send({action:'result',id:m.id,result:{translations:result?.translations||[],error:result?.error||'',partial:!!result?.partial,rateLimited:!!result?.rateLimited,waitMs:result?.waitMs||0,daily:!!result?.daily,keysFailed:!!result?.keysFailed}});
         }else if(m.action==='cancel'){
           await request({action:'mp18',data:{action:'cancelJobs'}});
         }else window.dispatchEvent(new CustomEvent('inkData',{detail:m}));

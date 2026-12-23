@@ -12,7 +12,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = System.getenv("MP_VERSION_CODE")?.toIntOrNull() ?: 2
-        versionName = "18.2.5-shield3"
+        versionName = "18.2.5"
     }
     signingConfigs {
         if (!releaseStore.isNullOrBlank()) {
@@ -43,6 +43,7 @@ android {
 }
 dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.webkit:webkit:1.14.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

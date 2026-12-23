@@ -2,10 +2,10 @@
 (() => {
   if (window.__inkMainShield) return;
   window.__inkMainShield = true;
-  window.__inkBlockedPopups=0;
+  window.__inkBlockedPopups = 0;
 
   const saved = new Map();
-  const noop = () => {};
+  const noop = () => { };
   const defineConst = (obj, prop, value) => {
     try {
       saved.set(prop, Object.getOwnPropertyDescriptor(obj, prop));
@@ -14,7 +14,7 @@
         get: () => value,
         set: noop
       });
-    } catch {}
+    } catch { }
   };
 
   // 1. Pre-populate ad-ready globals that anti-adblock scripts inspect
@@ -39,33 +39,36 @@
   }
 
   // 2. Guard window.open() against popunder/click-hijack scripts
+  const ownPopup = !window.__inkFortress;
+  const openDesc = Object.getOwnPropertyDescriptor(window, 'open');
   const origOpen = window.open;
   let lastClickTarget = null;
   let lastClickAt = 0;
 
   const track = (e) => {
-    if (e.isTrusted) {
+    if (e.isTrusted && !e.defaultPrevented) {
       lastClickTarget = e.target;
       lastClickAt = performance.now();
     }
   };
-  window.addEventListener('pointerdown', track, true);
+  if(ownPopup)window.addEventListener('click', track, true);
 
   const isSuspiciousPopup = (url) => {
     if ((!url || url === 'about:blank') && !lastClickTarget) return true;
     try {
       const parsed = new URL(url, location.href);
       // Allow same-origin popups (OAuth/print/reader views)
+      if (/\b(?:adsterra|popunder|popads?|adclick|doubleclick|adredirect)\b/i.test(parsed.hostname + parsed.pathname)) return true;
       if (parsed.origin === location.origin && url) return false;
-      // If the user didn't click an explicit external link/button within 500ms, block it
-      const recent = performance.now() - lastClickAt < 500;
+      // If the user didn't click an explicit external link/button within 750ms, block it
+      const recent = performance.now() - lastClickAt < 750;
       const explicitControl = lastClickTarget instanceof Element &&
         lastClickTarget.closest('a[href],button,[role="button"],input[type="submit"]');
       if (!recent || !explicitControl) return true;
       const label = [explicitControl.textContent, explicitControl.value, explicitControl.getAttribute?.('aria-label'), explicitControl.title].join(' ').trim();
       if (explicitControl.tagName === 'A' && explicitControl.href) {
         try { if (new URL(explicitControl.href, location.href).origin !== parsed.origin) return true; } catch { return true; }
-      } else if (!/\b(log ?in|sign ?in|sign ?up|account|authenticate|authorize|pay|checkout|purchase|share|open|visit|support|connect|download|print|export|continue with)\b/i.test(label)) return true;
+      } else if (!/\b(log ?in|sign ?in|sign ?up|account|authenticate|authorize|pay|checkout|purchase|open source|print|continue with)\b/i.test(label)) return true;
       if (url && url !== 'about:blank' && !/^https?:$/.test(parsed.protocol)) return true;
       lastClickTarget = null;
       // Block if the clicked <a> is an empty invisible overlay link
@@ -78,26 +81,58 @@
     return false;
   };
 
-  const guard = window.open = function(url, target, features) {
+  const guard = function (url, target, features) {
     if (isSuspiciousPopup(url)) {
       window.__inkBlockedPopups++;
       return { closed: false, close: noop, focus: noop, blur: noop, document: { write: noop, close: noop } };
     }
     return origOpen.call(window, url, target, features);
   };
-  window.__inkShieldRestore = () => {
-    window.__inkFortress?.stop?.();
+  const openGetter = () => guard;
+  try {
+    if(ownPopup)Object.defineProperty(window, 'open', {
+      configurable: true,
+      enumerable: openDesc?.enumerable ?? true,
+      get: openGetter,
+      set: noop
+    });
+  } catch { }
+
+  const restore = () => {
     delete window.__inkBlockedPopups;
-    window.removeEventListener('pointerdown', track, true);
-    if (window.open === guard) window.open = origOpen;
+    if (typeof window.removeEventListener === 'function') {
+      window.removeEventListener('click', track, true);
+    }
+    try {
+      if (Object.getOwnPropertyDescriptor(window, 'open')?.get === openGetter) {
+        if (openDesc) Object.defineProperty(window, 'open', openDesc);
+        else delete window.open;
+      }
+    } catch { }
     for (const [prop, desc] of saved) {
       try {
         if (Object.getOwnPropertyDescriptor(window, prop)?.set !== noop) continue;
         if (desc) Object.defineProperty(window, prop, desc);
         else delete window[prop];
-      } catch {}
+      } catch { }
     }
     delete window.__inkMainShield;
-    delete window.__inkShieldRestore;
+
   };
+
+
+  // A synchronous, one-shot handshake to the isolated extension listener.
+  // Never serialize teardown tokens into DOM attributes or persistent storage.
+  if (typeof CustomEvent==='function' && globalThis.crypto?.getRandomValues) {
+    const key='ink-d-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+    const bind=()=>{
+      const event=new CustomEvent('__ink_bind_stop',{cancelable:true,detail:key});
+      if(!dispatchEvent(event)){
+        window.addEventListener(key,restore,{once:true});
+        return true;
+      }
+      return false;
+    };
+    if(!bind())window.addEventListener('__ink_ready',bind,{once:true});
+  }
 })();

@@ -10,25 +10,34 @@ import java.io.ByteArrayInputStream
 class AdBlockEngine(private val context: Context) {
     @Volatile var fortress = false
     @Volatile var compatible = false
-    fun strict(host:String?) = active(host) && fortress && !compatible
+    fun strict(host: String?) = active(host) && fortress && !compatible
     val blocked = java.util.concurrent.atomic.AtomicLong()
-    val fortressJs by lazy { readAssetText("shield/fortress.js") }
+    val fortressJs by lazy { readAssetText("shield/sites.js") + "\n" + readAssetText("shield/fortress.js") }
     private val brave by lazy { FilterIndex(readAssetBytes("shield/brave.txt")) }
-    private fun supplemental(domain:String):Boolean {
-        var part=domain
+    private fun supplemental(domain: String): Boolean {
+        var part = domain
         while (part.contains('.')) {
             if (part in brave) return true
-            part=part.substringAfter('.')
+            part = part.substringAfter('.')
         }
         return false
     }
+
     @Volatile var enabled: Boolean = true
     @Volatile var proMode: Boolean = true
     @Volatile var pausedHost: String? = null
     @Volatile var ready = false
         private set
-    private lateinit var filters: NetworkFilters
-    private lateinit var standard: NetworkFilters
+    private val filters by lazy {
+        val domains = FilterIndex(readAssetBytes("shield/domains.txt"))
+        check(domains.size > 50000)
+        NetworkFilters(domains, FilterIndex(readAssetBytes("shield/scoped.tsv")))
+    }
+    private val standard by lazy {
+        val domains = FilterIndex(readAssetBytes("shield/standard.txt"))
+        check(domains.size > 20000)
+        NetworkFilters(domains)
+    }
     private lateinit var hosts: FilterIndex
     fun active(page: String?) = ready && enabled && !page.isNullOrBlank() && page != pausedHost
     fun hasScriptlets(host: String): Boolean {
@@ -43,21 +52,39 @@ class AdBlockEngine(private val context: Context) {
     private val noopBytes: ByteArray by lazy { readAssetBytes("shield/noop.js") }
     val defuseJs: String by lazy { readAssetText("shield/defuse.js") }
     val pageJs: String by lazy { readAssetText("shield/page.js") }
-    val scriptletsJs: String by lazy { readAssetText("shield/scriptlets.js") }
-
-    private val cosmeticIndex by lazy { FilterIndex(readAssetBytes("shield/cosmetics.json"), true) }
-    private val proceduralByDomain: JSONObject by lazy {
-        runCatching { JSONObject(readAssetText("shield/procedural.json")) }.getOrDefault(JSONObject())
+    private val scriptletTemplate by lazy { readAssetText("shield/scriptlets.js") }
+    private val scriptletArgs by lazy { FilterIndex(readAssetBytes("shield/scriptlet-args.json"), true) }
+    fun scriptletsFor(host: String): String {
+        if (!proMode || !hasScriptlets(host)) return ""
+        val entries = JSONObject()
+        var h = host
+        while (h.contains('.')) {
+            scriptletArgs.values(h).firstOrNull()?.let { entries.put(h, JSONArray(it)) }
+            h = h.substringAfter('.')
+        }
+        return scriptletTemplate.replace("/*host-table*/{}", entries.toString())
     }
 
+    private val cosmeticIndex by lazy { FilterIndex(readAssetBytes("shield/cosmetics.json"), true) }
+    private val proceduralByDomain by lazy { FilterIndex(readAssetBytes("shield/procedural.json"), true) }
+
+    private val firstPartyAdPaths = listOf(
+        "/popunder", "/popads", "/adserver/", "/pagead/", "/doubleclick/", "/adsystem/"
+    )
+    private val firstPartyBaitExact = setOf(
+        "/ads.js", "/advert.js", "/adframe.js", "/prebid.js"
+    )
+    private val firstPartyBaitContains = listOf(
+        "/fuckadblock", "/blockadblock"
+    )
+
     fun loadDomains() {
-        val domains = FilterIndex(readAssetBytes("shield/domains.txt"))
-        val base = FilterIndex(readAssetBytes("shield/standard.txt"))
-        check(base.size > 20000)
-        standard = NetworkFilters(base)
-        filters = NetworkFilters(domains, FilterIndex(readAssetBytes("shield/scoped.tsv")))
         hosts = FilterIndex(readAssetBytes("shield/hosts.txt"))
-        check(domains.size > 50000 && hosts.size > 0)
+        check(hosts.size > 0)
+        if (enabled) {
+            if (proMode) filters else standard
+            if (fortress) brave
+        }
         ready = true
     }
 
@@ -65,6 +92,7 @@ class AdBlockEngine(private val context: Context) {
         if (!active(pageHost)) return null
         val uri = Uri.parse(url)
         val host = uri.host?.lowercase() ?: return null
+        val page = pageHost.orEmpty().lowercase()
         val path = uri.encodedPath.orEmpty().lowercase()
         val type = when (destination) {
             "iframe", "frame" -> "sub_frame"
@@ -74,13 +102,36 @@ class AdBlockEngine(private val context: Context) {
             "script", "image", "font", "ping" -> destination
             else -> ""
         }
+        val firstParty = host == page || host.endsWith(".$page") || page.endsWith(".$host")
+
+        // 1. Bait stubs (priority over blocks): third-party Google/DoubleClick + first-party generic baits
+        val thirdPartyBait = type == "script" && (
+            (host == "pagead2.googlesyndication.com" && path.endsWith("/adsbygoogle.js")) ||
+            (host == "securepubads.g.doubleclick.net" && path.endsWith("/gpt.js"))
+        )
+        val firstPartyBait = firstParty && (type == "script" || type == "xmlhttprequest") && (
+            firstPartyBaitExact.any { path == it || path.endsWith(it) } ||
+            firstPartyBaitContains.any { path.contains(it) }
+        )
+        if (thirdPartyBait || firstPartyBait) {
+            return WebResourceResponse("application/javascript", "utf-8", ByteArrayInputStream(noopBytes))
+        }
+
+        // 2. First-party self-hosted ad paths (Standard, Pro & Fortress)
+        val firstPartyAd = firstParty &&
+            (type == "script" || type == "sub_frame" || type == "xmlhttprequest") &&
+            firstPartyAdPaths.any { path.contains(it) }
+        if (firstPartyAd) {
+            blocked.incrementAndGet()
+            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+        }
+
+        // 3. Third-party domain/scoped lists + Fortress Brave supplemental hosts
         val net = if (proMode) filters else standard
-        val bait = type == "script" && (host == "pagead2.googlesyndication.com" && path.endsWith("/adsbygoogle.js") ||
-            host == "securepubads.g.doubleclick.net" && path.endsWith("/gpt.js"))
-        if (bait) return WebResourceResponse("application/javascript", "utf-8", ByteArrayInputStream(noopBytes))
         val target = path + (uri.encodedQuery?.let { "?" + it.lowercase() } ?: "")
-        if (!net.matches(host, pageHost.orEmpty(), target, type) &&
-            !(strict(pageHost) && (type=="script"||type=="xmlhttprequest"||type=="ping") && supplemental(host))) return null
+        if (!net.matches(host, page, target, type) &&
+            !(strict(pageHost) && (type == "script" || type == "xmlhttprequest" || type == "ping") && supplemental(host))
+        ) return null
         blocked.incrementAndGet()
         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
     }
@@ -100,7 +151,7 @@ class AdBlockEngine(private val context: Context) {
             row?.optJSONArray(1)?.let { arr ->
                 for (j in 0 until arr.length()) styles.add(arr.getString(j))
             }
-            proceduralByDomain.optJSONArray(d)?.let { arr ->
+            proceduralByDomain.values(d).firstOrNull()?.let { JSONArray(it) }?.let { arr ->
                 for (j in 0 until arr.length()) proc.put(arr.get(j))
             }
         }
@@ -125,6 +176,7 @@ class AdBlockEngine(private val context: Context) {
                 for (const [base, ops] of rules) {
                   let nodes; try { nodes = document.querySelectorAll(base); } catch { continue; }
                   for (const n of nodes) {
+                    if (n.closest('.mp-android-overlay')) continue;
                     let el = n, ok = true, act = 'hide', arg = '';
                     for (const op of ops) {
                       if (!el || el === document.body || el === document.documentElement) { ok = false; break; }
@@ -139,6 +191,7 @@ class AdBlockEngine(private val context: Context) {
                       else if (op[0] === 'remove' || op[0] === 'rmAttr' || op[0] === 'rmClass') { act = op[0]; arg = op[1] || ''; }
                     }
                     if (!ok || !el || el === document.body || el === document.documentElement) continue;
+                    if (el.closest('.mp-android-overlay') || el.querySelector('.mp-android-overlay')) continue;
                     if (act === 'remove') el.remove();
                     else if (act === 'rmAttr' && arg) el.removeAttribute(arg);
                     else if (act === 'rmClass' && arg) el.classList.remove(arg);
@@ -148,9 +201,13 @@ class AdBlockEngine(private val context: Context) {
               };
               const schedule = () => { if (!timer && !document.hidden) timer = setTimeout(run, 180); };
               run();
-              new MutationObserver((records) => {
+              const observer = new MutationObserver((records) => {
                 if (records.some(r => r.addedNodes.length)) schedule();
-              }).observe(document.documentElement, { childList: true, subtree: true });
+              });
+              const start = () => observer.observe(document.documentElement, { childList:true, subtree:true });
+              start();
+              addEventListener('pagehide', () => { observer.disconnect(); clearTimeout(timer); timer=0; });
+              addEventListener('pageshow', e => { if (e.persisted) { start(); schedule(); } });
             })();
         """.trimIndent()
     }

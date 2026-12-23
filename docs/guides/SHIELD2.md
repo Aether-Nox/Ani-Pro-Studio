@@ -1,4 +1,6 @@
-# Manga Pro Shield 2.0
+# Manga Pro Shield 2.0 (archived)
+
+For the current APK and extension, see [Shield 3.0](SHIELD3.md).
 
 [Downloads](../../release/README.md) · [Test results](../results/SHIELD2.md)
 

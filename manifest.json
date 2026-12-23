@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Manga Pro",
-  "version": "18.2.4",
+  "version": "18.2.5",
   "description": "Translate comics and captions with Gemini, optional local speech recognition and Shield 3.0 ad filtering.",
   "minimum_chrome_version": "116",
   "permissions": [

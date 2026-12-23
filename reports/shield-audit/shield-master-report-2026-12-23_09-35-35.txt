@@ -1,0 +1,91 @@
+============================================================================================
+MANGA PRO SHIELD 3.0 — MASTER SECURITY, AD-BLOCKING & PLATFORM QA REPORT
+============================================================================================
+Generated        : 2026-12-23T09:35:35.256Z
+Suite Version    : 3.0.0-master-qa
+Total Duration   : 156.33 s
+Git Commit       : 7046405 (dirty working tree)
+Extension Ver    : n/a
+Host OS / Node   : win32 10.0.26300 (x64) / v26.2.0
+Overall Verdict  : FAIL
+Checks Summary   : Total=16 | PASS=12 | FAIL=3 | WARN=1 | SKIP=0
+Pass Rate        : 75% (12/16 executed)
+Security Score   : 50% (3/6 security checks passed)
+Failed Severity  : CRITICAL=2 HIGH=0 MEDIUM=1 LOW=0
+
+--------------------------------------------------------------------------------------------
+1. SUITE BREAKDOWN
+--------------------------------------------------------------------------------------------
+SUITE                    PASS     FAIL     WARN     SKIP     TOTAL   
+Android-Static           3        0        1        0        4       
+Android-Ink              1        1        0        0        2       
+Android-WebView-JS       2        0        0        0        2       
+Android-JUnit            1        0        0        0        1       
+Android-Emulator         5        2        0        0        7       
+
+--------------------------------------------------------------------------------------------
+3. SECURITY, SCRIPT-INJECTION & BYPASS MATRIX
+--------------------------------------------------------------------------------------------
+[BLOCKED/PASS] (Android-APK) Intent URI injection: javascript URI
+    Expected : Rejected before WebView.loadUrl()
+    Evidence : javascript:void(0)
+
+--------------------------------------------------------------------------------------------
+4. PERFORMANCE & RAM TELEMETRY
+--------------------------------------------------------------------------------------------
+[Android Ink Home / Initial] Total PSS=145.9 MiB (App=73.2 MiB, WebView Renderer=72.7 MiB)
+[Android Wikipedia / Initial] Total PSS=200.9 MiB (App=89.5 MiB, WebView Renderer=111.4 MiB)
+[Android Wikipedia / After 6 swipes] Total PSS=178.7 MiB (App=84.9 MiB, WebView Renderer=93.9 MiB)
+[Android One Piece / Initial] Total PSS=272.5 MiB (App=93 MiB, WebView Renderer=179.5 MiB)
+[Android One Piece / After 6 swipes] Total PSS=270.8 MiB (App=88.9 MiB, WebView Renderer=182 MiB)
+[Android Tower of God / Initial] Total PSS=225 MiB (App=86.5 MiB, WebView Renderer=138.6 MiB)
+[Android Tower of God / After 6 swipes] Total PSS=220.8 MiB (App=86.4 MiB, WebView Renderer=134.4 MiB)
+
+--------------------------------------------------------------------------------------------
+5. FAILURES & WARNINGS
+--------------------------------------------------------------------------------------------
+[FAIL/CRITICAL] T005 Android-Ink :: InkEngine CSP blocks inline script injection, eval(), unauthorized fetch & rogue second MessageChannel bind
+    Details     : CSP must block eval(): expected true, got false
+[FAIL/CRITICAL] T011 Android-Emulator :: Live APK rejects javascript:, file:, http:, userinfo, and internal ink.mangapro.invalid intents without crash
+    Details     : APK urlBar loaded forbidden URI (file URI): file:///etc/hosts: expected null, got {"attrs":{"index":"1","text":"file:///etc/hosts","resource-id":"","class":"android.widget.EditText","package":"com.mangapro.mobile","content-desc":"","checkable":"false","checked":"false","clickable":"true","enabled":"true","focusable":"true","focused":"false","scrollable":"false","long-clickable":"false","password":"false","selected":"false","bounds":"[170,680][869,746]"},"cx":520,"cy":713}
+    Remediation : Verify loadInput() and shouldOverrideUrlLoading() in MainActivity.kt strictly enforce HTTPS + non-Ink host.
+[FAIL/MEDIUM] T015 Android-Emulator :: Load Tower of God under Fortress, run 6 scroll sweeps & record App + Renderer PSS RAM
+    Details     : Expected WebView title containing "Tower of God", got "(untitled)"
+[WARN/Android-Kotlin] InkEngine.kt does not override onRenderProcessGone
+
+--------------------------------------------------------------------------------------------
+6. COMPLETE TEST EXECUTION LOG
+--------------------------------------------------------------------------------------------
+[PASS] T001 (CRITICAL) Android-Static / Permissions & Manifest — AndroidManifest.xml requests ONLY android.permission.INTERNET with allowBackup=false and cleartext disabled (1ms)
+       -> INTERNET-only · allowBackup=false · usesCleartextTraffic=false · 0 background components
+[WARN] T002 (CRITICAL) Android-Static / Security & Zero-Malware — Kotlin sources pass zero-malware, WebView isolation, CSP, Keystore & document_start checks (2ms)
+       -> 8 Kotlin files clean (zero malware/bridges) · 1 hardening warning(s): InkEngine.kt does not override onRenderProcessGone
+[PASS] T003 (HIGH    ) Android-Static / Filter Integrity — Android shield assets exist, match source, pass size cap & keep shared CDNs unblocked (41ms)
+       -> 16 shield assets (9.55 MiB) · pro=100422, std=51590, brave=16898 · synced with desktop
+[PASS] T004 (CRITICAL) Android-Static / Signed APK Integrity — Signed APK matches SHA-256, contains exact asset parity, valid signature & INTERNET-only manifest (391ms)
+       -> 4.72 MiB · SHA-256 676a78396731 · 100% asset parity · apksigner OK (CN=Manga Pro Mobile) · apkanalyzer not found
+[FAIL] T005 (CRITICAL) Android-Ink / CSP & Isolation — InkEngine CSP blocks inline script injection, eval(), unauthorized fetch & rogue second MessageChannel bind (620ms)
+       -> CSP must block eval(): expected true, got false
+[PASS] T006 (LOW     ) Android-Ink / Mobile Layout & Stability — Ink home has zero horizontal overflow across 320px/393px/740px viewports and zero page errors (32ms)
+       -> Responsive at 320/393/740px · 0 page errors
+[PASS] T007 (HIGH    ) Android-WebView-JS / Packaged Shield (document_start) — Android packaged page.js + defuse.js + fortress.js block overlays, walls, iframe popups & reverse popunders on mobile viewport (1027ms)
+       -> Mobile WebView document_start Shield passed: overlays, walls, iframe popups, reverse popunder & zero kill switches
+[PASS] T008 (MEDIUM  ) Android-WebView-JS / Progressive Chapter Reader — reader-overlay.js completes 22+ section full-chapter sweep, restores scroll, skips duplicates & cleans detached panels (352ms)
+       -> 22 sections swept · 15 overlays · scroll=540px · 0 duplicates
+[PASS] T009 (HIGH    ) Android-JUnit / Kotlin Unit Tests — Gradle testDebugUnitTest passes all AdBlockEngine, FilterIndex, NetworkFilters & NavigationPolicy assertions (9338ms)
+       -> 6 JUnit test(s) passed (actualAndroidDomainListsKeepSharedHostingAvailable, matchingRespectsHostBoundariesAndScope, malformedPanelIsRejected, malformedAndInvertedBoxesAreRejected, androidIndexRoundTripsEveryHostAndCosmeticRecord, fortressRedirectChainsAndPopunders)
+[PASS] T010 (CRITICAL) Android-Emulator / APK Installation & Launch — Install signed APK, cold-launch MainActivity, verify Ink v18 home initializes & measure baseline RAM (13885ms)
+       -> Installed & launched · Ink Home PSS=145.9 MiB (app=73.2, renderer=72.7)
+[FAIL] T011 (CRITICAL) Android-Emulator / APK Security Boundaries — Live APK rejects javascript:, file:, http:, userinfo, and internal ink.mangapro.invalid intents without crash (7117ms)
+       -> APK urlBar loaded forbidden URI (file URI): file:///etc/hosts: expected null, got {"attrs":{"index":"1","text":"file:///etc/hosts","resource-id":"","class":"android.widget.EditText","package":"com.mangapro.mobile","content-desc":"","checkable":"false","checked":"false","clickable":"true","enabled":"true","focusable":"true","focused":"false","scrollable":"false","long-clickable":"false","password":"false","selected":"false","bounds":"[170,680][869,746]"},"cx":520,"cy":713}
+[PASS] T012 (HIGH    ) Android-Emulator / APK Shield 3.0 Modes — Cycle Off, Standard, Pro, Fortress & per-site Pro compatibility in live APK Shield 3.0 dialog (50317ms)
+       -> Verified live APK transitions: Off -> Std -> Pro -> Fort
+[PASS] T013 (MEDIUM  ) Android-Emulator / Live APK Browsing & RAM — Load Wikipedia under Fortress, run 6 scroll sweeps & record App + Renderer PSS RAM (19118ms)
+       -> Title="Wikipedia" · Before=200.9MiB -> After=178.7MiB (app=84.9, renderer=93.9)
+[PASS] T014 (MEDIUM  ) Android-Emulator / Live APK Browsing & RAM — Load One Piece under Fortress, run 6 scroll sweeps & record App + Renderer PSS RAM (19154ms)
+       -> Title="[#001] One Piece | MANGA Plus" · Before=272.5MiB -> After=270.8MiB (app=88.9, renderer=182)
+[FAIL] T015 (MEDIUM  ) Android-Emulator / Live APK Browsing & RAM — Load Tower of God under Fortress, run 6 scroll sweeps & record App + Renderer PSS RAM (33448ms)
+       -> Expected WebView title containing "Tower of God", got "(untitled)"
+[PASS] T016 (CRITICAL) Android-Emulator / Crash & Runtime Stability — Zero crashes, FATAL EXCEPTIONs, or SecurityExceptions in emulator logcat (130ms)
+       -> logcat -b crash clean (0 crashes)
+============================================================================================

@@ -1,7 +1,7 @@
 package com.mangapro.mobile
 
 /** Only main-frame GET navigations enter this policy. No browsing history is stored. */
-internal class NavigationPolicy {
+internal class NavigationPolicy(private val suffix: (String) -> Boolean) {
     private var windowStart = -10000L
     private var hops = 0
     private var childAt = -10000L
@@ -9,15 +9,53 @@ internal class NavigationPolicy {
         private set
     var held = 0
         private set
-    private val suspicious = Regex("""(?:^|[./_-])(?:popunder|popads?|adclick|clickunder|adserver|adredirect|doubleclick|go2offer)(?:[./_-]|$)""",RegexOption.IGNORE_CASE)
-    fun child(now: Long) { childAt=now; popups++ }
-    fun hold(from:String?, to:String, path:String, gesture:Boolean, redirect:Boolean, now:Long):Boolean {
-        if (from==null) return false
-        if (gesture || now-windowStart>6000) { windowStart=now; hops=0 }
-        val external = from!=to && !to.endsWith(".$from") && !from.endsWith(".$to")
+
+    private val suspicious = Regex(
+        """(?:^|[./_-])(?:popunder|popads?|adclick|clickunder|adserver|adredirect|adsterra|doubleclick|go2offer)(?:[./_-]|$)""",
+        RegexOption.IGNORE_CASE
+    )
+    private fun siteRoot(input: String): String {
+        val host = input.lowercase().trimEnd('.')
+        if (':' in host || host.all { it.isDigit() || it == '.' }) return host
+        val parts = host.split('.')
+        for (i in 0 until parts.lastIndex) {
+            val tail = parts.drop(i).joinToString(".")
+            if (suffix("!" + tail)) return tail
+            if (suffix(tail) || suffix("*." + tail.substringAfter('.')))
+                return parts.drop((i - 1).coerceAtLeast(0)).joinToString(".")
+        }
+        return parts.takeLast(2).joinToString(".")
+    }
+
+    fun child(now: Long) {
+        childAt = now
+        popups++
+    }
+
+    fun reset() {
+        childAt = -10000L
+        windowStart = -10000L
+        hops = 0
+    }
+
+    fun hold(from: String?, to: String, path: String, gesture: Boolean, redirect: Boolean, now: Long): Boolean {
+        if (from.isNullOrBlank()) return false
+        val fromHost = from.lowercase()
+        val toHost = to.lowercase()
+        val decodedPath = runCatching { java.net.URLDecoder.decode(path, "UTF-8") }.getOrDefault(path)
+
+        if (gesture || now - windowStart > 6000) {
+            windowStart = now
+            hops = 0
+        }
+        val external = siteRoot(fromHost) != siteRoot(toHost)
         if (external && redirect) hops++
-        val result = suspicious.containsMatchIn(to+path) ||
-            external && (now-childAt in 0..5000 || (!gesture && !redirect) || hops>=3)
+
+        val delta = now - childAt
+        val postPopupSwap = !gesture && delta in 0..5000
+        val result = suspicious.containsMatchIn(toHost + path) ||
+            suspicious.containsMatchIn(toHost + decodedPath) ||
+            (external && (postPopupSwap || (!gesture && !redirect) || hops >= 3))
         if (result) held++
         return result
     }

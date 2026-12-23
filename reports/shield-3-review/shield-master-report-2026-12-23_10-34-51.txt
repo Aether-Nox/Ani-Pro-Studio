@@ -1,0 +1,66 @@
+============================================================================================
+MANGA PRO SHIELD 3.0 — MASTER SECURITY, AD-BLOCKING & PLATFORM QA REPORT
+============================================================================================
+Generated        : 2026-12-23T10:34:51.849Z
+Suite Version    : 3.0.1-master-qa
+Total Duration   : 1.13 s
+Git Commit       : 7046405 (dirty working tree)
+Extension Ver    : 18.2.5
+Host OS / Node   : win32 10.0.26300 (x64) / v26.2.0
+Overall Verdict  : FAIL
+Checks Summary   : Total=16 | PASS=15 | FAIL=1 | WARN=0 | SKIP=0
+Pass Rate        : 93.8% (15/16 executed)
+Security Score   : 91.7% (11/12 security checks passed)
+Failed Severity  : CRITICAL=1 HIGH=0 MEDIUM=0 LOW=0
+
+--------------------------------------------------------------------------------------------
+1. SUITE BREAKDOWN
+--------------------------------------------------------------------------------------------
+SUITE                    PASS     FAIL     WARN     SKIP     TOTAL   
+Desktop-Static           6        0        0        0        6       
+Android-Static           3        1        0        0        4       
+Unit-VM                  6        0        0        0        6       
+
+--------------------------------------------------------------------------------------------
+5. FAILURES & WARNINGS
+--------------------------------------------------------------------------------------------
+[FAIL/CRITICAL] T010 Android-Static :: Signed APK matches SHA-256, contains exact asset parity, valid signature & INTERNET-only manifest
+    Details     : APK assets out of sync with source (15): STALE assets/shield/brave.txt, STALE assets/shield/defuse.js, STALE assets/shield/fortress.js, STALE assets/shield/NOTICE.txt, STALE assets/shield/page.js, STALE assets/shield/procedural.json: expected 0, got 15
+    Remediation : Rebuild signed APK via ./scripts/package-android.ps1 so APK assets match current shield/*.js.
+
+--------------------------------------------------------------------------------------------
+6. COMPLETE TEST EXECUTION LOG
+--------------------------------------------------------------------------------------------
+[PASS] T001 (CRITICAL) Desktop-Static / Permissions & Manifest — manifest.json enforces MV3, minimal permissions, strict CSP & disabled-by-default static rulesets (1ms)
+       -> v18.2.5 · 6 permissions · 4 disabled-by-default rulesets · strict CSP
+[PASS] T002 (CRITICAL) Desktop-Static / Security & Zero-Malware — Hand-written Shield scripts contain zero eval/Function/credentials/exfiltration URLs or public kill switches (6ms)
+       -> 7 scripts (1374 LOC) syntax-verified · zero eval/credentials/public kill switches · handshake consistent
+[PASS] T003 (HIGH    ) Desktop-Static / Filter Integrity — Pro DNR rulesets, redirect surrogates, procedural AST & scriptlets meet Chrome MV3 caps (282ms)
+       -> 1,29,820 DNR rules (0 regex, 550 redirects) · 1207 procedural rules · 43 surrogates
+[PASS] T004 (HIGH    ) Desktop-Static / Brave Integration — shield/brave.json domain hygiene, license notice, dynamic DNR headroom & shared-CDN safety check (110ms)
+       -> 16,890 hosts (34 DNR chunks) · pinned SHA 2089b8aaa6 · 0 CDN collisions
+[PASS] T005 (MEDIUM  ) Desktop-Static / Security & Zero-Malware — Desktop release scripts & mobile packaging enforce strict allowlists with no local key/env leakage (6ms)
+       -> Standard list 51,667 domains · strict allowlist verified
+[PASS] T006 (MEDIUM  ) Desktop-Static / Mobile Archive Integrity — Mobile ZIP/CRX3 archive excludes ONNX models, drops tabCapture/offscreen & includes Shield 3.0 (28ms)
+       -> Mobile ZIP 6.37 MiB · 0 AI models · CRX3 verified
+[PASS] T007 (CRITICAL) Android-Static / Permissions & Manifest — AndroidManifest.xml requests ONLY android.permission.INTERNET with allowBackup=false and cleartext disabled (1ms)
+       -> INTERNET-only · allowBackup=false · usesCleartextTraffic=false · 0 background components
+[PASS] T008 (CRITICAL) Android-Static / Security & Zero-Malware — Kotlin sources pass zero-malware, WebView isolation, CSP, Keystore & document_start checks (3ms)
+       -> 8 Kotlin files clean · zero bridges/malware · document_start + onRenderProcessGone + Keystore GCM verified
+[PASS] T009 (HIGH    ) Android-Static / Filter Integrity — Android shield assets exist, match source, pass size cap & keep shared CDNs unblocked (53ms)
+       -> 16 shield assets (8.42 MiB) · pro=100422, std=51590, brave=16890 · synced with desktop
+[FAIL] T010 (CRITICAL) Android-Static / Signed APK Integrity — Signed APK matches SHA-256, contains exact asset parity, valid signature & INTERNET-only manifest (172ms)
+       -> APK assets out of sync with source (15): STALE assets/shield/brave.txt, STALE assets/shield/defuse.js, STALE assets/shield/fortress.js, STALE assets/shield/NOTICE.txt, STALE assets/shield/page.js, STALE assets/shield/procedural.json: expected 0, got 15
+[PASS] T011 (CRITICAL) Unit-VM / Security Boundaries — Worker rejects cross-extension, webpage, and iframe spoofed control messages (2ms)
+       -> Rejected 16 unauthorized control attempts across 4 spoofed origins
+[PASS] T012 (HIGH    ) Unit-VM / Mode Lifecycle — Full Off -> Standard -> Pro -> Fortress -> Compatibility -> Pause -> Off transitions & DNR budgets (86ms)
+       -> All 6 state transitions verified · Fortress dynamic chunks=clean · 0 leaked rules on Off
+[PASS] T013 (HIGH    ) Unit-VM / Resilience & Rollback — Static rule quota degradation, partial Pro lists, transactional rollback & permission revocation (98ms)
+       -> Quota degradation, partial list health, transactional rollback & permission revocation all passed
+[PASS] T014 (HIGH    ) Unit-VM / Fortress Correlation — Fortress worker detects opener-child tab swaps and 3-hop noopener chains, then restores tab (47ms)
+       -> Opener/child swap recovery + 3-hop noopener chain detection + goBack restore passed
+[PASS] T015 (HIGH    ) Unit-VM / Tamper Resistance — defuse.js + noop.js protect window.open descriptor, spoof adblock bait & reject non-trusted popups (3ms)
+       -> Non-writable window.open, untrusted event rejection, private stop key & clean restore verified
+[PASS] T016 (MEDIUM  ) Unit-VM / Startup Reconciliation — reconcile() restores missing Fortress dynamic Brave rules and missing content scripts on browser startup/update (226ms)
+       -> Startup & update reconciliation verified for Fortress dynamic rules and 5 content scripts
+============================================================================================

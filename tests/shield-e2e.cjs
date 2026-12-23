@@ -255,7 +255,7 @@ const server = http.createServer((req, res) => {
 
     const rulesets = await worker.evaluate(() => chrome.declarativeNetRequest.getEnabledRulesets());
     assert.deepEqual(rulesets.sort(), ['pro_annoyances', 'pro_easylist', 'pro_easyprivacy', 'pro_ublock']);
-    assert.equal((await worker.evaluate(() => chrome.declarativeNetRequest.getDynamicRules())).length, 0);
+    assert.equal((await worker.evaluate(() => chrome.declarativeNetRequest.getDynamicRules())).length, 12);
 
     hits.ads = hits.trackers = hits.baitServer = 0;
     await page.reload();
@@ -382,6 +382,12 @@ const server = http.createServer((req, res) => {
     assert.equal(popupsOpened,0);
     await page.waitForFunction(()=>window.__inkFortress);
     await page.evaluate(()=>{
+      if(window.__inkFortress.stop || window.__inkShieldRestore || document.documentElement.hasAttribute('data-ink-k'))throw Error('public teardown');
+      const f=document.createElement('iframe');
+      document.body.append(f);
+      f.contentWindow.open('http://offer.test:'+location.port+'/pay-offer');
+      f.contentDocument.defaultView.open('http://offer.test:'+location.port+'/login');
+      f.remove();
       window.open('/adclick/1');
       window.open('about:blank');
       location.assign('/popunder/sale');
@@ -391,7 +397,7 @@ const server = http.createServer((req, res) => {
     assert.equal(new URL(page.url()).pathname,'/next-chapter');
     assert.equal(popupsOpened,0);
     const metrics=(await cmd({op:'status'})).state.dashboard;
-    assert(metrics.popups>=3&&metrics.redirects>=1,JSON.stringify(metrics));
+    assert(metrics.popups>=5&&metrics.redirects>=1,JSON.stringify(metrics));
     await cmd({op:'profile'});
     await page.waitForFunction(()=>!window.__inkFortress&&window.__inkMainShield);
     await cmd({op:'profile'});

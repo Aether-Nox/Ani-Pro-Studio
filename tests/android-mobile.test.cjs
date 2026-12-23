@@ -122,7 +122,7 @@ test('Android Kotlin project: structure, compact size, and strict zero-malware s
   new Function(overlay);
   assert.doesNotMatch(overlay, /\beval\s*\(|\bnew\s+Function\s*\(|\bfetch\s*\(|XMLHttpRequest|WebSocket/);
 });
-test('Shield 2 APK assets match source, with no bridge or debug signing fallback',async t=>{
+test('Shield 3 APK assets match source, with no bridge or debug signing fallback',async t=>{
   const root = path.join(ROOT,'android-app/app');
   const activity = fs.readFileSync(path.join(root,'src/main/kotlin/com/mangapro/mobile/MainActivity.kt'),'utf8');
   assert.doesNotMatch(activity,/addJavascriptInterface|@JavascriptInterface/);
@@ -165,7 +165,7 @@ test('Android Ink keeps the website out of the trusted v18 message channel',()=>
   assert.doesNotMatch(kt('GeminiTranslator'),/HttpURLConnection|generateContent/);
   const worker=fs.readFileSync(path.join(src,'assets/ink/dist/android-worker.js'),'utf8');
   assert.match(worker,/globalThis.mp18Ready=true/);
-  assert.match(worker,/MAX_DECODED_BYTES = 64/);
+  assert.match(worker,/MAX_DECODED_BYTES = 48/);
   assert.match(worker,/MAX_PARALLEL_PANELS=2/);
   assert.doesNotMatch(worker,/importScripts\(|AIza[0-9A-Za-z_-]{30,}/);
 });

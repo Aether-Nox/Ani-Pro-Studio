@@ -163,7 +163,7 @@ test('Shield worker: Standard mode loads dynamic rules, bait redirects, pause/re
   assert.equal(h.registeredScripts.size, 0);
 });
 
-test('Shield worker: Pro mode activates all 4 static rulesets, 0 dynamic rules, 4 scripts & cosmetics', async () => {
+test('Shield worker: Pro mode activates all 4 static rulesets, shared dynamic rules, 4 scripts & cosmetics', async () => {
   assert.ok(fs.existsSync(path.join(ROOT, 'shield/pro/meta.json')), 'Run npm run compile:shield first');
   const h = createWorkerHarness();
 
@@ -175,7 +175,7 @@ test('Shield worker: Pro mode activates all 4 static rulesets, 0 dynamic rules, 
     [...h.enabledRulesets].sort(),
     ['pro_annoyances', 'pro_easylist', 'pro_easyprivacy', 'pro_ublock']
   );
-  assert.equal(h.dynamicRules.size, 0, 'Pro mode should use 0 dynamic rules when no site is paused');
+  assert.equal(h.dynamicRules.size, 12, 'Pro mode should use only the 12 first-party path/bait dynamic rules when no site is paused');
   assert.deepEqual(
     [...h.registeredScripts.keys()].sort(),
     ['ink-main-shield', 'ink-page-shield', 'ink-pro-cosmetics', 'ink-pro-scriptlets']
@@ -231,7 +231,7 @@ test('Shield defuse.js & noop.js: spoof anti-adblock globals and block popunders
     location: { href: 'https://manga.test/ch1', origin: 'https://manga.test' },
     performance: { now: () => now },
     setTimeout: (fn) => fn(),
-    addEventListener: (type, fn) => { if (type === 'pointerdown') clickCb = fn; },
+    addEventListener: (type, fn) => { if (type === 'click') clickCb = fn; },
     open: (url) => { realOpened.push(url); return { real: true }; }
   });
   ctx.window = ctx;
@@ -268,6 +268,12 @@ test('Shield defuse.js & noop.js: spoof anti-adblock globals and block popunders
   // 3. Same-origin popup -> allowed
   ctx.open('https://manga.test/reader-view');
   assert.equal(realOpened.length, 1);
+
+  for(const word of ['Download','Support','Share','Connect']){
+    clickCb({isTrusted:true,target:new MockElement('BUTTON',word)});
+    ctx.open('https://redirect-trap.test/pay-offer');
+    assert.equal(realOpened.length,1);
+  }
 
   // 4. Recent trusted click on real visible button -> allowed
   clickCb({ isTrusted: true, target: new MockElement('BUTTON', 'Open Source') });
@@ -387,4 +393,50 @@ test('Fortress links opener, child and redirect chain, without lingering recover
   await h.sendPopup({op:'toggle',on:false});
   assert.equal(h.dynamicRules.size,0);
   assert.equal(h.registeredScripts.size,0);
+});
+
+test('Android and Fortress agree on public suffixes, private tenants, exceptions and IPs',()=>{
+  const window={};
+  vm.runInNewContext(read('shield/sites.js'),{window});
+  const site=window.__inkSiteOf;
+  assert.equal(site('login.ONE.co.uk.'),'one.co.uk');
+  assert.equal(site('chapter.one.co.uk'),'one.co.uk');
+  assert.notEqual(site('a.github.io'),site('b.github.io'));
+  assert.notEqual(site('1.2.3.4'),site('4.2.3.4'));
+  assert.equal(site('a.www.ck'),'www.ck');
+  assert.equal(site('a.b.ck'),'a.b.ck');
+  assert.equal(site('[::1]'),'[::1]');
+  const list=JSON.parse(read('shield/sites.js').match(/const suffixData=("[^\n]+");/)[1]);
+  assert.equal(list.trim(),read('android-app/app/src/main/assets/shield/suffixes.txt').replaceAll('\r','').trim());
+});
+
+test('Fortress repairs a lost supplemental rule and removes orphaned rules when off',async()=>{
+  const h=createWorkerHarness();
+  const {state}=await h.sendPopup({op:'mode',mode:'fortress',enable:true});
+  const hosts=JSON.parse(read('shield/brave.json')).hosts;
+  assert.equal(state.braveHosts,hosts.length);
+  const id=[...h.dynamicRules].find(([,r])=>r.condition.requestDomains?.includes(hosts[0]))[0];
+  const rule=h.dynamicRules.get(id);
+  const waitFor=async condition=>{
+    for(let i=0;i<80&&!condition();i++)await new Promise(resolve=>setTimeout(resolve,20));
+    assert(condition());
+  };
+  h.dynamicRules.delete(id);
+  h.triggerStartup();
+  await waitFor(()=>h.dynamicRules.has(id));
+  await h.sendPopup({op:'toggle',on:false});
+  h.dynamicRules.set(id,rule);
+  h.dynamicRules.set(12,{id:12});
+  h.triggerStartup();
+  await waitFor(()=>!h.dynamicRules.has(id));
+  assert(h.dynamicRules.has(12));
+});
+
+test('Android scriptlet arguments match every compiled hostname',()=>{
+  const src=read('shield/pro/scriptlets.js');
+  const map=JSON.parse(src.match(/  const MAP = (\{[^\n]+\});/)[1]);
+  const root='android-app/app/src/main/assets/shield/';
+  assert.deepEqual(JSON.parse(read(root+'scriptlet-args.json')),map);
+  assert.equal(read(root+'scriptlets.js').replaceAll('\r',''),src.replaceAll('\r','').replace(/  const MAP = \{[^\n]+\};/,'  const MAP = /*host-table*/{};'));
+  assert.deepEqual(JSON.parse(read(root+'procedural.json')),JSON.parse(read('shield/pro/procedural.json')));
 });

@@ -2260,7 +2260,6 @@ adobe.sodimac.cl
 adpia.client.adpinfo.com
 adpia130611.adpinfo.com
 adpromo.peppynet.com
-ads-api.twitter.com
 ads.coingecko.com
 ads.dandelionchocolate.jp
 ads.tikpage.com
@@ -3421,7 +3420,6 @@ click.marketing.carousell.com
 click.moselo.com
 click.pockee.com
 click.quickenloansnow.com
-click.redditmail.com
 click.rollouki.com
 click.signaturemarket.co
 click.totallymoney.com
@@ -3482,14 +3480,11 @@ cmc.americanexpress.co.uk
 cmflinks.provesio.com
 cmp.courrierinternational.com
 cmp.finn.no
-cmp.huffingtonpost.fr
 cmp.lavie.fr
-cmp.lemonde.fr
 cmp.lepoint.fr
 cmp.netzwelt.de
 cmp.nouvelobs.com
 cmp.tek.no
-cmp.telerama.fr
 cms.hardloopaanbiedingen.nl
 cmttvv.bonprix.se
 cn-go.experian.com
@@ -3659,7 +3654,6 @@ content.accelalpha.com
 content.bazaarvoice.com
 content.booksplusapp.com
 content.box.net
-content.canadiantire.ca
 content.convio.com
 content.discover.com
 content.eaton.com
@@ -4909,7 +4903,6 @@ experience.phenomenex.com
 experience.rsm.com.au
 experiences.cibc.com
 expertdecking.inthere.link
-explore.agilent.com
 explore.att.com
 explore.broncos.com.au
 explore.bytelab.uk
@@ -6317,7 +6310,6 @@ jhm3.ifgexecutive.com
 jhmkopen.minortom.net
 jhzwle.ryuryumall.jp
 jiktq0fr9hv6.meleton.ru
-jill.fc.yahoo.com
 jinair.sc.jinair.com
 jknarp.kakaku.com
 jldtlh.fashionnova.com
