@@ -36,7 +36,7 @@ function Get-ShieldMemory {
     Invoke-ShieldAdb shell dumpsys meminfo $package | Select-String 'TOTAL PSS'
     if ($renderer.Count -gt 1) { Invoke-ShieldAdb shell dumpsys meminfo $renderer[1] | Select-String 'TOTAL PSS' }
 }
-$apk = Join-Path (Split-Path -Parent $PSScriptRoot) 'release/android/Manga-Pro-Shield-2.0.apk'
+$apk = Join-Path (Split-Path -Parent $PSScriptRoot) 'release/android/Manga-Pro-Shield-3.0.apk'
 Invoke-ShieldAdb install -r $apk
 Invoke-ShieldAdb shell am start -W -S -n "$package/.MainActivity"
 Start-Sleep -Seconds 5
@@ -54,6 +54,14 @@ Write-Output 'Ink home'
 Get-ShieldMemory
 Invoke-ShieldAdb shell am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://www.wikipedia.org/ -n "$package/.MainActivity"
 Start-Sleep -Seconds 4
+$tree=Get-ShieldTree
+Select-ShieldNode ($tree.SelectSingleNode("//node[@class='android.widget.Button' and (@text='Pro' or @text='Std' or @text='Off' or @text='Fort')]"))
+$tree=Get-ShieldTree
+Select-ShieldNode ($tree.SelectSingleNode("//node[starts-with(@text,'Fortress')]"))
+Select-ShieldNode ($tree.SelectSingleNode("//node[@text='APPLY' or @text='Apply']"))
+Start-Sleep -Seconds 3
+if (!(Get-ShieldTree).SelectSingleNode("//node[@text='Fort']")) { throw 'Fortress inactive' }
+Write-Output 'Fortress active'
 $sites = @(
     @('www.wikipedia.org','Wikipedia'),
     @('mangaplus.shueisha.co.jp/viewer/1000486','One Piece'),

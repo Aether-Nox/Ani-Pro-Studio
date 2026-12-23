@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity() {
         shield = AdBlockEngine(this)
         shield.enabled = prefs.getBoolean("enabled", true)
         shield.proMode = prefs.getBoolean("pro", true)
+        shield.fortress = shield.proMode && prefs.getBoolean("fortress",false)
 
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -82,12 +83,22 @@ class MainActivity : AppCompatActivity() {
         }
         shieldBtn = Button(this).apply {
             text = modeName()
-            setOnClickListener { cycleShieldMode() }
+            setOnClickListener { chooseShield() }
         }
         val translateBtn = Button(this).apply {
             text = "Tr"
-            contentDescription = "Translate visible panels or stop"
-            setOnClickListener { startBatch() }
+            contentDescription = "Translate full chapter, visible panels or stop"
+            setOnClickListener {
+                if (batch?.isActive == true) { batch?.cancel(); toast("Translation stopped") }
+                else AlertDialog.Builder(this@MainActivity).setTitle("Translate with v18")
+                    .setItems(arrayOf("Translate full chapter", "Translate visible panels", "Import loaded pages into Ink")) { _, choice ->
+                        when (choice) {
+                            0 -> confirmFull()
+                            1 -> startBatch()
+                            2 -> startBatch(true)
+                        }
+                    }.show()
+            }
         }
         val settingsBtn = Button(this).apply {
             text = "•••"
@@ -126,6 +137,7 @@ class MainActivity : AppCompatActivity() {
 
             webChromeClient = object : WebChromeClient() {
                 override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
+                    if (shield.active(currentHost)) navigation.child(android.os.SystemClock.elapsedRealtime())
                     if (!isUserGesture || resultMsg == null) return false
                     val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
                     val child = WebView(this@MainActivity)
@@ -159,7 +171,13 @@ class MainActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val u = request?.url ?: return false
-                    return u.scheme != "https" || u.userInfo != null || u.host.equals(InkEngine.HOST,true)
+                    if (u.scheme!="https" || u.userInfo!=null || u.host.isNullOrBlank() || u.host.equals(InkEngine.HOST,true)) return true
+                    if (request.isForMainFrame && request.method=="GET" && shield.strict(currentHost) &&
+                        navigation.hold(currentHost,u.host.orEmpty().lowercase(),u.path.orEmpty(),request.hasGesture(),request.isRedirect,android.os.SystemClock.elapsedRealtime())) {
+                        confirmRedirect(u)
+                        return true
+                    }
+                    return false
                 }
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                     val u = request?.url?.toString() ?: return null
@@ -175,6 +193,7 @@ class MainActivity : AppCompatActivity() {
                     filtering?.cancel()
                     captureAllowed = false
                     currentHost = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull()
+                    shield.compatible = currentHost?.let { prefs.getBoolean("compatible:$it",false) } == true
                     shield.pausedHost = currentHost?.takeIf { prefs.getBoolean("paused:$it", false) }
                     shieldBtn.text = modeName()
                     urlBar.setText(url ?: "")
@@ -215,7 +234,7 @@ class MainActivity : AppCompatActivity() {
         val id = epoch
         filtering = scope.launch {
             val scripts = withContext(Dispatchers.Default) {
-                listOf(shield.defuseJs, shield.pageJs,
+                listOf(shield.defuseJs, shield.pageJs, if (shield.strict(host)) shield.fortressJs else "",
                     if (shield.proMode && shield.hasScriptlets(host)) shield.scriptletsJs else "",
                     shield.buildCosmeticPayloadJs(host))
             }
@@ -277,25 +296,36 @@ class MainActivity : AppCompatActivity() {
         return opts.outMimeType == "image/jpeg" && opts.outWidth in 1..1100 && opts.outHeight in 1..2550
     }
 
-    private fun startBatch(chapter: Boolean = false) {
+    private fun confirmFull() {
+        val id = epoch
+        val page = webView.url
+        AlertDialog.Builder(this).setTitle("Translate full chapter?")
+            .setMessage("Scroll through this page and send detected panels to Gemini. API charges apply. Stay here until it finishes. Restricted images require separate crop permission. Tap Tr to stop.")
+            .setPositiveButton("Translate") { _, _ ->
+                webView.postDelayed({ if (!isDestroyed && page == webView.url && epoch == id && webView.isShown) startBatch(full=true) },200)
+            }.setNegativeButton("Cancel",null).show()
+    }
+
+    private fun startBatch(chapter: Boolean = false, full: Boolean = false) {
         if (batch?.isActive == true) { batch?.cancel(); toast("Translation stopped"); return }
         val url = webView.url ?: return
         if (!url.startsWith("https://") || currentHost != Uri.parse(url).host?.lowercase()) return
         val id = epoch
-        if (!webView.hasWindowFocus()) return
+        if (!webView.isShown) return
         batch = scope.launch {
             try {
                 if (!engine.ready) { toast("v18 is starting. Try again shortly."); return@launch }
                 if (!chapter && keyCount == 0) { toast("Add a Gemini key in Settings"); return@launch }
                 val lang = language()
-                val count = js("window.__mpReader?.begin($chapter)").toIntOrNull()?.coerceIn(0,if (chapter) 100 else 12) ?: 0
-                if (count == 0) { toast(if (chapter) "Scroll to load the chapter first" else "No untranslated panels in view"); return@launch }
+                var count = if (full) 0 else js("window.__mpReader?.begin($chapter)").toIntOrNull()?.coerceIn(0,if (chapter) 100 else 12) ?: 0
+                if (full && js("window.__mpReader?.fullBegin()") != "true") { toast("Reader still loading"); return@launch }
+                if (!full && count == 0) { toast(if (chapter) "Scroll to load the chapter first" else "No untranslated panels in view"); return@launch }
                 val source = chapterId(url)
                 var imageBytes = 0
                 if (chapter) engine.send(ink("newChapter").put("url",source))
                 var success = 0
                 var failure = ""
-                toast(if (chapter) "Importing up to $count sections. Tap Tr to stop." else "Translating $count sections. Tap Tr to stop.")
+                toast(if (full) "Translating chapter. Tap Tr to stop." else if (chapter) "Importing up to $count sections. Tap Tr to stop." else "Translating $count sections. Tap Tr to stop.")
                 val manager = getSystemService(android.app.ActivityManager::class.java)
                 val memory = android.app.ActivityManager.MemoryInfo()
                 manager?.getMemoryInfo(memory)
@@ -303,6 +333,24 @@ class MainActivity : AppCompatActivity() {
                     !memory.lowMemory && memory.availMem > 700L * 1024 * 1024 && manager.memoryClass >= 256) 2 else 1
                 var next = 0
                 var halt = false
+                var total = 0
+                var steps = 0
+                do {
+                    if (full) {
+                        if (id != epoch || webView.url != url || !webView.isShown) break
+                        if (++steps>2500 || total>=500) { failure="Reader safety limit reached"; break }
+                        delay(185)
+                        count = js("window.__mpReader?.fullNext()").toIntOrNull() ?: -2
+                        if (count !in 0..12) {
+                            if (count != -1) failure="Some images did not load"
+                            break
+                        }
+                        if (count==0) continue
+                        count=minOf(count,500-total)
+                        next=0
+                        urlBar.setText("Chapter · $success done · Tr to stop")
+                    }
+                    total+=count
                 // State mutations stay on Main. The job pool owns at most two JPEGs.
                 coroutineScope {
                     repeat(parallelism) {
@@ -348,19 +396,20 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
+                } while (full && !halt)
                 if (epoch == id && webView.url == url) {
                     if (chapter && success > 0) {
                         showInk(true)
                         engine.send(ink("showTools").put("message","$success/$count sections imported. $failure"))
                     } else if (chapter) toast("Restricted images. Use Open visible area in Ink.")
-                    else toast("Translated $success/$count sections. $failure")
+                    else toast(if (total == 0) "No new readable panels. $failure" else "Translated $success/$total sections. $failure")
                 }
             } catch (e: CancellationException) {
                 if (!chapter) engine.send(ink("cancel"))
                 throw e
             }
             catch (_: Exception) { toast("Translation unavailable. Check the reader and key settings.") }
-            finally { if (epoch == id) webView.evaluateJavascript("window.__mpReader?.finish()", null) }
+            finally { if (epoch == id) { if (full) urlBar.setText(webView.url); webView.evaluateJavascript("window.__mpReader?.finish()", null) } }
         }
     }
 
@@ -368,6 +417,7 @@ class MainActivity : AppCompatActivity() {
         !shield.ready -> "Off"
         !shield.enabled -> "Off"
         shield.pausedHost != null -> "Paused"
+        shield.fortress && !shield.compatible -> "Fort"
         shield.proMode -> "Pro"
         else -> "Std"
     }
@@ -431,6 +481,7 @@ class MainActivity : AppCompatActivity() {
             "connected" -> bootInk()
             "browse" -> loadInput(data.optString("query"))
             "settings" -> openSettingsDialog()
+            "shield" -> chooseShield()
             "failed" -> toast("Could not start v18. Check Android System WebView.")
         }
     }
@@ -672,15 +723,69 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun cycleShieldMode() {
-        when {
-            shield.enabled && shield.proMode -> { shield.proMode = false; shieldBtn.text = "Std" }
-            shield.enabled && !shield.proMode -> { shield.enabled = false; shieldBtn.text = "Off" }
-            else -> { shield.enabled = true; shield.proMode = true; shieldBtn.text = "Pro" }
+
+    private val navigation = NavigationPolicy()
+    private var redirectPrompt: AlertDialog? = null
+    private fun confirmRedirect(uri: Uri) {
+        if (redirectPrompt?.isShowing == true || isFinishing || !webView.isShown) return
+        val id = epoch
+        redirectPrompt = AlertDialog.Builder(this).setTitle("Fortress held a redirect")
+            .setMessage("Stay on this page or continue to " + uri.host + "?")
+            .setNegativeButton("Stay here",null)
+            .setPositiveButton("Continue once") { _,_ -> if(epoch == id) loadInput(uri.toString()) }
+            .show()
+    }
+
+    private fun chooseShield() {
+        val host = currentHost
+        val id = epoch
+        scope.launch {
+            val numbers = runCatching {
+                JSONArray(js("(()=>{const s=window.__inkFortress?.stats;return [window.__inkOverlayCount||0,(window.__inkBlockedPopups||0)+(s?.popups||0),s?.redirects||0,s?.recovered||0]})()"))
+            }.getOrNull()
+            if (id != epoch || isFinishing) return@launch
+            val text = fun(index:Int):Int = numbers?.optInt(index)?.coerceIn(0,1000000) ?: 0
+            val box = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                val dp = resources.displayMetrics.density
+                setPadding((24*dp).toInt(),(12*dp).toInt(),(24*dp).toInt(),0)
+            }
+            box.addView(TextView(this@MainActivity).apply {
+                this.text = "This session · " + shield.blocked.get() + " requests blocked · " +
+                    navigation.held + " redirects held · " + navigation.popups + " windows intercepted\n" +
+                    "Current page · " + text(0) + " overlays · " + text(1) + " popups · " + text(2) +
+                    " redirects · " + text(3) + " recoveries"
+            })
+            val choices = RadioGroup(this@MainActivity)
+            listOf("Off","Standard","Pro","Fortress · strict links + Brave filters").forEachIndexed { i,title ->
+                choices.addView(RadioButton(this@MainActivity).apply { this.id=100+i; this.text=title })
+            }
+            choices.check(when { !shield.enabled->100;shield.fortress->103;shield.proMode->102;else->101 })
+            box.addView(choices)
+            val compatible = CheckBox(this@MainActivity).apply {
+                this.text = "Use Pro instead of Fortress on " + host.orEmpty()
+                isChecked = shield.compatible
+                visibility = if (host==null) View.GONE else View.VISIBLE
+            }
+            box.addView(compatible)
+            AlertDialog.Builder(this@MainActivity).setTitle("Shield 3.0")
+                .setView(ScrollView(this@MainActivity).apply { addView(box) })
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Apply") { _,_ ->
+                    val mode = choices.checkedRadioButtonId-100
+                    shield.enabled = mode>0
+                    shield.proMode = mode>=2
+                    shield.fortress = mode==3
+                    val editor = prefs.edit().putBoolean("enabled",shield.enabled).putBoolean("pro",shield.proMode)
+                        .putBoolean("fortress",shield.fortress)
+                    if (host!=null) editor.putBoolean("compatible:$host",compatible.isChecked)
+                    editor.apply()
+                    shield.compatible = currentHost?.let { prefs.getBoolean("compatible:$it",false) } == true
+                    shieldBtn.text=modeName()
+                    engine.send(ink("mode").put("mode",modeName()))
+                    if (currentHost!=null) webView.reload()
+                }.show()
         }
-        prefs.edit().putBoolean("enabled", shield.enabled).putBoolean("pro", shield.proMode).apply()
-        shieldBtn.text = modeName()
-        webView.reload()
     }
 
     private fun openSettingsDialog() {
@@ -705,7 +810,7 @@ class MainActivity : AppCompatActivity() {
             isChecked = host != null && shield.pausedHost == host
         }
         box.addView(keyInput); box.addView(langInput); box.addView(clear); box.addView(pause)
-        box.addView(TextView(this).apply { text = if (shield.ready) "Shield 2.0 · Filters " +
+        box.addView(TextView(this).apply { text = if (shield.ready) "Shield 3.0 · Filters " +
             assets.open("shield/version.txt").bufferedReader().use { it.readText() } else "Filters unavailable" })
         AlertDialog.Builder(this)
             .setTitle("Manga Pro Settings")
@@ -750,6 +855,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        batch?.cancel()
         captionJob?.cancel()
         super.onStop()
     }

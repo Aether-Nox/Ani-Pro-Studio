@@ -8,6 +8,20 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 
 class AdBlockEngine(private val context: Context) {
+    @Volatile var fortress = false
+    @Volatile var compatible = false
+    fun strict(host:String?) = active(host) && fortress && !compatible
+    val blocked = java.util.concurrent.atomic.AtomicLong()
+    val fortressJs by lazy { readAssetText("shield/fortress.js") }
+    private val brave by lazy { FilterIndex(readAssetBytes("shield/brave.txt")) }
+    private fun supplemental(domain:String):Boolean {
+        var part=domain
+        while (part.contains('.')) {
+            if (part in brave) return true
+            part=part.substringAfter('.')
+        }
+        return false
+    }
     @Volatile var enabled: Boolean = true
     @Volatile var proMode: Boolean = true
     @Volatile var pausedHost: String? = null
@@ -57,7 +71,7 @@ class AdBlockEngine(private val context: Context) {
             "style" -> "stylesheet"
             "video", "audio" -> "media"
             "empty" -> "xmlhttprequest"
-            "script", "image", "font" -> destination
+            "script", "image", "font", "ping" -> destination
             else -> ""
         }
         val net = if (proMode) filters else standard
@@ -65,7 +79,9 @@ class AdBlockEngine(private val context: Context) {
             host == "securepubads.g.doubleclick.net" && path.endsWith("/gpt.js"))
         if (bait) return WebResourceResponse("application/javascript", "utf-8", ByteArrayInputStream(noopBytes))
         val target = path + (uri.encodedQuery?.let { "?" + it.lowercase() } ?: "")
-        if (!net.matches(host, pageHost.orEmpty(), target, type)) return null
+        if (!net.matches(host, pageHost.orEmpty(), target, type) &&
+            !(strict(pageHost) && (type=="script"||type=="xmlhttprequest"||type=="ping") && supplemental(host))) return null
+        blocked.incrementAndGet()
         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
     }
 

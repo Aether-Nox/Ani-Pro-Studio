@@ -2,6 +2,7 @@
 (() => {
   if (globalThis.__inkPageShield) return;
 
+  globalThis.__inkOverlayCount=0;
   const style = document.createElement('style');
   style.textContent = [
     // Major ad networks, slots, banners & native ad widgets
@@ -48,6 +49,7 @@
     if (!el || hidden.size >= 64 || hidden.has(el)) return;
     el.setAttribute('data-ink-screen-ad', '');
     hidden.add(el);
+    globalThis.__inkOverlayCount++;
   }
 
   // 1. Detect invisible full-page overlays, untitled ad iframes, empty <a>/<div> traps
@@ -193,6 +195,11 @@
   // Stop click-hijack events hitting invisible overlays before page listeners fire
   function guardClick(e) {
     if (!e.isTrusted) return;
+    if(e.type==='pointerdown' && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && globalThis.chrome?.runtime?.id){
+      const dest=e.target?.closest?.('a[href]')?.href;
+      if(typeof dest==='string'&&dest.startsWith(location.origin+'/'))
+        chrome.runtime.sendMessage({action:'inkClick',dest}).catch(()=>{});
+    }
     if (e.target instanceof Element) inspectOverlay(e.target);
     if (e.target?.closest?.('[data-ink-screen-ad]')) {
       e.stopImmediatePropagation();
@@ -218,6 +225,7 @@
     document.body?.removeAttribute('data-ink-unlocked');
     for (const el of hidden) el.removeAttribute('data-ink-screen-ad');
     chrome.runtime.onMessage.removeListener(stop);
+    delete globalThis.__inkOverlayCount;
     delete globalThis.__inkPageShield;
   }
 

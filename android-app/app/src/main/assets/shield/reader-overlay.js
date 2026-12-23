@@ -30,6 +30,67 @@
   });
   for (const type of ['resize','scroll','load']) addEventListener(type,schedule,{capture:true,passive:true});
 
+
+  // A sweep keeps only a viewport of jobs. Scroll through lazy placeholders
+  // and re-check the actual painted rectangle before accepting a screen crop.
+  let sweep;
+  function fullBegin(){
+    finish();
+    sweep={x:scrollX,y:scrollY,seen:new WeakMap(),bottom:0,wait:0,missed:0};
+    scrollTo({top:0,behavior:'instant'});
+    return true;
+  }
+  function fullNext(){
+    if(!sweep)return -1;
+    jobs=[];
+    let loading=false;
+    for(const img of document.querySelectorAll('img,canvas')){
+      const r=img.getBoundingClientRect();
+      if(r.width<180||r.bottom<=0||r.top>=innerHeight||r.right<=0||r.left>=innerWidth||
+         img.closest('[hidden],[aria-hidden="true"],.mp-android-overlay,header,footer,aside,nav'))continue;
+      const w=img.naturalWidth??img.width,h=img.naturalHeight??img.height;
+      if(!w||!h||img.complete===false||w<120){
+        if(r.height>=180||img.loading==='lazy')loading=true;
+        continue;
+      }
+      if(r.height<180||getComputedStyle(img).visibility==='hidden')continue;
+      const stamp=source(img);
+      let seen=sweep.seen.get(img);
+      if(!seen||seen.stamp!==stamp){seen={stamp,through:0};sweep.seen.set(img,seen)}
+      const scale=Math.min(1,1100/w);
+      const step=Math.max(1,Math.min(Math.floor(2300/scale),Math.floor(innerHeight*.67*h/r.height)));
+      let start=seen.through;
+      while(start<h&&jobs.length<12){
+        const end=Math.min(h,start+step);
+        // Keep the next section in the viewport on tall cross-origin strips.
+        if(r.top+end*r.height/h>innerHeight+1&&r.top+start*r.height/h>0)break;
+        const done=completed.get(img);
+        if(done?.src!==stamp||!done.tiles.has('full:'+start+':'+end)){
+          const pad=Math.ceil(72/scale);
+          jobs.push({img,stamp,w,h,scale,start,end,y:Math.max(0,start-pad),bottom:Math.min(h,end+pad),full:true});
+        }
+        seen.through=start=end;
+      }
+    }
+    if(jobs.length){sweep.wait=0;sweep.bottom=0;return jobs.length}
+    if(loading&&sweep.wait++<10)return 0;
+    if(loading)sweep.missed++;
+    sweep.wait=0;
+    const limit=document.documentElement.scrollHeight-innerHeight;
+    if(scrollY>=limit-2){
+      if(++sweep.bottom<4)return 0;
+      return sweep.missed?-2:-1;
+    }
+    sweep.bottom=0;
+    scrollBy({top:Math.max(1,Math.floor(innerHeight*.30)),behavior:'instant'});
+    return 0;
+  }
+  function finish(){
+    jobs=[];
+    if(sweep)scrollTo({top:sweep.y,left:sweep.x,behavior:'instant'});
+    sweep=null;
+  }
+
   function begin(chapter=false) {
     const limit=chapter?100:12;
     sync();
@@ -71,6 +132,7 @@
       const r = j.img.getBoundingClientRect();
       const top = Math.max(0,r.top+j.start*r.height/j.h);
       const bottom = Math.min(innerHeight,r.top+j.end*r.height/j.h);
+      if (j.full && (r.top+j.start*r.height/j.h < -1 || r.top+j.end*r.height/j.h > innerHeight+1)) return null;
       if (bottom <= top || r.left < -1 || r.right > innerWidth+1) return null;
       j.visibleOnly = true;
       j.y = (top-r.top)*j.h/r.height; j.bottom = (bottom-r.top)*j.h/r.height;
@@ -83,7 +145,8 @@
     const img = j.img;
     let done = completed.get(img);
     if (!done || done.src !== j.stamp) completed.set(img,done={src:j.stamp,tiles:new Set()});
-    if (!j.visibleOnly) done.tiles.add(j.start);
+    if(j.full)done.tiles.add('full:'+j.start+':'+j.end);
+    else if (!j.visibleOnly) done.tiles.add(j.start);
     if (!rows.length) return true;
     let wrap = overlays.get(img);
     if (!wrap) {
@@ -170,5 +233,5 @@
     return true;
   }
 
-  window.__mpReader = {openTrack,nextLines,putLines,closeTrack,begin,tile,render,finish(){ jobs=[]; }};
+  window.__mpReader = {openTrack,nextLines,putLines,closeTrack,begin,tile,render,finish,fullBegin,fullNext};
 })();

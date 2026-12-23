@@ -690,3 +690,6 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
+Shield 3.0 supplemental domain index derived from Brave adblock-lists (MPL-2.0, see BRAVE-LICENSE.txt).
+https://github.com/brave/adblock-lists/tree/2089b8aaa649b509cf661cb0e19787f216442902/brave-lists
+Source filters and revision listed in brave.json. Rebuild using scripts/compile-brave.mjs and tools/shield-brave (adblock 0.14.0).

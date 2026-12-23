@@ -16,6 +16,7 @@ function createWorkerHarness(initialStorage = {}, hasHostPermission = true) {
   const registeredScripts = new Map();
   const executedScripts = [];
   const tabMessages = [];
+  const events={};
   let messageListener, permRemovedListener, installedListener, startupListener;
 
   const tabs = [
@@ -69,6 +70,8 @@ function createWorkerHarness(initialStorage = {}, hasHostPermission = true) {
       executeScript: async (call) => { executedScripts.push(call); }
     },
     tabs: {
+      onCreated:{addListener:f=>events.created=f},onUpdated:{addListener:f=>events.updated=f},onRemoved:{addListener:f=>events.removed=f},
+      goBack:async id=>{events.back=id},
       query: async () => tabs,
       get: async (id) => tabs.find(t => t.id === id),
       sendMessage: async (id, msg) => { tabMessages.push([id, msg]); }
@@ -105,7 +108,7 @@ function createWorkerHarness(initialStorage = {}, hasHostPermission = true) {
   });
 
   return {
-    chrome, sendPopup, sendTab, dynamicRules, enabledRulesets, registeredScripts,
+    events,tabs,chrome, sendPopup, sendTab, dynamicRules, enabledRulesets, registeredScripts,
     executedScripts, tabMessages, storage,
     setPermission: (v) => { permission = v; },
     triggerPermRemoved: () => permRemovedListener(),
@@ -358,4 +361,30 @@ test('Shield 2 capacity-aware fallback, limited lists, recovery and state rollba
   assert.equal((await h.sendPopup({op:'toggle',on:false})).error,'simulated error');
   assert.equal(h.enabledRulesets.size,4);
   assert.equal(h.storage.inkShield.on,true);
+});
+
+test('Fortress links opener, child and redirect chain, without lingering recovery on disable',async()=>{
+  const h=createWorkerHarness();
+  const state=await h.sendPopup({op:'mode',mode:'fortress',enable:true});
+  assert.equal(state.state.mode,'fortress');
+  const tab=h.tabs[0],source=tab.url, dest=new URL('/chapter/9',source).href;
+  const click=async()=>{
+    h.rawMessage({action:'inkClick',dest},{id:'ext-test-id',tab,frameId:0,url:source});
+    await new Promise(r=>setImmediate(r));
+  };
+  const status=async()=> (await h.sendPopup({op:'status',tabId:tab.id})).state.dashboard;
+  await click();
+  h.events.created({id:66,openerTabId:tab.id,pendingUrl:dest});
+  h.events.updated(tab.id,{url:tab.url='https://offer.test/'});
+  assert.equal((await status()).canRestore,true);
+  await h.sendPopup({op:'restore',tabId:tab.id});
+  assert.equal(h.events.back,tab.id);
+  tab.url=source;
+  await click();
+  for(const host of ['a','b','c'])h.events.updated(tab.id,{url:tab.url='https://'+host+'.test/'});
+  assert.equal((await status()).hops,3);
+  assert.equal((await status()).canRestore,true);
+  await h.sendPopup({op:'toggle',on:false});
+  assert.equal(h.dynamicRules.size,0);
+  assert.equal(h.registeredScripts.size,0);
 });

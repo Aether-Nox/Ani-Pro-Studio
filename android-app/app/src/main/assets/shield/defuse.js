@@ -2,6 +2,7 @@
 (() => {
   if (window.__inkMainShield) return;
   window.__inkMainShield = true;
+  window.__inkBlockedPopups=0;
 
   const saved = new Map();
   const noop = () => {};
@@ -79,11 +80,14 @@
 
   const guard = window.open = function(url, target, features) {
     if (isSuspiciousPopup(url)) {
+      window.__inkBlockedPopups++;
       return { closed: false, close: noop, focus: noop, blur: noop, document: { write: noop, close: noop } };
     }
     return origOpen.call(window, url, target, features);
   };
   window.__inkShieldRestore = () => {
+    window.__inkFortress?.stop?.();
+    delete window.__inkBlockedPopups;
     window.removeEventListener('pointerdown', track, true);
     if (window.open === guard) window.open = origOpen;
     for (const [prop, desc] of saved) {

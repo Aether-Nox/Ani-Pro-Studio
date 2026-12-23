@@ -1,0 +1,8 @@
+[package]
+name = "shield-brave"
+version = "3.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+adblock = "=0.14.0"

@@ -367,6 +367,37 @@ const server = http.createServer((req, res) => {
     await page.click('#readerbtn');
     await page.waitForTimeout(300);
     assert.equal(popupsOpened,0);
+    const fortress=await cmd({op:'mode',mode:'fortress',enable:true});
+    assert.equal(fortress.state.mode,'fortress');
+    await page.waitForFunction(()=>window.__inkFortress);
+    await page.evaluate(()=>{
+      const a=document.createElement('a');a.id='reverse';a.href='/next-chapter';a.textContent='Manhwa title';
+      a.style='position:fixed;left:12px;top:60px;z-index:2147483647';
+      a.onclick=e=>{e.preventDefault();window.open(a.href,'_blank');location.assign('http://offer.test:'+location.port+'/deal')};
+      document.body.append(a);
+    });
+    await page.click('#reverse');
+    await page.waitForURL('**/next-chapter');
+    assert.equal(new URL(page.url()).hostname,'reader.test');
+    assert.equal(popupsOpened,0);
+    await page.waitForFunction(()=>window.__inkFortress);
+    await page.evaluate(()=>{
+      window.open('/adclick/1');
+      window.open('about:blank');
+      location.assign('/popunder/sale');
+      setTimeout(()=>window.open('/ordinary-delayed'),850);
+    });
+    await page.waitForTimeout(1100);
+    assert.equal(new URL(page.url()).pathname,'/next-chapter');
+    assert.equal(popupsOpened,0);
+    const metrics=(await cmd({op:'status'})).state.dashboard;
+    assert(metrics.popups>=3&&metrics.redirects>=1,JSON.stringify(metrics));
+    await cmd({op:'profile'});
+    await page.waitForFunction(()=>!window.__inkFortress&&window.__inkMainShield);
+    await cmd({op:'profile'});
+    await page.waitForFunction(()=>window.__inkFortress);
+    console.log('Fortress reverse popunder, same-site trap, blank window, delayed popup, dashboard and compatibility passed');
+    await page.goto(url);
     await cmd({op:'mode',mode:'standard',enable:true});
     await page.locator('#pro-css-target').waitFor({state:'visible'});
     await cmd({op:'mode',mode:'pro',enable:true});
@@ -393,7 +424,7 @@ const server = http.createServer((req, res) => {
       const session=await ctx.newCDPSession(page);
       await session.send('Performance.enable');
       const metrics=async()=>Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(({name,value})=>[name,value]));
-      for(const mode of ['off','standard','pro']){
+      for(const mode of ['off','standard','pro','fortress']){
         if(mode!=='off')assert.equal((await cmd({op:'mode',mode,enable:true})).state.mode,mode);
         await page.goto(new URL('/benchmark',url).href);
         await page.waitForTimeout(600);

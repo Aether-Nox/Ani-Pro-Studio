@@ -45,12 +45,13 @@
   draw();
   $('add').onclick=()=>{const s=$('address').value.trim();if(s)pin(s);else{$('address').focus();api.report('Enter a website address above, then tap Add site.')}};
   $('search').onsubmit=e=>{e.preventDefault();open($('address').value.trim())};
+  $('shieldState').onclick=()=>api.send({action:'shield'});
   $('settings').onclick=()=>api.send({action:'settings'});
   let language='English';
   addEventListener('inkSettings',e=>{
     paint();
     language=e.detail.language||'English';
-    $('shieldState').textContent='Shield 2.0 · '+e.detail.mode;
+    $('shieldState').textContent='Shield 3.0 · '+e.detail.mode;
   });
   for(const k of ['inkDetail','inkScan']){
     chrome.storage.local.get(k).then(d=>$(k).checked=d[k]===true);
@@ -176,7 +177,7 @@
       $('returnSite').hidden=!m.host;
       $('returnSite').textContent='Return to '+(m.host||'');
     }
-    if(m.mode)$('shieldState').textContent='Shield 2.0 · '+m.mode;
+    if(m.mode)$('shieldState').textContent='Shield 3.0 · '+m.mode;
     if(m.action==='address')$('address').value=m.text;
     if(m.action==='home')home();
     if(m.action==='bookmark')pin(m.url);

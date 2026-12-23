@@ -135,3 +135,9 @@ body.ink[data-ink-scheme=dark]{
 .ink #shield button:disabled{opacity:.55}
 .ink #shield small{max-width:165px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 @media(max-width:360px){.ink #shield #shield-modes{flex:1 0 100%}}
+
+.ink #shield #shield-modes{flex:1 0 100%}
+#shield-details{flex:1 0 100%;font-size:12px;line-height:1.5}
+#shield-details summary{cursor:pointer;color:var(--muted)}
+#shield-stats{margin:5px 0 8px;overflow-wrap:anywhere}
+.ink #shield-details button{font-size:12px}

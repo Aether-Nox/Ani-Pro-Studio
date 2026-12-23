@@ -30,7 +30,7 @@ test('v17.1 archive matches with pinned image access and shared UI changes',()=>
     }else if(!['manifest.json','popup.html','popup.css','popup.js'].includes(name))assert.equal(hash(name),require('../scripts/image-access-hashes.json')[name]??expected,name);
   }
   const m=JSON.parse(read('manifest.json'));
-  assert.equal(m.version,'18.2.3');
+  assert.equal(m.version,'18.2.4');
   assert.match(read('dist/core18.js'),/open\('manga-pro-v18'/);
   assert.match(read('popup.html'),/Use v18/);
   for(const f of ['tri','inference18','v18-content','v18-worker','options18','reader18','studio-options18','memory-options18'])

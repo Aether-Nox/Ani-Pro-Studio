@@ -3,12 +3,13 @@
   const toggle = document.getElementById('shield-toggle');
   const pause = document.getElementById('shield-pause');
   const modeButtons = [...panel.querySelectorAll('[data-shield-mode]')];
+  const profile=panel.querySelector('#shield-profile'),restore=panel.querySelector('#shield-restore');
   const message = panel.querySelector('output');
   const info = panel.querySelector('small');
   let tab, host = '', on = false, mode = 'standard', ready = false, health = '';
 
   const request = async data => {
-    const response = await chrome.runtime.sendMessage({ action: 'inkShield', ...data });
+    const response = await chrome.runtime.sendMessage({ action: 'inkShield', tabId:tab?.id, ...data });
     if (!response?.state) throw Error(response?.error || 'Filtering unavailable.');
     const { state } = response;
     on = state.on;
@@ -21,19 +22,29 @@
     pause.textContent = paused ? 'Resume site' : 'Pause site';
     for (const btn of modeButtons) {
       btn.setAttribute('aria-pressed', String(btn.dataset.shieldMode === mode));
-      if (btn.dataset.shieldMode === 'pro') btn.disabled = !state.proReady;
+      if (btn.dataset.shieldMode !== 'standard') btn.disabled = !state.proReady;
     }
-    const label = state.count.toLocaleString() + (mode === 'pro' ? ' rules · ' + state.lists.length + '/4 lists' : ' domains');
+    const label = state.count.toLocaleString() + (mode !== 'standard' ? ' rules · ' + state.lists.length + '/4 lists' : ' domains');
     panel.dataset.enabled = on && !paused ? 'true' : 'false';
     info.textContent = on ? (paused ? 'Paused on ' + host : label) : 'Ad protection';
+    const d=state.dashboard||{};
+    panel.querySelector('#shield-details').hidden=!on||!!paused;
+    panel.querySelector('#shield-stats').textContent=(mode==='fortress'? (d.compatible?'Pro compatibility on this site. ':'Strict navigation · Brave domain filters. '):'')+
+      (d.popups==null?'Open the menu on a web page for details.':d.popups+' popups · '+d.overlays+' overlays · '+d.redirects+' redirects · '+d.recovered+' recoveries on this page')+
+      (d.matches==null?'':' · '+d.matches+' recent rule matches in this tab');
+    profile.hidden=pause.hidden||mode!=='fortress';
+    profile.textContent=d.compatible?'Restore Fortress here':'Use Pro on this site';
+    restore.hidden=!d.canRestore;
+    if(d.canRestore)panel.querySelector('#shield-stats').textContent+=' · Suspicious tab change ('+d.hops+' external hops).';
+    if(d.canRestore)panel.querySelector('#shield-details').open=true;
     info.title = on ? (health || 'Filter version ' + state.version) : 'Only enabled with your permission';
     if (on && health) message.textContent = health;
     pause.title = (paused ? 'Resume' : 'Pause') + ' blocking on ' + host + ' and its subdomains. Reloads this tab.';
   };
 
   function busy(v) {
-    toggle.disabled = pause.disabled = v;
-    for (const btn of modeButtons) btn.disabled = v || (btn.dataset.shieldMode === 'pro' && !ready);
+    toggle.disabled = pause.disabled = profile.disabled = restore.disabled = v;
+    for (const btn of modeButtons) btn.disabled = v || (btn.dataset.shieldMode !== 'standard' && !ready);
   }
   function error(e) { message.textContent = e.message; }
 
@@ -58,13 +69,18 @@
           throw Error('Website access was not granted.');
         }
         await request({ op: 'mode', mode: next, enable: true });
-        message.textContent = health ? health + ' · Reload open websites.' : mode === 'pro'
-          ? 'Pro engine active. Reload tabs for static rulesets & scriptlets.'
+        message.textContent = health ? health + ' · Reload open websites.' : mode !== 'standard'
+          ? (mode==='fortress'?'Fortress':'Pro')+' active. Reload tabs for full protection.'
           : 'Standard engine active. Reload tabs to refresh filtering.';
       } catch (e) { error(e); } finally { busy(false); }
     };
   }
 
+  for(const [button,op] of [[profile,'profile'],[restore,'restore']])button.onclick=async()=>{
+    busy(true);
+    try{await request({op,host});if(op==='profile')await chrome.tabs.reload(tab.id);window.close()}
+    catch(e){error(e)}finally{busy(false)}
+  };
   pause.onclick = async () => {
     busy(true);
     try {

@@ -11,6 +11,19 @@ class AdBlockEngineTest {
         assertNull(translator.validated("{}"))
     }
 
+    @Test fun fortressRedirectChainsAndPopunders() {
+        val n = NavigationPolicy()
+        assertFalse(n.hold("read.test","other.test","/",true,false,0))
+        assertFalse(n.hold("other.test","hop.test","/",false,true,40))
+        assertFalse(n.hold("hop.test","two.test","/",false,true,50))
+        assertTrue(n.hold("two.test","three.test","/",false,true,80))
+        assertTrue(n.hold("read.test","read.test","/adclick/1",true,false,120))
+        n.child(300)
+        assertTrue(n.hold("read.test","sale.test","/",true,false,400))
+        assertFalse(n.hold("read.test","read.test","/chapter/2",true,false,450))
+        assertFalse(n.hold("read.test","pay.test","/",true,false,9000))
+    }
+
     @Test fun matchingRespectsHostBoundariesAndScope() {
         val net = NetworkFilters(FilterIndex("ads.example".toByteArray()), FilterIndex(
             listOf("shared.test", "/ads/", "script", "", "reader.test", "safe.reader.test", "", "").joinToString("\t").toByteArray()

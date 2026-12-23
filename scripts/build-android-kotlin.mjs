@@ -45,6 +45,7 @@ const cosmeticRows = [...new Set([...Object.keys(byDomain), ...Object.keys(style
   .map(h => JSON.stringify(h) + ':' + JSON.stringify([byDomain[h] || [], styles[h] || []]));
 const assets = {
   'cosmetics.json':'{\n'+cosmeticRows.join(',\n')+'\n}',
+  'brave.txt':lines(json('brave.json').hosts),
   'domains.txt':lines(domains),
   'standard.txt':lines(standard),
   'scoped.tsv':lines([...scoped].filter(row => !exceptions.has(row.split('\t')[0]))),
@@ -52,7 +53,7 @@ const assets = {
   'version.txt':json('pro/meta.json').version
 };
 if (domains.size < 50000 || standard.size < 20000) throw Error('Incomplete filter lists');
-for (const file of ['noop.js','defuse.js','page.js','pro/scriptlets.js','pro/procedural.json','NOTICE.txt']) {
+for (const file of ['noop.js','fortress.js','BRAVE-LICENSE.txt','defuse.js','page.js','pro/scriptlets.js','pro/procedural.json','NOTICE.txt']) {
   assets[file.split('/').pop()] = readFileSync('shield/'+file,'utf8').replaceAll('\r\n','\n');
 }
 mkdirSync(dir,{recursive:true});
@@ -65,4 +66,4 @@ for (const [name, data] of Object.entries(assets)) {
     renameSync(target+'.partial',target);
   }
 }
-console.log('Android Shield 2.0', {pro:domains.size, standard:standard.size, scoped:scoped.size});
+console.log('Android Shield 3.0', {pro:domains.size, standard:standard.size, scoped:scoped.size});
