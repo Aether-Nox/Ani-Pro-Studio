@@ -2,6 +2,9 @@ package com.mangapro.mobile
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.view.View
+import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
@@ -27,6 +30,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var urlBar: EditText
     private lateinit var shieldBtn: Button
     private lateinit var shield: AdBlockEngine
+    private lateinit var layout: LinearLayout
+    private lateinit var bar: LinearLayout
+    private lateinit var engine: InkEngine
+    private var loaded = false
+    private var queued: String? = null
+    private var keyCount = 0
     private val translator = GeminiTranslator()
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     @Volatile private var currentHost: String? = null
@@ -45,7 +54,7 @@ class MainActivity : AppCompatActivity() {
         shield = AdBlockEngine(this)
         shield.enabled = prefs.getBoolean("enabled", true)
         shield.proMode = prefs.getBoolean("pro", true)
-        scope.launch(Dispatchers.IO) { runCatching { vault.read() } }
+
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
@@ -54,13 +63,16 @@ class MainActivity : AppCompatActivity() {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
-        val bar = LinearLayout(this).apply {
+        bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(12, 12, 12, 12)
         }
 
         urlBar = EditText(this).apply {
-            hint = "Enter manga URL..."
+            hint = "Search or address"
+            textSize = 14f
+            setSelectAllOnFocus(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_GO
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -74,18 +86,29 @@ class MainActivity : AppCompatActivity() {
         }
         val translateBtn = Button(this).apply {
             text = "Tr"
+            contentDescription = "Translate visible panels or stop"
             setOnClickListener { startBatch() }
         }
         val settingsBtn = Button(this).apply {
-            text = "⚙"
-            setOnClickListener { openSettingsDialog() }
+            text = "•••"
+            contentDescription = "Reader menu"
+            setOnClickListener { menu() }
         }
-        for (button in listOf(shieldBtn, translateBtn, settingsBtn)) {
+        val homeBtn = Button(this).apply {
+            text = "⌂"
+            textSize = 22f
+            contentDescription = "Ink home"
+            setOnClickListener { batch?.cancel(); showInk(true,true) }
+        }
+        for (button in listOf(homeBtn, shieldBtn, translateBtn, settingsBtn)) {
+            button.isAllCaps = false
+            button.setTextColor(android.graphics.Color.rgb(199,77,47))
+            button.setBackgroundResource(android.R.drawable.list_selector_background)
             button.minWidth = (48 * resources.displayMetrics.density).toInt()
             button.minimumWidth = button.minWidth
             button.setPadding(12, 0, 12, 0)
         }
-        bar.addView(urlBar); bar.addView(shieldBtn); bar.addView(translateBtn); bar.addView(settingsBtn)
+        bar.addView(homeBtn); bar.addView(urlBar); bar.addView(shieldBtn); bar.addView(translateBtn); bar.addView(settingsBtn)
 
         val readerOverlayJs = assets.open("shield/reader-overlay.js").bufferedReader().use { it.readText() }
 
@@ -136,10 +159,11 @@ class MainActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val u = request?.url ?: return false
-                    return u.scheme != "https"
+                    return u.scheme != "https" || u.userInfo != null || u.host.equals(InkEngine.HOST,true)
                 }
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                     val u = request?.url?.toString() ?: return null
+                    if (request.url.host.equals(InkEngine.HOST,true)) return WebResourceResponse("text/plain","UTF-8",null)
                     if (request.isForMainFrame || request.method != "GET") return null
                     val dest = request.requestHeaders.entries.firstOrNull { it.key.equals("sec-fetch-dest", true) }?.value.orEmpty()
                     return shield.intercept(u, currentHost, dest)
@@ -147,6 +171,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     epoch++
                     batch?.cancel()
+                    captionJob?.cancel()
                     filtering?.cancel()
                     captureAllowed = false
                     currentHost = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull()
@@ -163,14 +188,24 @@ class MainActivity : AppCompatActivity() {
         }
 
         root.addView(bar); root.addView(webView)
+        engine = InkEngine(this, inkChrome(), ::onInkRequest)
+        root.addView(engine.view)
+        layout = root
         setContentView(root)
+        updateAppearance(false)
+        onBackPressedDispatcher.addCallback(this,object: androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = back()
+        })
+        showInk(true)
         urlBar.isEnabled = false
         scope.launch {
             val loaded = withContext(Dispatchers.IO) { runCatching { shield.loadDomains() }.isSuccess }
             if (!loaded) toast("Filters unavailable. Browsing without protection.")
             urlBar.isEnabled = true
             shieldBtn.text = modeName()
-            urlBar.requestFocus()
+            this@MainActivity.loaded = true
+            engine.send(ink("mode").put("mode",modeName()))
+            queued?.let { loadInput(it); queued = null } ?: handleIntent(intent)
         }
     }
 
@@ -209,18 +244,23 @@ class MainActivity : AppCompatActivity() {
             }
             if (!captureAllowed) throw CancellationException()
         }
+        return crop(webView,rect)
+    }
+
+    private suspend fun crop(target: WebView, rect: JSONArray): String {
+        require(target.isShown && !isFinishing && !isDestroyed)
         require(rect.length() == 4)
         val (l,t,r,b) = (0..3).map { rect.getDouble(it).also { v -> require(v in 0.0..1.0) } }
-        val width = (r-l)*webView.width
-        val height = (b-t)*webView.height
+        val width = (r-l)*target.width
+        val height = (b-t)*target.height
         require(width > 1 && height > 1)
         val scale = minOf(1.0, 1100/width, 2500/height)
         val bitmap = Bitmap.createBitmap((width*scale).toInt(), (height*scale).toInt(), Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
             canvas.scale(scale.toFloat(),scale.toFloat())
-            canvas.translate(-webView.scrollX-(l*webView.width).toFloat(),-webView.scrollY-(t*webView.height).toFloat())
-            webView.draw(canvas)
+            canvas.translate(-target.scrollX-(l*target.width).toFloat(),-target.scrollY-(t*target.height).toFloat())
+            target.draw(canvas)
             return withContext(Dispatchers.Default) {
                 val out = ByteArrayOutputStream()
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
@@ -237,7 +277,7 @@ class MainActivity : AppCompatActivity() {
         return opts.outMimeType == "image/jpeg" && opts.outWidth in 1..1100 && opts.outHeight in 1..2550
     }
 
-    private fun startBatch() {
+    private fun startBatch(chapter: Boolean = false) {
         if (batch?.isActive == true) { batch?.cancel(); toast("Translation stopped"); return }
         val url = webView.url ?: return
         if (!url.startsWith("https://") || currentHost != Uri.parse(url).host?.lowercase()) return
@@ -245,19 +285,21 @@ class MainActivity : AppCompatActivity() {
         if (!webView.hasWindowFocus()) return
         batch = scope.launch {
             try {
-                val keys = withContext(Dispatchers.IO) { vault.read() }.lines().map { it.trim() }
-                    .filter { it.matches(Regex("[A-Za-z0-9_.-]{12,200}")) }.distinct().take(32)
-                if (keys.isEmpty()) { toast("Add a Gemini key in settings"); return@launch }
-                val lang = prefs.getString("lang","English").orEmpty().take(60)
-                val count = js("window.__mpReader?.begin()").toIntOrNull()?.coerceIn(0,12) ?: 0
-                if (count == 0) { toast("No untranslated panels in view"); return@launch }
+                if (!engine.ready) { toast("v18 is starting. Try again shortly."); return@launch }
+                if (!chapter && keyCount == 0) { toast("Add a Gemini key in Settings"); return@launch }
+                val lang = language()
+                val count = js("window.__mpReader?.begin($chapter)").toIntOrNull()?.coerceIn(0,if (chapter) 100 else 12) ?: 0
+                if (count == 0) { toast(if (chapter) "Scroll to load the chapter first" else "No untranslated panels in view"); return@launch }
+                val source = chapterId(url)
+                var imageBytes = 0
+                if (chapter) engine.send(ink("newChapter").put("url",source))
                 var success = 0
                 var failure = ""
-                toast("Translating $count sections. Tap Tr to stop.")
+                toast(if (chapter) "Importing up to $count sections. Tap Tr to stop." else "Translating $count sections. Tap Tr to stop.")
                 val manager = getSystemService(android.app.ActivityManager::class.java)
                 val memory = android.app.ActivityManager.MemoryInfo()
                 manager?.getMemoryInfo(memory)
-                val parallelism = if (keys.size > 1 && manager != null && !manager.isLowRamDevice &&
+                val parallelism = if (!chapter && keyCount > 1 && manager != null && !manager.isLowRamDevice &&
                     !memory.lowMemory && memory.availMem > 700L * 1024 * 1024 && manager.memoryClass >= 256) 2 else 1
                 var next = 0
                 var halt = false
@@ -272,28 +314,32 @@ class MainActivity : AppCompatActivity() {
                                 if (id != epoch || webView.url != url) break
                                 try {
                                     val raw = js("window.__mpReader?.tile($index)")
-                                    if (raw.length > 4300000) continue
+                                    if (raw.length > 4300000 || raw == "null" || chapter && raw.startsWith("[")) continue
                                     val jpeg = if (raw.startsWith("[")) captureLock.withLock {
                                         ensureActive()
                                         if (id != epoch || webView.url != url) throw CancellationException()
                                         capture(JSONArray(raw))
                                     } else JSONArray("[$raw]").getString(0)
                                     if (id != epoch || webView.url != url) break
-                                    val result = withContext(Dispatchers.IO) {
-                                        val job = coroutineContext.job
-                                        if (!validJpeg(jpeg)) JSONObject().put("error","Invalid panel image").toString()
-                                        else {
-                                            val start = index % keys.size
-                                            translator.translate(keys.drop(start) + keys.take(start), lang, jpeg) { job.isActive && epoch == id }
-                                        }
-                                    }
+                                    if (!withContext(Dispatchers.Default) { validJpeg(jpeg) }) continue
                                     if (id != epoch || webView.url != url) break
-                                    val obj = JSONObject(result)
-                                    if (obj.has("error")) {
-                                        failure = obj.optString("error")
-                                        if (failure.startsWith("HTTP 429") || failure.startsWith("HTTP 403")) { halt = true; break }
+                                    if (chapter) {
+                                        imageBytes += jpeg.length
+                                        if (imageBytes > 64 * 1024 * 1024) { failure = "48 MiB limit reached"; break }
+                                        val added = engine.call(ink("addPage").put("image",jpeg))
+                                        if (added.optString("action") == "added") success++
                                         continue
                                     }
+                                    val obj = engine.call(ink("panel").put("image",jpeg).put("url",source)
+                                        .put("language",lang).put("series",currentHost))
+                                    if (id != epoch || webView.url != url) break
+                                    if (obj.optString("error").isNotBlank()) {
+                                        failure = obj.optString("error").take(160)
+                                        if (failure.contains("429") || failure.contains("403")) { halt = true; break }
+                                        continue
+                                    }
+                                    if (translator.validated(obj.toString()) == null) { failure = "Invalid panel response"; continue }
+                                    if (obj.optBoolean("partial")) failure = "Some slices need another pass"
                                     val rows = obj.getJSONArray("translations")
                                     if (js("window.__mpReader?.render($index,$rows)") == "true") success++
                                 } catch (e: CancellationException) { throw e }
@@ -302,8 +348,17 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                if (epoch == id) toast("Translated $success/$count sections. $failure")
-            } catch (e: CancellationException) { throw e }
+                if (epoch == id && webView.url == url) {
+                    if (chapter && success > 0) {
+                        showInk(true)
+                        engine.send(ink("showTools").put("message","$success/$count sections imported. $failure"))
+                    } else if (chapter) toast("Restricted images. Use Open visible area in Ink.")
+                    else toast("Translated $success/$count sections. $failure")
+                }
+            } catch (e: CancellationException) {
+                if (!chapter) engine.send(ink("cancel"))
+                throw e
+            }
             catch (_: Exception) { toast("Translation unavailable. Check the reader and key settings.") }
             finally { if (epoch == id) webView.evaluateJavascript("window.__mpReader?.finish()", null) }
         }
@@ -317,18 +372,304 @@ class MainActivity : AppCompatActivity() {
         else -> "Std"
     }
 
+
+    private fun ink(action: String) = JSONObject().put("action",action)
+
+    private fun bootInk() {
+        scope.launch {
+            val keys = withContext(Dispatchers.IO) {
+                runCatching { vault.read() }.getOrDefault("").lines().map { it.trim() }
+                    .filter { it.matches(Regex("[A-Za-z0-9_.-]{12,200}")) }.distinct().take(32)
+            }
+            keyCount = keys.size
+            engine.send(ink("boot").put("keys",JSONArray(keys)).put("language",language()).put("mode",modeName()))
+        }
+    }
+
+    private fun language() = prefs.getString("lang","English").orEmpty().take(60)
+
+    private fun showInk(show: Boolean, home: Boolean = false) {
+        if (show) {
+            if (home) batch?.cancel()
+            captionJob?.cancel()
+            webView.onPause()
+            if (home) engine.send(ink("home").put("mode",modeName()).put("host",currentHost.orEmpty()))
+        } else {
+            if (engine.view.isShown) engine.send(ink("home"))
+            webView.onResume()
+        }
+        engine.view.visibility = if (show) View.VISIBLE else View.GONE
+        webView.visibility = if (show) View.GONE else View.VISIBLE
+        bar.visibility = webView.visibility
+    }
+
+    private fun updateAppearance(dark: Boolean) {
+        val controller = androidx.core.view.WindowCompat.getInsetsController(window, layout)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+        layout.setBackgroundColor(android.graphics.Color.parseColor(if (dark) "#0f141f" else "#f5f5f7"))
+        urlBar.setTextColor(android.graphics.Color.parseColor(if (dark) "#f5f5f7" else "#172033"))
+        urlBar.setHintTextColor(android.graphics.Color.parseColor(if (dark) "#b1bdd2" else "#60697c"))
+        for (i in 0 until bar.childCount) {
+            (bar.getChildAt(i) as? Button)?.setTextColor(android.graphics.Color.parseColor(if (dark) "#ff8968" else "#b53720"))
+        }
+    }
+
+    private fun onInkRequest(data: JSONObject) {
+        when (data.optString("action")) {
+            "region" -> scope.launch {
+                val answer = ink("regionResult").put("id",data.optInt("id"))
+                try {
+                    val jpeg = crop(engine.view,data.getJSONArray("rect"))
+                    answer.put("image",jpeg)
+                } catch (_: Exception) { answer.put("error","Select a visible area in Ink") }
+                engine.send(answer)
+            }
+            "export" -> export(data)
+            "resumeSite" -> if (currentHost != null) showInk(false)
+            "appearance" -> updateAppearance(data.optBoolean("dark"))
+            "connected" -> bootInk()
+            "browse" -> loadInput(data.optString("query"))
+            "settings" -> openSettingsDialog()
+            "failed" -> toast("Could not start v18. Check Android System WebView.")
+        }
+    }
+
+
+    private var captionJob: Job? = null
+
+    private fun captions() {
+        if (captionJob?.isActive == true) {
+            captionJob?.cancel()
+            toast("Subtitles stopped")
+            return
+        }
+        if (!engine.ready || keyCount == 0) { toast("Add a Gemini key in Settings first"); return }
+        val page = webView.url ?: return
+        val id = epoch
+        val target = language()
+        if (!target.matches(Regex("[A-Za-z ]{1,40}"))) { toast("Use a language name such as English"); return }
+        AlertDialog.Builder(this).setTitle("Translate video captions?")
+            .setMessage("Send this page’s readable caption text to Gemini for $target subtitles during playback? API charges may apply. Choose this option again to stop.")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Translate") { _, _ ->
+                if (webView.url != page || epoch != id || !webView.isShown) return@setPositiveButton
+                captionJob = scope.launch {
+                    try {
+                        if (js("window.__mpReader?.openTrack()") != "true") {
+                            toast("Enable the video’s captions or open a video in Ink.")
+                            return@launch
+                        }
+                        var idle = 0
+                        var translated = 0
+                        while (isActive && epoch == id && webView.url == page && webView.isShown) {
+                            val raw = js("window.__mpReader?.nextLines()")
+                            if (raw == "null" || raw.length > 48000) break
+                            val rows = JSONArray(raw)
+                            if (rows.length() == 0) {
+                                if (++idle >= 40 && translated == 0) { toast("No readable captions"); break }
+                                delay(700)
+                                continue
+                            }
+                            require(rows.length() <= 16)
+                            val request = ink("track").put("language",target).put("lines",rows)
+                            val reply = engine.call(request)
+                            if (epoch != id || webView.url != page) break
+                            val cues = reply.optJSONArray("cues")
+                            if (cues == null || cues.length() == 0) { toast("Subtitle translation unavailable. Check the language and keys."); break }
+                            if (js("window.__mpReader?.putLines($cues)") != "true") break
+                            translated += cues.length()
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { toast("Could not read this caption track") }
+                    finally {
+                        if (epoch == id) webView.evaluateJavascript("window.__mpReader?.closeTrack()", null)
+                        engine.send(ink("stopTrack"))
+                    }
+                }
+            }.show()
+    }
+
+    private fun visibleInInk() {
+        val id = epoch
+        val page = webView.url ?: return
+        if (!engine.ready || batch?.isActive == true) { toast("Wait for the current task to finish"); return }
+        AlertDialog.Builder(this).setTitle("Open visible area in Ink?")
+            .setMessage("Copy the visible webpage, including overlays, into the reader on this device. Translation is a separate step.")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Open") { _, _ ->
+                webView.postDelayed({
+                    if (epoch == id && webView.isShown && !isDestroyed) batch = scope.launch {
+                        try {
+                            val image = crop(webView,JSONArray("[0,0,1,1]"))
+                            if (epoch != id || !webView.isShown) return@launch
+                            engine.send(ink("newChapter").put("url",chapterId(page)+"#"+webView.scrollY))
+                            val added = engine.call(ink("addPage").put("image",image))
+                            if (added.optString("action") != "added") error("No image")
+                            showInk(true)
+                            engine.send(ink("showTools").put("message","Visible area · Open v18 Tools to translate."))
+                        } catch (_: Exception) { if (id == epoch) toast("Visible area unavailable") }
+                    }
+                },200)
+            }.show()
+    }
+
+    private fun chapterId(url: String): String {
+        // Keep chapter query IDs distinct without saving signed URLs in checkpoints.
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray())
+        return "https://" + InkEngine.HOST + "/chapters/" + Base64.encodeToString(hash,Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    private fun menu() {
+        val items = arrayOf("Read loaded chapter in Ink", "Save this site", "Reload page", "Settings",
+            if (captionJob?.isActive == true) "Stop video captions" else "Translate video captions",
+            "Open visible area in Ink")
+        AlertDialog.Builder(this).setTitle("Manga Pro · Ink").setItems(items) { _, index ->
+            when (index) {
+                0 -> startBatch(true)
+                1 -> webView.url?.let {
+                    engine.send(ink("bookmark").put("url", it.substringBefore('#').substringBefore('?')))
+                    showInk(true,true)
+                }
+                2 -> webView.reload()
+                3 -> openSettingsDialog()
+                4 -> captions()
+                5 -> visibleInInk()
+            }
+        }.show()
+    }
+
+    private fun handleIntent(incoming: Intent) {
+        when (incoming.action) {
+            Intent.ACTION_SEND -> {
+                val text = incoming.getStringExtra(Intent.EXTRA_TEXT)?.take(4096)?.trim() ?: return
+                val link = text.split(Regex("\\s+")).firstOrNull { it.startsWith("https://") }
+                if (link != null) loadInput(link)
+                else if (text.isNotEmpty()) {
+                    showInk(true,true)
+                    engine.send(ink("address").put("text",text))
+                }
+            }
+            Intent.ACTION_VIEW -> incoming.dataString?.takeIf { it.startsWith("https://") }?.let { loadInput(it) }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (loaded) handleIntent(intent)
+    }
+
     private fun loadInput(raw: String) {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return
-        val url = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "https://$trimmed"
-        if (Uri.parse(url).let { it.scheme != "https" || it.host.isNullOrBlank() || it.userInfo != null }) {
+        val value = raw.trim()
+        if (value.isEmpty() || value.length > 4096) return
+        if (!loaded) { queued = value; return }
+        val url = when {
+            value.startsWith("https://",true) -> "https://" + value.substring(8)
+            value.contains("://") || value.startsWith("javascript:",true) || value.startsWith("data:",true) -> ""
+            !value.any { it.isWhitespace() } && value.substringBefore('/').contains('.') -> "https://$value"
+            else -> "https://www.google.com/search?q=" + Uri.encode(value)
+        }
+        val uri = runCatching { java.net.URI(url) }.getOrNull()
+        if (uri?.scheme!="https" || uri.host.isNullOrBlank() || uri.rawUserInfo!=null || uri.host.equals(InkEngine.HOST,true)) {
             toast("Use a valid HTTPS address"); return
         }
+        showInk(false)
         urlBar.clearFocus()
         webView.requestFocus()
         getSystemService(android.view.inputmethod.InputMethodManager::class.java)
             ?.hideSoftInputFromWindow(urlBar.windowToken, 0)
         webView.loadUrl(url)
+    }
+
+
+    private var pendingExport: Pair<Int,Int>? = null
+    private val saveDocument = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val (token,size) = pendingExport ?: return@registerForActivityResult
+        val uri = result.data?.data
+        scope.launch {
+            try {
+                if (result.resultCode != RESULT_OK || uri?.scheme != "content") return@launch
+                val output = withContext(Dispatchers.IO) { contentResolver.openOutputStream(uri,"wt") }
+                    ?: error("No output")
+                try {
+                    var offset = 0
+                    while (offset < size) {
+                        val count = minOf(192 * 1024, size - offset)
+                        val part = engine.call(ink("exportRead").put("token",token).put("offset",offset).put("size",count))
+                        withContext(Dispatchers.IO) {
+                            val bytes = Base64.decode(part.getString("data"),Base64.NO_WRAP)
+                            check(bytes.size == count)
+                            output.write(bytes)
+                        }
+                        offset += count
+                    }
+                } finally { withContext(NonCancellable + Dispatchers.IO) { output.close() } }
+                toast("Export saved")
+            } catch (_: Exception) {
+                toast("Export interrupted. The saved file may be incomplete.")
+            } finally {
+                pendingExport = null
+                if (!isDestroyed) engine.send(ink("exportDone").put("token",token))
+            }
+        }
+    }
+
+    private fun export(data: JSONObject) {
+        val name = data.optString("name")
+        val token = data.optInt("token")
+        val size = data.optInt("size")
+        val mime = when (name.substringAfterLast('.')) {
+            "cbz","zip" -> "application/zip"
+            "pdf" -> "application/pdf"
+            "vtt","srt" -> "text/plain"
+            else -> ""
+        }
+        try {
+            require(mime.isNotEmpty() && pendingExport == null && engine.view.isShown &&
+                name.matches(Regex("[A-Za-z0-9_ .-]{1,96}")) && size in 1..134217728)
+            pendingExport = token to size
+            saveDocument.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                type = mime
+                addCategory(Intent.CATEGORY_OPENABLE)
+                putExtra(Intent.EXTRA_TITLE,name)
+            })
+        } catch (_: Exception) {
+            if (pendingExport?.first == token) pendingExport = null
+            engine.send(ink("exportDone").put("token",token))
+            toast("Could not start export")
+        }
+    }
+
+    private var chooser: ValueCallback<Array<Uri>>? = null
+    private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val value = if (result.resultCode == RESULT_OK) result.data else null
+        val selected = mutableListOf<Uri>()
+        value?.data?.let { selected.add(it) }
+        value?.clipData?.let { clip ->
+            for (i in 0 until minOf(clip.itemCount,101)) clip.getItemAt(i).uri?.let { selected.add(it) }
+        }
+        val files = selected.distinct().filter { it.scheme == "content" && !it.authority.isNullOrBlank() }
+        chooser?.onReceiveValue(if (files.size in 1..100) files.toTypedArray() else null)
+        chooser = null
+    }
+
+    private fun inkChrome() = object : WebChromeClient() {
+        override fun onShowFileChooser(v: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            if (v !== engine.view || !v.isShown || chooser != null) return false
+            chooser = callback
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = if (params.acceptTypes.any { it.startsWith("video/") }) "video/*" else "*/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+            }
+            try { picker.launch(pick) } catch (_: Exception) {
+                chooser = null
+                callback.onReceiveValue(null)
+                toast("No file picker available")
+            }
+            return true
+        }
     }
 
     private fun cycleShieldMode() {
@@ -350,6 +691,7 @@ class MainActivity : AppCompatActivity() {
             isSaveEnabled = false
             hint = "New keys, one per line. Blank keeps existing keys."
             minLines = 3
+            maxLines = 6
         }
         val langInput = EditText(this).apply {
             hint = "Target language (e.g. English)"
@@ -367,10 +709,15 @@ class MainActivity : AppCompatActivity() {
             assets.open("shield/version.txt").bufferedReader().use { it.readText() } else "Filters unavailable" })
         AlertDialog.Builder(this)
             .setTitle("Manga Pro Settings")
-            .setView(box)
+            .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Save") { _, _ ->
                 val newKeys = keyInput.text.toString().trim()
                 val erase = clear.isChecked
+                if (!erase && newKeys.isNotBlank() && (newKeys.lines().size > 32 ||
+                    newKeys.lines().any { !it.trim().matches(Regex("[A-Za-z0-9_.-]{12,200}")) })) {
+                    toast("Enter up to 32 keys, one per line. Settings unchanged.")
+                    return@setPositiveButton
+                }
                 scope.launch {
                     try {
                         withContext(Dispatchers.IO) {
@@ -381,22 +728,38 @@ class MainActivity : AppCompatActivity() {
                             prefs.edit().putBoolean("paused:$host", pause.isChecked).apply()
                             if (currentHost == host) webView.reload()
                         }
+                        batch?.cancel()
+                        captionJob?.cancel()
+                        bootInk()
                         toast("Saved")
                     } catch (_: Exception) { toast("Could not store keys securely") }
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .show().window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }
 
-    @Deprecated("Back navigation")
-    override fun onBackPressed() {
-        if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
+    private fun back() {
+        if (engine.view.isShown) {
+            engine.view.evaluateJavascript("window.inkBack?.()") {
+                if (it != "true" && !isDestroyed) {
+                    finish()
+                }
+            }
+        } else if (webView.canGoBack()) webView.goBack() else showInk(true,true)
+    }
+
+    override fun onStop() {
+        captionJob?.cancel()
+        super.onStop()
     }
 
     override fun onDestroy() {
         epoch++
         scope.cancel()
+        chooser?.onReceiveValue(null)
+        chooser = null
+        engine.destroy()
         webView.destroy()
         super.onDestroy()
     }

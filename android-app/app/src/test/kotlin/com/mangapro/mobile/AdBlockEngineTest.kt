@@ -5,10 +5,10 @@ import org.junit.Test
 
 class AdBlockEngineTest {
     @Test
-    fun emptyKeyListReturnsSafeJsonError() {
+    fun malformedPanelIsRejected() {
         val translator = GeminiTranslator()
-        val result = translator.translate(emptyList(), "English", "")
-        assertTrue(result.contains("Add a Gemini API key"))
+        assertFalse(translator.validImage(""))
+        assertNull(translator.validated("{}"))
     }
 
     @Test fun matchingRespectsHostBoundariesAndScope() {
@@ -54,6 +54,7 @@ class AdBlockEngineTest {
         val tr = GeminiTranslator()
         val ok = """{"translations":[{"box_2d":[0,5,20,30],"translated":"Hello"}]}"""
         assertNotNull(tr.validated(ok))
+        assertNotNull(tr.validated(ok.replace("20,30","20.125,30.5")))
         assertNull(tr.validated(ok.replace("20,30","20,3")))
         assertNull(tr.validated(ok.replace("20,30","20,3000")))
         assertNull(tr.validated("{"))

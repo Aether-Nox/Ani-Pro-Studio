@@ -2,9 +2,30 @@
 
 [Installation and filtering guide](../guides/SHIELD2.md) · [Release files](../../release/README.md)
 
-Manga Pro 18.2.3 with Shield 2.0 was tested on Windows in disposable Chrome and Brave profiles and on a disposable Android 15 AOSP x86_64 emulator. The final Android APK has version code 4. No personal profile, API keys, private chapters or uploaded credentials were used.
+Manga Pro 18.2.3 with Shield 2.0 was tested on Windows in disposable Chrome and Brave profiles and on a disposable Android 15 AOSP x86_64 emulator. The initial Android baseline below used version code 4. See the Ink update for the latest APK. No personal profile, API keys, private chapters or uploaded credentials were used.
 
-## Results
+## Android Ink update · 18.2.4-ink
+
+The APK is signed with the existing local release identity, version code 8. The archive measures 4,797,371 bytes. All 169 Node tests and five Android unit tests passed. Verification compared every packaged Ink and Shield asset with its source, including both processing WASM modules.
+
+The Android 15 emulator started the bundled v18 worker with Rust/WASM, opened a PNG from Android’s system picker and displayed a locally captured Wikipedia page in the Ink HUD. The test opened Wikipedia via a Share intent. On WEBTOON the loaded-page import could not access the full episode. The preview flow allows an explicit visible crop when a site restricts cross-origin images.
+
+A separate Chrome fixture used the APK's actual content security policy and intercepted Gemini traffic with deterministic responses. It covered mobile widths of 320, 393 and 740 CSS pixels, appearance, panel translation through the message port and through Start Translation, a cache hit without a second generation request, chapter switching, CBZ import, PDF transfer, SRT cue timestamps, two caption lines and look-ahead audio processing. This checks integration. It does not measure cloud accuracy or the latency of a live model.
+
+The signed APK also opened a local WebM and SRT file through Android’s document picker. Both cues loaded, and playback showed the second line in its scheduled interval. [Android dark mode screenshot](ink-android-dark.png).
+
+The final emulator run reported 865 ms for cold activity launch. That timing ends before all filters and scripts necessarily finish loading. These are samples of app plus renderer PSS from a 2 GiB Android 15 emulator. Site content, images and video affect these numbers. They do not establish a maximum or predict battery usage on a physical iQOO Neo 7 Pro.
+
+| Screen | Initial PSS | After six swipes |
+| --- | ---: | ---: |
+| Ink home | 145 MiB | — |
+| Wikipedia | 183 MiB | 183 MiB |
+| One Piece #001 | 285 MiB | 276 MiB |
+| Tower of God, episode 0 | 271 MiB | 262 MiB |
+
+The Shield browser stress test completed 8,200 rounds of replacing 100 feed cards at a time. After explicit garbage collection, the page JavaScript heap went from 1,838 to 2,036 KiB (+198 KiB). The separate 250-panel fixture measured 164 ms until the overlay disappeared and recorded zero false positives. Standard, Pro, coexistence with a second blocker, pause, resume and teardown passed. These checks cannot establish universal ad coverage.
+
+## Original Shield results
 
 - All 168 Node checks passed. Five Android JVM tests passed, including a round trip for every indexed host and cosmetic entry. Gradle produced an R8-minified signed APK. The local signing identity was consistent across builds and an in-place update succeeded.
 - The release verifier checked 175 desktop files and preserved archive hashes through 18.2.2. The mobile CRX payload matched the ZIP. The APK assets matched the source asset directory. No MANA or ARC source files changed.
@@ -47,7 +68,7 @@ These are observations from single visits. Network timing varies with the connec
 
 The YouTube test did not observe an ad state. The service may have supplied an ad-free playback session. It does not prove that pre-roll, mid-roll or server-inserted ads will be removed.
 
-## Android 15
+## Android 15 baseline
 
 The emulator had 2 GiB of RAM, two virtual CPU cores, a 1080 × 2340 display and Android System WebView 124. The signed release opened Wikipedia, MANGA Plus, WEBTOON, the mobile YouTube homepage and The Guardian. Site pause and resume were checked on the MANGA Plus reader. The keyboard closed after submitting a URL. No app crash appeared in the emulator crash log during the repeatable smoke test.
 
@@ -70,6 +91,7 @@ node --test tests/*.test.cjs
 node tests/shield-e2e.cjs
 node tests/ink.cjs
 node tests/android-overlay.cjs
+node tests/android-ink.cjs
 node tests/mobile.cjs
 node tests/reader-sites.cjs ads https://www.wikipedia.org/ https://mangaplus.shueisha.co.jp/viewer/1000486
 python scripts/verify18.py

@@ -23,6 +23,8 @@ try {
         if ($LASTEXITCODE) { throw 'Could not create the signing key.' }
     }
     $env:MP_VERSION_CODE = if (Test-Path $versionFile) { 1 + [int](Get-Content $versionFile) } else { 2 }
+    node scripts/android-ink.mjs --check
+    if ($LASTEXITCODE) { throw 'Rebuild Android Ink first.' }
     node scripts/build-android-kotlin.mjs --check
     if ($LASTEXITCODE) { throw 'Rebuild Android assets first.' }
     gradle.bat -p android-app testDebugUnitTest assembleRelease --console=plain --max-workers=3 --no-daemon

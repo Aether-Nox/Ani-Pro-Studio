@@ -64,6 +64,11 @@ test('Android Kotlin project: structure, compact size, and strict zero-malware s
 
   // 1. Zero AI models, zero native .so/.exe/.apk binaries hidden inside project
   for (const f of files) {
+    if (['manga_core.wasm','strip_scan.wasm'].includes(path.basename(f)) &&
+        path.dirname(f)===path.join(androidDir,'app/src/main/assets/ink/dist')) {
+      assert.deepEqual(fs.readFileSync(f),fs.readFileSync(path.join(ROOT,'dist',path.basename(f))));
+      continue;
+    }
     assert.doesNotMatch(f, /\.(onnx|wasm|so|apk|dex|jar|exe|bat|sh)$/i, `Unexpected binary/model in android-app: ${f}`);
   }
 
@@ -91,7 +96,7 @@ test('Android Kotlin project: structure, compact size, and strict zero-malware s
   const ktFiles = files.filter(f => f.endsWith('.kt'));
   assert.ok(ktFiles.length >= 3, 'Expected AdBlockEngine.kt, GeminiTranslator.kt, MainActivity.kt');
   const allowedUrls = [
-    'https://generativelanguage.googleapis.com/',
+    'https://generativelanguage.googleapis.com;', 'https://ink.mangapro.invalid', 'https://www.google.com/search?q=',
     'https://d3ward.github.io/toolz/adblock'
   ];
 
@@ -130,9 +135,37 @@ test('Shield 2 APK assets match source, with no bridge or debug signing fallback
   const sum = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
   assert.equal(sum, fs.readFileSync(apk+'.sha256','utf8').trim().split(' ')[0].toLowerCase());
   const zip=await JSZip.loadAsync(bytes);
+  const ink=path.join(root,'src/main/assets/ink');
+  for(const file of walkFiles(ink)){
+    const name=path.relative(ink,file).split(path.sep).join('/');
+    const asset=zip.file('assets/ink/'+name);
+    assert(asset,'Missing APK asset '+name);
+    assert((await asset.async('nodebuffer')).equals(fs.readFileSync(file)),name);
+  }
   const dir=path.join(root,'src/main/assets/shield');
   for(const name of fs.readdirSync(dir)){
     const actual=await zip.file('assets/shield/'+name).async('nodebuffer');
     assert(actual.equals(fs.readFileSync(path.join(dir,name))),name);
   }
+});
+
+test('Android Ink keeps the website out of the trusted v18 message channel',()=>{
+  const src=path.join(ROOT,'android-app/app/src/main');
+  const kt=file=>fs.readFileSync(path.join(src,'kotlin/com/mangapro/mobile',file+'.kt'),'utf8');
+  const engine=kt('InkEngine'), activity=kt('MainActivity');
+  assert.match(engine,/v.url != START/);
+  assert.match(engine,/Uri.parse\(ORIGIN\)/);
+  assert.match(engine,/frame-ancestors 'none'/);
+  assert.match(engine,/uri.authority != HOST/);
+  assert.doesNotMatch(engine+activity,/addJavascriptInterface|@JavascriptInterface|setWebContentsDebuggingEnabled|allowFileAccess = true/);
+  assert.doesNotMatch(activity,/webView\.postWebMessage|webView\.createWebMessageChannel/);
+  assert.match(activity,/ACTION_CREATE_DOCUMENT/);
+  assert.match(activity,/ACTION_OPEN_DOCUMENT/);
+  assert.match(activity,/ACTION_SEND/);
+  assert.doesNotMatch(kt('GeminiTranslator'),/HttpURLConnection|generateContent/);
+  const worker=fs.readFileSync(path.join(src,'assets/ink/dist/android-worker.js'),'utf8');
+  assert.match(worker,/globalThis.mp18Ready=true/);
+  assert.match(worker,/MAX_DECODED_BYTES = 64/);
+  assert.match(worker,/MAX_PARALLEL_PANELS=2/);
+  assert.doesNotMatch(worker,/importScripts\(|AIza[0-9A-Za-z_-]{30,}/);
 });

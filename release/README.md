@@ -6,7 +6,7 @@
 
 | Package | Use |
 | --- | --- |
-| [Android APK](android/Manga-Pro-Shield-2.0.apk) | Standalone mobile comic reader with Shield 2.0. Check [signing and installation notes](../docs/guides/SHIELD2.md) before upgrading from an older APK. |
+| [Android APK](android/Manga-Pro-Shield-2.0.apk) | Ink v18 reader, website search and sharing, chapter translation, timed subtitles and Shield 2.0. Check [signing and installation notes](../docs/guides/SHIELD2.md) before upgrading from an older APK. |
 | [Mobile CRX](mobile/Manga-Pro-Mobile.crx) · [Mobile ZIP](mobile/Manga-Pro-Mobile.zip) | Touch layout for browsers supporting sideloaded Chromium extensions. |
 | [Lite](latest/Manga-Pro-Lite.zip) | ARC 3.0, ARC 2.0, MANA, Gemini, default local speech and Ink. Recommended for most users. |
 | [Full](latest/Manga-Pro-store.zip) | Includes the optional Whisper Small weights. |

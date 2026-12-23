@@ -9,7 +9,7 @@ const read = f => readFileSync(f, 'utf8');
 const sha = b => createHash('sha256').update(b).digest();
 const patch = (s, a, b) => { if (!s.includes(a)) throw Error('Missing mobile build marker ' + a); return s.replace(a, () => b); };
 const css = read('mobile/touch.css');
-function transform(f, s) {
+export function transform(f, s) {
   if (f === 'manifest.json') {
     const m = JSON.parse(s);
     m.name = 'Manga Pro Mobile'; m.version_name = m.version + ' Mobile';

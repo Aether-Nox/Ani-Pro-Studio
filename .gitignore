@@ -47,3 +47,6 @@ android-app/.kotlin/
 *.p12
 *.jks
 release/android/*.apk*
+
+!/android-app/app/src/main/assets/ink/dist/
+!/android-app/app/src/main/assets/ink/dist/**

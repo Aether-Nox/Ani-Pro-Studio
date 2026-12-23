@@ -14,7 +14,7 @@
     "pretest": "npm run build",
     "prepackage": "npm run build",
     "compile:shield": "node scripts/refresh-shield.mjs",
-    "build:android": "node scripts/build-android-kotlin.mjs"
+    "build:android": "npm run build && node scripts/android-ink.mjs && node scripts/build-android-kotlin.mjs"
   },
   "devDependencies": {
     "@adguard/dnr-converter": "^2.1.1",

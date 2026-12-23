@@ -8,7 +8,7 @@ Manga Pro translates artwork and can show live subtitles for web video. It uses 
 
 Open **Shield 2.0** in the launcher to enable Standard or Pro. Use **Pause site** to reload the current site with Shield disabled. The [Shield guide](docs/guides/SHIELD2.md) explains filter coverage, permissions and Android signing. The [validation report](docs/results/SHIELD2.md) includes browser and Android measurements.
 
-The [Android APK](release/android/Manga-Pro-Shield-2.0.apk) is a standalone HTTPS comic reader. The [mobile extension](release/mobile/Manga-Pro-Mobile.crx) requires a browser that accepts local Chromium extensions. For desktop, use the [release guide](release/README.md).
+The [Android APK](release/android/Manga-Pro-Shield-2.0.apk) runs Ink v18 with Shield 2.0. Search by title, share a browser link, open images or a CBZ, or add captions to a local video. See the [APK guide](docs/guides/SHIELD2.md#android-apk--ink-v18) for device limits and first-run settings. The [mobile extension](release/mobile/Manga-Pro-Mobile.crx) requires a browser that accepts local Chromium extensions. For desktop, use the [release guide](release/README.md).
 
 ## Choosing a translation engine
 

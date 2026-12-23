@@ -12,16 +12,18 @@ Select **Standard** or **Pro** in the extension popup. The first use requests we
 - Pro checks available browser rule capacity. If necessary it activates fewer lists or falls back to Standard and reports why. Select Pro again to retry. The page scripts run in the top-level page. Network rules still cover eligible subresources. This avoids injecting code into an unrelated payment or authentication frame on a paused page.
 - Ads served inside the same media stream, site access challenges and requests blocked by another extension may persist. Recheck with Shield paused before changing any translation settings.
 
-## Android APK
+## Android APK · Ink v18
 
-Install **Manga-Pro-Shield-2.0.apk** from the Android release directory. This is a standalone HTTPS reader. The Android application and mobile browser extension have separate settings. The APK does not include the desktop's five-engine picker, tab audio, GPU models or desktop translation history.
+Install [Manga-Pro-Shield-2.0.apk](../../release/android/Manga-Pro-Shield-2.0.apk). Install over the old app to retain settings if the signing identity matches. The Android app has its own storage and keys. Desktop MANA and ARC installations are independent.
 
-1. Enter an HTTPS address and press Go. The toolbar cycles through **Pro**, **Std** and **Off**. The settings menu includes a persistent exception for just the current hostname.
-2. Enter your own Gemini keys in settings, one per line. Blank keeps existing keys. To erase them, select **Remove saved keys**. Local storage uses an Android Keystore key. The app migrates existing plaintext preferences on successful access.
-3. Tap **Tr** to translate visible images. Tap it again to cancel further work. Text and image sections are sent to Gemini for translation. If a website prevents canvas access, the app asks before capturing the visible panel area. The crop can contain overlapping content. A navigation ends that permission.
-4. Scroll to the next section and tap **Tr** again. The app processes at most 12 sections per tap. On devices with sufficient free RAM and multiple keys it uses two concurrent workers. Completed tiles stay in the current page while the images remain mounted.
+1. Choose **Settings** and enter up to 32 Gemini keys, one per line. Blank keeps existing keys. **Remove saved keys** erases them. The key vault uses Android Keystore and AES-GCM. Old plaintext key preferences migrate after successful access.
+2. Search for a title on the home screen, choose a shortcut or use **Share → Manga Pro** in your browser. You can also open HTTPS links directly through Android. Free-text searches go to Google. The browser toolbar cycles Shield through Pro, Standard and Off. In **••• → Settings** you can pause filtering on the current host.
+3. **Tr** translates visible panels through the v18 worker. Tap again to stop. One tap queues up to 12 sections. The app uses one or two workers depending on available memory and key count. If an image is restricted, the app asks before sending a visible crop. The permission lasts until navigation. Overlays can appear in the crop.
+4. **••• → Read loaded chapter in Ink** imports readable images already loaded on the page. Scroll first on lazy-loading readers. The import skips inaccessible images and stops at 100 sections or about 48 MiB. When a site prevents image access, **Open visible area in Ink** previews what is on screen. You can then decide whether to translate.
+5. **Open chapter** accepts up to 100 images, CBZ or ZIP. The app checks archive sizes, limits each image to 12 MiB and 8 megapixels, and limits the combined files to 48 MiB. In **v18 Tools** you can start or pause the queue, edit bubbles, check progress, use series terminology and export CBZ, ZIP or PDF. Reopen the same source to access saved checkpoints. **Close files and free memory** releases the loaded media without deleting saved translations.
+6. **Subtitles** opens a local video. Attach SRT or VTT using **Captions**, then choose **v18 Tools → Subtitles**. Look ahead uses audio from a seekable, compatible file. Timed captions use cue text. SRT and VTT exports use Android’s Save dialog. On a website enable captions, then choose **••• → Translate video captions**. Repeat to stop. This needs a readable text track in the main document. Custom players, cross-origin embeds, live streams and protected media may have no accessible track. Chrome tab-audio capture and local Whisper/GPU models are unavailable in the standalone APK.
 
-An older debug-signed APK may be incompatible with this release signature. Preserve your keys and settings before removing an old app. Android erases private app data on uninstall. Do not uninstall a previous version just to test the package.
+The app requests only Internet access. Android handles file selection and saving. Only the bundled Ink document receives the private messaging port. Websites have no credential bridge. The app keeps the vault encrypted at rest. Preferences, pinned sites and v18 reader caches live in app storage and are separate from the key vault. The app sends selected pages, timed caption text or audio windows to Gemini as needed for translation. API charges can apply. Saved automatic resume applies only when the same chapter is explicitly loaded into Ink.
 
 ## Maintenance
 
@@ -30,15 +32,17 @@ The extension ships bundled filters. The app never downloads executable updates 
 ```text
 npm run compile:shield -- --dry-run
 npm run compile:shield
+node scripts/android-ink.mjs --check
 node scripts/build-android-kotlin.mjs --check
 node --test tests/*.test.cjs
 node tests/shield-e2e.cjs
 node tests/android-overlay.cjs
+node tests/android-ink.cjs
 ```
 
 The refresh script stages candidate lists and validates CSS before replacing packaged assets. Use `--cached --dry-run` for an offline check when a local source cache exists. The weekly workflow builds a candidate for review after it is committed and enabled on GitHub. Distribution still requires a reviewed extension or APK update. See [source notices](../../shield/NOTICE.txt) and review upstream terms before distributing derived lists and scriptlets.
 
-The Android exporter only writes named generated data files. Kotlin, Gradle and reader-overlay.js are hand-maintained. Android conservatively compiles host rules and supported request constraints. Ambiguous conditions and unsupported exceptions can reduce coverage. A sorted byte index keeps individual domain strings and most unused cosmetic JSON out of the Java heap.
+Run `npm run build:android` to regenerate the APK’s v18 runtime and filters. The Ink build combines the browser background, core and v18 worker scripts into one static file for WebView. The Android filter exporter only writes named generated data files. Kotlin, Gradle and reader-overlay.js are hand-maintained. Android conservatively compiles host rules and supported request constraints. Ambiguous conditions and unsupported exceptions can reduce coverage. A sorted byte index keeps individual domain strings and most unused cosmetic JSON out of the Java heap.
 
 ## Android signing
 

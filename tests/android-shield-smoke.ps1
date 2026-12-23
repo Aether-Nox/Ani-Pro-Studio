@@ -13,7 +13,13 @@ function Invoke-ShieldAdb {
     $result
 }
 function Get-ShieldTree {
-    Invoke-ShieldAdb shell uiautomator dump /sdcard/mp-shield-test.xml | Out-Null
+    for ($try=0;$try -lt 4;$try++) {
+        $dump = & $adb -s $serial shell uiautomator dump /sdcard/mp-shield-test.xml 2>&1
+        if ($LASTEXITCODE) { $dump = "" }
+        if ($dump -match "dumped") { break }
+        Start-Sleep -Seconds 1
+    }
+    if ($dump -notmatch "dumped") { throw 'Could not inspect a fresh UI tree' }
     $tree = [xml]((Invoke-ShieldAdb shell cat /sdcard/mp-shield-test.xml) -join '')
     if (!$tree.SelectSingleNode("//node[@package='$package']")) { throw 'Unexpected foreground activity' }
     return $tree
@@ -33,6 +39,20 @@ function Get-ShieldMemory {
 $apk = Join-Path (Split-Path -Parent $PSScriptRoot) 'release/android/Manga-Pro-Shield-2.0.apk'
 Invoke-ShieldAdb install -r $apk
 Invoke-ShieldAdb shell am start -W -S -n "$package/.MainActivity"
+Start-Sleep -Seconds 5
+$inkReady = $false
+# Android may initially expose a single empty WebView node while accessibility starts.
+for ($pass=0; $pass -lt 4; $pass++) {
+    if ($pass -eq 1) { Invoke-ShieldAdb shell input swipe 481 1950 481 1200 300 }
+    $inkTree = Get-ShieldTree
+    $inkReady = $inkTree.SelectSingleNode("//node[contains(@text,'Add a Gemini key') or contains(@text,'v18 ready')]")
+    if ($inkReady) { break }
+    Start-Sleep -Seconds 1
+}
+if (!$inkReady) { throw 'Could not verify Ink initialization' }
+Write-Output 'Ink home'
+Get-ShieldMemory
+Invoke-ShieldAdb shell am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://www.wikipedia.org/ -n "$package/.MainActivity"
 Start-Sleep -Seconds 4
 $sites = @(
     @('www.wikipedia.org','Wikipedia'),

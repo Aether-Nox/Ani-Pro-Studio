@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Manga Pro · Ink</title><link rel="stylesheet" href="home.css"></head>
+<body>
+<main id="home">
+<header><div class="brand"><img src="icons/ink128.png" alt="" width="34" height="34"><strong>Manga Pro</strong>
+<button id="theme" aria-label="Switch appearance">Auto</button></div>
+<div class="cover"><small>INK &nbsp; / &nbsp; V18</small><h1>Your reading room</h1></div></header>
+<section class="sheet">
+<form id="search"><label for="address"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="6"/><path d="m13 13 6 6"/></svg></label>
+<input id="address" type="search" autocapitalize="off" enterkeyhint="search" autocomplete="off" placeholder="Find a manga or open a website" required><button aria-label="Go">→</button></form>
+<div class="line"><span id="shieldState">Shield 2.0</span><button id="settings">Settings</button></div>
+<button id="returnSite" hidden></button>
+<div class="tiles"><button id="comic"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Open chapter<em>Images or CBZ</em></button>
+<button id="movie"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M5 16h6m2 0h6M5 12h10"/></svg>Subtitles<em>Video &amp; captions</em></button></div>
+<div class="row"><h2>Quick access</h2><button id="add">＋ Add site</button></div><div id="sites"></div>
+<div class="row"><h2>Reader preferences</h2></div>
+<div class="preferences">
+<label>High detail<input id="inkDetail" type="checkbox"></label>
+<label>Check for missed dialogue<input id="inkScan" type="checkbox"></label>
+<button id="workspace">Open v18 workspace <span>→</span></button>
+<button id="release" hidden>Close files and free memory <span>×</span></button>
+</div>
+<p id="notice" aria-live="polite">Use Settings to add your Gemini keys.</p>
+<p class="note">Translation sends selected pages or captions to Gemini. You can also share a link directly from your browser.</p>
+</section></main>
+<main id="studio" hidden><nav><button id="back">‹ Home</button><button id="pick">＋ Files</button><button id="track" hidden>Captions</button><button id="controls">v18 Tools</button></nav>
+<p id="status" role="status"></p><div id="pages"></div></main>
+<input hidden type="file" id="files" multiple accept="image/png,image/jpeg,image/webp,image/gif,.cbz,.zip">
+<input hidden type="file" id="media" accept="video/*"><input hidden type="file" id="captions" accept=".srt,.vtt">
+<script src="adapter.js"></script><script src="vendor/jszip.min.js"></script><script src="dist/core18.js"></script>
+<script src="dist/advanced_renderer.js"></script><script src="dist/v18-content.js"></script><script src="dist/ink-hud.js"></script><script src="exports.js"></script><script src="home.js"></script>
+</body></html>

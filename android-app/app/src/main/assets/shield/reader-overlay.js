@@ -30,12 +30,13 @@
   });
   for (const type of ['resize','scroll','load']) addEventListener(type,schedule,{capture:true,passive:true});
 
-  function begin() {
+  function begin(chapter=false) {
+    const limit=chapter?100:12;
     sync();
     jobs = [];
     for (const img of document.querySelectorAll('img,canvas')) {
       const r = img.getBoundingClientRect();
-      if (r.width < 180 || r.height < 180 || r.bottom <= 0 || r.top >= innerHeight ||
+      if (r.width < 180 || r.height < 180 || !chapter && (r.bottom <= 0 || r.top >= innerHeight) ||
           r.right <= 0 || r.left >= innerWidth || img.closest('[hidden],[aria-hidden="true"]')) continue;
       const w = img.naturalWidth ?? img.width, h = img.naturalHeight ?? img.height;
       if (!w || !h) continue;
@@ -43,14 +44,14 @@
       const step = Math.max(1,Math.floor(2300 / scale));
       const stamp = source(img);
       const done = completed.get(img);
-      for (let start = Math.floor(Math.max(0,-r.top)*h/r.height/step)*step;
-           start < h && r.top + start*r.height/h < innerHeight && jobs.length < 12; start += step) {
-        if (done?.src === stamp && done.tiles.has(start)) continue;
-        const pad = Math.ceil(120 / scale);
+      for (let start = chapter ? 0 : Math.floor(Math.max(0,-r.top)*h/r.height/step)*step;
+           start < h && (chapter || r.top + start*r.height/h < innerHeight) && jobs.length < limit; start += step) {
+        if (!chapter && done?.src === stamp && done.tiles.has(start)) continue;
+        const pad = chapter ? 0 : Math.ceil(120 / scale);
         jobs.push({img,stamp,w,h,scale,start,end:Math.min(h,start+step),
           y:Math.max(0,start-pad), bottom:Math.min(h,start+step+pad)});
       }
-      if (jobs.length >= 12) break;
+      if (jobs.length >= limit) break;
     }
     return jobs.length;
   }
@@ -109,5 +110,65 @@
     sync();
     return true;
   }
-  window.__mpReader = {begin,tile,render,finish(){ jobs=[]; }};
+
+  let session;
+  const generated = new WeakMap();
+  function closeTrack(){
+    const s=session;
+    if(!s)return;
+    session=null;
+    s.output.mode='disabled';
+    if(s.track.mode==='hidden')s.track.mode=s.was;
+    for(const cue of [...(s.output.cues||[])])s.output.removeCue(cue);
+  }
+  function openTrack(){
+    closeTrack();
+    const video=[...document.querySelectorAll('video')].filter(v=>!v.ended&&v.textTracks.length)
+      .sort((a,b)=>Number(a.paused)-Number(b.paused)||b.clientWidth-a.clientWidth)[0];
+    if(!video)return false;
+    let output=generated.get(video);
+    const tracks=[...video.textTracks].filter(t=>t!==output&&['captions','subtitles'].includes(t.kind));
+    const track=tracks.find(t=>t.mode==='showing')||tracks[0];
+    if(!track)return false;
+    if(!output){output=video.addTextTrack('subtitles','Manga Pro');generated.set(video,output)}
+    session={video,track,output,was:track.mode,source:video.currentSrc,through:0,last:0,lines:[]};
+    track.mode='hidden';
+    return true;
+  }
+  function nextLines(){
+    const s=session;
+    if(!s||!s.video.isConnected||s.video.ended||s.video.currentSrc!==s.source)return null;
+    const now=s.video.currentTime;
+    if(now<s.last-1||now>s.last+45){
+      for(const cue of [...(s.output.cues||[])])s.output.removeCue(cue);
+      s.through=now;
+    }
+    s.last=now;
+    if(s.through>now+12||!s.track.cues)return [];
+    s.lines=[];
+    for(const cue of s.track.cues){
+      if(cue.endTime<=now||cue.endTime<=s.through)continue;
+      if(cue.startTime>now+40)break;
+      const text=(cue.getCueAsHTML?.().textContent||cue.text||'').trim().slice(0,600);
+      if(text)s.lines.push({start:cue.startTime,end:cue.endTime,text});
+      if(s.lines.length===16)break;
+    }
+    return s.lines.map(l=>l.text);
+  }
+  function putLines(cues){
+    const s=session;
+    if(!s||!s.video.isConnected||s.video.currentSrc!==s.source)return false;
+    for(const cue of [...(s.output.cues||[])])if(cue.endTime<s.last-20)s.output.removeCue(cue);
+    for(const cue of cues){
+      const line=s.lines[cue.id];
+      if(!line||typeof cue.text!=='string')continue;
+      const text=cue.text.replaceAll('&','&amp;').replaceAll('<','&lt;');
+      s.output.addCue(new VTTCue(line.start,line.end,text));
+    }
+    s.through=Math.max(...s.lines.map(l=>l.end));
+    s.output.mode='showing';
+    return true;
+  }
+
+  window.__mpReader = {openTrack,nextLines,putLines,closeTrack,begin,tile,render,finish(){ jobs=[]; }};
 })();
