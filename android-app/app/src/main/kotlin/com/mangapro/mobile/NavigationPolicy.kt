@@ -38,6 +38,11 @@ internal class NavigationPolicy(private val suffix: (String) -> Boolean) {
         hops = 0
     }
 
+    fun isExternal(from: String?, to: String): Boolean {
+        if (from.isNullOrBlank() || to.isBlank()) return false
+        return siteRoot(from) != siteRoot(to)
+    }
+
     fun hold(from: String?, to: String, path: String, gesture: Boolean, redirect: Boolean, now: Long): Boolean {
         if (from.isNullOrBlank()) return false
         val fromHost = from.lowercase()

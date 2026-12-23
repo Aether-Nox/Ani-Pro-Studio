@@ -18,23 +18,28 @@ class AdBlockEngine(private val context: Context) {
     private val brave by lazy { DomainMatcher { readAssetBytes("shield/brave.txt") } }
     val modernJs by lazy { readAssetText("shield/sites.js") + "\n" + readAssetText("shield/fortress31.js") }
     val navJs by lazy { readAssetText("shield/sites.js") + "\n" + readAssetText("shield/navigation.js") }
-    private val decisions = object: LinkedHashMap<String,Int>(128,0.75f,true) {}
+    private val decisions = object : LinkedHashMap<String, Int>(128, 0.75f, true) {}
     fun trim() { synchronized(decisions) { decisions.clear() } }
     val cacheSize get() = synchronized(decisions) { decisions.size }
     val hits = java.util.concurrent.atomic.AtomicLong()
-    private fun match(host:String, cfg:ShieldConfig): Int {
-        val pro=proMode
-        val key=pro.toString()+":"+host
-        if(!cfg.legacy) synchronized(decisions){
+
+    private fun match(host: String, cfg: ShieldConfig): Int {
+        val pro = proMode
+        val key = pro.toString() + ":" + host
+        if (!cfg.legacy) synchronized(decisions) {
             decisions[key]?.let { hits.incrementAndGet(); return it }
         }
-        var result=cfg.decision(host)
-        if(result==0 && (if(pro) filters else standard).matches(host,cfg.native)) result=1
-        if(!cfg.legacy) synchronized(decisions){
-            if(config===cfg){
-                decisions[key]=result
-                val max=when(cfg.memory){"eco"->128;"performance"->2048;else->512}
-                if(decisions.size>max)decisions.remove(decisions.keys.first())
+        var result = cfg.decision(host)
+        if (result == 0 && (if (pro) filters else standard).matches(host, cfg.native)) result = 1
+        if (!cfg.legacy) synchronized(decisions) {
+            if (config === cfg) {
+                decisions[key] = result
+                val max = when (cfg.memory) {
+                    "eco" -> 128
+                    "performance" -> 2048
+                    else -> 512
+                }
+                if (decisions.size > max) decisions.remove(decisions.keys.first())
             }
         }
         return result
@@ -45,17 +50,29 @@ class AdBlockEngine(private val context: Context) {
     @Volatile var pausedHost: String? = null
     @Volatile var ready = false
         private set
-    private val filters by lazy { DomainMatcher { readAssetBytes("shield/domains.txt").also { check(it.size>50000) } } }
-    private val standard by lazy { DomainMatcher { readAssetBytes("shield/standard.txt").also { check(it.size>50000) } } }
-    private val scoped by lazy { NetworkFilters(FilterIndex(byteArrayOf()),FilterIndex(readAssetBytes("shield/scoped.tsv"))) }
-    fun filterCount():Int {
-        if(!enabled || !ready)return 0
-        (if(proMode)filters else standard).warm(config.native)
-        if(fortress)brave.warm(config.native)
-        return (if(proMode)filters else standard).count + if(fortress && !compatible)brave.count else 0
+
+    private val filters by lazy { DomainMatcher { readAssetBytes("shield/domains.txt").also { check(it.size > 50000) } } }
+    private val standard by lazy { DomainMatcher { readAssetBytes("shield/standard.txt").also { check(it.size > 50000) } } }
+    private val scoped by lazy { NetworkFilters(FilterIndex(byteArrayOf()), FilterIndex(readAssetBytes("shield/scoped.tsv"))) }
+
+    fun filterCount(): Int {
+        if (!enabled || !ready) return 0
+        (if (proMode) filters else standard).warm(config.native)
+        if (fortress) brave.warm(config.native)
+        return (if (proMode) filters else standard).count + if (fortress && !compatible) brave.count else 0
     }
+
     private lateinit var hosts: FilterIndex
-    fun active(page: String?) = ready && enabled && !page.isNullOrBlank() && page != pausedHost
+
+    fun hostMatches(host: String?, domain: String?): Boolean {
+        if (host.isNullOrBlank() || domain.isNullOrBlank()) return false
+        val h = host.lowercase()
+        val d = domain.lowercase()
+        return h == d || h.endsWith(".$d")
+    }
+
+    fun active(page: String?) = ready && enabled && !page.isNullOrBlank() && !hostMatches(page, pausedHost)
+
     fun hasScriptlets(host: String): Boolean {
         var h = host
         while (h.contains('.')) {
@@ -70,8 +87,9 @@ class AdBlockEngine(private val context: Context) {
     val pageJs: String by lazy { readAssetText("shield/page.js") }
     private val scriptletTemplate by lazy { readAssetText("shield/scriptlets.js") }
     private val scriptletArgs by lazy { FilterIndex(readAssetBytes("shield/scriptlet-args.json"), true) }
+
     fun scriptletsFor(host: String): String {
-        if (!proMode || config.off(host,"scriptlets") || !hasScriptlets(host)) return ""
+        if (!proMode || config.off(host, "scriptlets") || !hasScriptlets(host)) return ""
         val entries = JSONObject()
         var h = host
         while (h.contains('.')) {
@@ -98,18 +116,36 @@ class AdBlockEngine(private val context: Context) {
         hosts = FilterIndex(readAssetBytes("shield/hosts.txt"))
         check(hosts.size > 0)
         if (enabled) {
-            (if(proMode)filters else standard).warm(config.native)
+            (if (proMode) filters else standard).warm(config.native)
             if (fortress) brave.warm(config.native)
         }
         ready = true
     }
 
-    fun intercept(url: String, pageHost: String?, destination: String): WebResourceResponse? {
-        if (!active(pageHost) || temporary==pageHost) return null
-        val cfg=config
+    fun intercept(url: String, pageHost: String?, destination: String): WebResourceResponse? =
+        interceptForTab(
+            url = url,
+            pageHost = pageHost,
+            destination = destination,
+            isPaused = hostMatches(pageHost, pausedHost),
+            isStrict = strict(pageHost),
+            isTempAllow = hostMatches(pageHost, temporary)
+        )
+
+    /** Thread-safe per-tab request filter for multi-WebView grouped tabs. */
+    fun interceptForTab(
+        url: String,
+        pageHost: String?,
+        destination: String,
+        isPaused: Boolean,
+        isStrict: Boolean,
+        isTempAllow: Boolean
+    ): WebResourceResponse? {
+        if (!ready || !enabled || pageHost.isNullOrBlank() || isPaused || isTempAllow) return null
+        val cfg = config
         val uri = Uri.parse(url)
         val host = uri.host?.lowercase() ?: return null
-        val page = pageHost.orEmpty().lowercase()
+        val page = pageHost.lowercase()
         val path = uri.encodedPath.orEmpty().lowercase()
         val type = when (destination) {
             "iframe", "frame" -> "sub_frame"
@@ -121,8 +157,9 @@ class AdBlockEngine(private val context: Context) {
         }
         val firstParty = host == page || host.endsWith(".$page") || page.endsWith(".$host")
 
-        val action=if(firstParty) 0 else match(host,cfg)
-        if(action<0)return null
+        val action = if (firstParty) 0 else match(host, cfg)
+        if (action < 0) return null
+
         // 1. Bait stubs (priority over blocks): third-party Google/DoubleClick + first-party generic baits
         val thirdPartyBait = type == "script" && (
             (host == "pagead2.googlesyndication.com" && path.endsWith("/adsbygoogle.js")) ||
@@ -146,13 +183,43 @@ class AdBlockEngine(private val context: Context) {
         }
 
         // 3. Third-party domain/scoped lists + Fortress Brave supplemental hosts
-
         val target = path + (uri.encodedQuery?.let { "?" + it.lowercase() } ?: "")
-        if (action==0 && !(proMode && scoped.matches(host,page,target,type)) &&
-            !(strict(pageHost) && !cfg.off(page,"brave") && (type == "script" || type == "xmlhttprequest" || type == "ping") && brave.matches(host,cfg.native))
+        if (action == 0 && !(proMode && scoped.matches(host, page, target, type)) &&
+            !(isStrict && !cfg.off(page, "brave") &&
+                (type == "script" || type == "xmlhttprequest" || type == "ping") &&
+                brave.matches(host, cfg.native))
         ) return null
         blocked.incrementAndGet()
         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+    }
+
+    /** Checks whether a cross-site main-frame redirect targets a blocked ad/tracker domain. */
+    fun isBlockedMainFrame(
+        url: String,
+        pageHost: String?,
+        isPaused: Boolean,
+        isStrict: Boolean,
+        isTempAllow: Boolean
+    ): Boolean {
+        if (!ready || !enabled || isPaused || isTempAllow) return false
+        val uri = Uri.parse(url)
+        val host = uri.host?.lowercase() ?: return false
+        val page = pageHost.orEmpty().lowercase()
+        if (page.isNotEmpty() && (host == page || host.endsWith(".$page") || page.endsWith(".$host"))) {
+            return false
+        }
+        val cfg = config
+        val action = match(host, cfg)
+        if (action < 0) return false
+        if (action > 0) {
+            blocked.incrementAndGet()
+            return true
+        }
+        if (isStrict && !cfg.off(page, "brave") && brave.matches(host, cfg.native)) {
+            blocked.incrementAndGet()
+            return true
+        }
+        return false
     }
 
     fun buildCosmeticPayloadJs(host: String?): String {
@@ -163,14 +230,14 @@ class AdBlockEngine(private val context: Context) {
         val proc = JSONArray()
         for (i in 0..(parts.size - 2).coerceAtLeast(0)) {
             val d = parts.subList(i, parts.size).joinToString(".")
-            val row = if(config.off(host,"cosmetic")) null else cosmeticIndex.values(d).firstOrNull()?.let { JSONArray(it) }
+            val row = if (config.off(host, "cosmetic")) null else cosmeticIndex.values(d).firstOrNull()?.let { JSONArray(it) }
             row?.optJSONArray(0)?.let { arr ->
                 for (j in 0 until arr.length()) selectors.add(arr.getString(j))
             }
             row?.optJSONArray(1)?.let { arr ->
                 for (j in 0 until arr.length()) styles.add(arr.getString(j))
             }
-            if(!config.off(host,"procedural")) proceduralByDomain.values(d).firstOrNull()?.let { JSONArray(it) }?.let { arr ->
+            if (!config.off(host, "procedural")) proceduralByDomain.values(d).firstOrNull()?.let { JSONArray(it) }?.let { arr ->
                 for (j in 0 until arr.length()) proc.put(arr.get(j))
             }
         }
@@ -219,14 +286,18 @@ class AdBlockEngine(private val context: Context) {
                 }
               };
               const schedule = () => { if (!timer && !document.hidden) timer = setTimeout(run, 180); };
-              run();
               const observer = new MutationObserver((records) => {
                 if (records.some(r => r.addedNodes.length)) schedule();
               });
               const start = () => observer.observe(document.documentElement, { childList:true, subtree:true });
-              start();
-              addEventListener('pagehide', () => { observer.disconnect(); clearTimeout(timer); timer=0; });
-              addEventListener('pageshow', e => { if (e.persisted) { start(); schedule(); } });
+              const stopObs = () => { observer.disconnect(); clearTimeout(timer); timer = 0; };
+              if (!document.hidden) { run(); start(); }
+              document.addEventListener('visibilitychange', () => {
+                if (document.hidden) stopObs();
+                else { start(); schedule(); }
+              });
+              addEventListener('pagehide', stopObs);
+              addEventListener('pageshow', e => { if (e.persisted && !document.hidden) { start(); schedule(); } });
             })();
         """.trimIndent()
     }
