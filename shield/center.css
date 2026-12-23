@@ -1,0 +1,29 @@
+#shieldCenter{--paper:#f6f5f1;--card:#fff;--edge:#deded8;--text:#20242c;--muted:#555f67;--accent:#ad4028;--wash:#faebe4;--ok:#12604b;color-scheme:light;color:var(--text);background:var(--paper);font:15px/1.5 system-ui,sans-serif;position:fixed;inset:0;z-index:2147483646;overflow:auto;overscroll-behavior:contain;text-align:left}
+#shieldCenter[hidden]{display:none}
+@media(prefers-color-scheme:dark){#shieldCenter{--paper:#10151c;--card:#19212c;--edge:#343e4e;--text:#f5f2ee;--muted:#b0bac7;--accent:#ffa48c;--wash:#42251f;--ok:#89ddbe;color-scheme:dark}}
+.dark #shieldCenter{--paper:#10151c;--card:#19212c;--edge:#343e4e;--text:#f5f2ee;--muted:#b0bac7;--accent:#ffa48c;--wash:#42251f;--ok:#89ddbe;color-scheme:dark}
+#shieldCenter *{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
+#shieldCenter .shell{max-width:930px;margin:auto;padding:24px clamp(12px,4vw,32px) 90px}
+#shieldCenter .bar,#shieldCenter .action{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+#shieldCenter h1{font:600 clamp(28px,6vw,44px)/1.14 Georgia,serif;margin:8px 0 16px;letter-spacing:-.03em}
+#shieldCenter h2,#shieldCenter summary{font:650 17px system-ui;margin:0 0 12px}
+#shieldCenter summary{cursor:pointer;padding:4px 0}
+#shieldCenter small,#shieldCenter p{font-size:13px;color:var(--muted);margin:6px 0}
+#shieldCenter .brand31{letter-spacing:.15em;font:700 12px system-ui;color:var(--accent)}
+#shieldCenter .grid31{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;margin:16px 0}
+#shieldCenter section,#shieldCenter details{background:var(--card);padding:18px;border-radius:17px;border:1px solid var(--edge);margin:0}
+#shieldCenter .scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:8px;margin-top:15px}
+#shieldCenter .scores div{background:var(--card);padding:12px;border:1px solid var(--edge);border-radius:14px}
+#shieldCenter strong{display:block;font-size:22px;font-variant-numeric:tabular-nums;color:var(--ok)}
+#shieldCenter label{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:42px;border-top:1px solid var(--edge);font-weight:500}
+#shieldCenter button,#shieldCenter input,#shieldCenter textarea,#shieldCenter select{background:var(--card);color:var(--text);border:1px solid var(--edge);border-radius:11px;font:inherit;padding:9px;min-height:40px;max-width:100%;width:auto}
+#shieldCenter input[type=checkbox]{width:20px;min-height:20px;height:20px;accent-color:var(--accent)}
+#shieldCenter textarea,#shieldCenter input:not([type=checkbox]){display:block;width:100%;margin:8px 0;font:14px monospace}
+#shieldCenter button{font-size:14px;cursor:pointer;color:var(--accent);font-weight:600}
+#shieldCenter button:hover{background:var(--wash)}
+#shieldCenter button:disabled{opacity:.52;cursor:default}
+#shieldCenter #save31{background:var(--accent);color:var(--paper);padding-inline:20px}
+#shieldCenter .dock{position:sticky;bottom:0;background:var(--paper);border-top:1px solid var(--edge);padding:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+#shieldCenter output{flex:1;font-size:13px}
+#shieldCenter :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(prefers-reduced-motion:no-preference){#shieldCenter button{transition:background .16s ease}}

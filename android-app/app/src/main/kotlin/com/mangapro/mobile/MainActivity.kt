@@ -29,7 +29,14 @@ import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 
 class MainActivity : AppCompatActivity() {
-    private lateinit var webView: WebView
+    private var browser: WebView? = null
+    private val webView: WebView get() = checkNotNull(browser)
+    private fun ensureBrowser(){
+        if(browser!=null)return
+        browser=createBrowserWebView().apply { visibility=View.GONE }
+        layout.addView(webView,1)
+        syncDocumentStartShield()
+    }
     private lateinit var urlBar: EditText
     private lateinit var shieldBtn: Button
     private lateinit var shield: AdBlockEngine
@@ -64,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         shield = AdBlockEngine(this)
+        shield.config=ShieldConfig.read(prefs)
         shield.enabled = prefs.getBoolean("enabled", true)
         shield.proMode = prefs.getBoolean("pro", true)
         shield.fortress = shield.proMode && prefs.getBoolean("fortress", false)
@@ -135,8 +143,7 @@ class MainActivity : AppCompatActivity() {
         }
         bar.addView(homeBtn); bar.addView(urlBar); bar.addView(shieldBtn); bar.addView(translateBtn); bar.addView(settingsBtn)
 
-        webView = createBrowserWebView()
-        root.addView(bar); root.addView(webView)
+        root.addView(bar)
         engine = InkEngine(this, inkChrome(), ::onInkRequest)
         root.addView(engine.view)
         layout = root
@@ -153,7 +160,8 @@ class MainActivity : AppCompatActivity() {
                     shield.loadDomains()
                     shield.pageJs
                     shield.defuseJs
-                    if (shield.fortress) shield.fortressJs
+                    if (shield.config.native) ShieldIndex.available()
+                    if (shield.fortress && shield.config.legacy) shield.fortressJs
                 }.isSuccess
             }
             if (!loaded) toast("Filters unavailable. Browsing without protection.")
@@ -225,7 +233,7 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
                 if (u.scheme != "https" || u.userInfo != null || u.host.isNullOrBlank() || u.host.equals(InkEngine.HOST, true)) return true
-                if (request.isForMainFrame && request.method == "GET" && shield.strict(currentHost) &&
+                if (request.isForMainFrame && request.method == "GET" && shield.strict(currentHost) && !shield.config.off(currentHost,"navigation") &&
                     navigation.hold(
                         currentHost,
                         u.host.orEmpty().lowercase(),
@@ -256,6 +264,7 @@ class MainActivity : AppCompatActivity() {
                 captionJob?.cancel()
                 filtering?.cancel()
                 captureAllowed = false
+                shield.temporary=null
                 lastPage = url
                 currentHost = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull()
                 shield.compatible = currentHost?.let { prefs.getBoolean("compatible:$it", false) } == true
@@ -276,7 +285,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-                if (view !== webView || isDestroyed) return true
+                if (view !== browser || browser==null || isDestroyed) return true
                 val now = android.os.SystemClock.elapsedRealtime()
                 val retry = lastPage?.takeIf { webView.isShown && now - lastRecovery > 60000 && it.startsWith("https://") }
                 lastRecovery = now
@@ -296,6 +305,7 @@ class MainActivity : AppCompatActivity() {
         captureAllowed = false
         lastPage = null
         currentHost = null
+        shield.temporary=null
         shield.pausedHost = null
         shield.compatible = false
         navigation.reset()
@@ -303,9 +313,10 @@ class MainActivity : AppCompatActivity() {
         removeEarlyScripts()
         layout.removeView(webView)
         webView.destroy()
-        webView = createBrowserWebView().apply { visibility = View.GONE }
-        layout.addView(webView, 1)
-        syncDocumentStartShield()
+        shield.trim()
+        spareBitmap?.recycle()
+        spareBitmap=null
+        browser=null
     }
 
     private fun removeEarlyScripts() {
@@ -332,7 +343,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun syncDocumentStartShield() {
         removeEarlyScripts()
-        if (!shield.ready || !shield.enabled) return
+        if (browser==null || !shield.ready || !shield.enabled) return
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
 
         val paused = JSONArray(
@@ -344,18 +355,33 @@ class MainActivity : AppCompatActivity() {
                 .map { it.removePrefix("compatible:") }
         )
 
-        val fortress = if (shield.fortress) shield.fortressJs else ""
+        val cfg=shield.config
+        val popupOff=cfg.exceptions("popup")
+        val navOff=cfg.exceptions("navigation")
+        val visualOff=cfg.exceptions("cosmetic")
+        val fortress=if (!shield.fortress) "" else if(cfg.legacy)shield.fortressJs else shield.modernJs
+        val guard=if(shield.fortress && popupOff.length()>0)shield.navJs else ""
+        val profile=cfg.memory
         val baseScript = """
             (() => {
               if (window !== window.top || location.protocol !== 'https:') return;
               const h = location.hostname.toLowerCase();
               if (new Set($paused).has(h)) return;
+              const excluded=arr=>arr.some(site=>site===h||h.endsWith('.'+site));
+              const inkAndroidPolicy={memory:'$profile',sites:excluded($visualOff)?{[h]:{disabled:['cosmetic']}}:{}};
+              const allowPopup=excluded($popupOff);
               ${shield.pageJs}
               ;
-              if (!new Set($compat).has(h)) {
-                  $fortress
+              if (!new Set($compat).has(h) && !excluded($navOff)) {
+                  if(allowPopup){
+                      $guard
+                  }else{
+                      $fortress
+                  }
               }
-              ${shield.defuseJs}
+              if(!allowPopup){
+                  ${shield.defuseJs}
+              }
             })();
         """.trimIndent()
         runCatching { WebViewCompat.addDocumentStartJavaScript(webView, baseScript, setOf("*")) }
@@ -375,9 +401,12 @@ class MainActivity : AppCompatActivity() {
             val scripts = withContext(Dispatchers.Default) {
                 buildList {
                     if (!early) {
-                        add(shield.pageJs)
-                        if (shield.strict(host)) add(shield.fortressJs)
-                        add(shield.defuseJs)
+                        val cfg=shield.config
+                        val allowPopup=cfg.off(host,"popup")
+                        if(!cfg.off(host,"cosmetic"))add(shield.pageJs)
+                        if (shield.strict(host) && !cfg.off(host,"navigation"))
+                            add(if(cfg.legacy)shield.fortressJs else if(allowPopup)shield.navJs else shield.modernJs)
+                        if(!allowPopup)add(shield.defuseJs)
                     }
                     if (!scriptsEarly) add(shield.scriptletsFor(host))
                     add(shield.buildCosmeticPayloadJs(host))
@@ -427,6 +456,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var spareBitmap: Bitmap? = null
     private suspend fun crop(target: WebView, rect: JSONArray): String {
         require(target.isShown && !isFinishing && !isDestroyed)
         require(rect.length() == 4)
@@ -435,7 +465,14 @@ class MainActivity : AppCompatActivity() {
         val height = (b - t) * target.height
         require(width > 1 && height > 1)
         val scale = minOf(1.0, 1100 / width, 2500 / height)
-        val bitmap = Bitmap.createBitmap((width * scale).toInt(), (height * scale).toInt(), Bitmap.Config.ARGB_8888)
+        val w=(width*scale).toInt()
+        val h=(height*scale).toInt()
+        val old=spareBitmap
+        spareBitmap=null
+        val bitmap=if(old!=null && old.width==w && old.height==h)old else {
+            old?.recycle()
+            Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        }
         try {
             val canvas = Canvas(bitmap)
             canvas.scale(scale.toFloat(), scale.toFloat())
@@ -446,7 +483,12 @@ class MainActivity : AppCompatActivity() {
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
                 Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
             }
-        } finally { bitmap.recycle() }
+        } finally {
+            if(!isDestroyed && !shield.config.legacy && shield.config.memory!="eco" && bitmap.byteCount<=4194304 && spareBitmap==null){
+                bitmap.eraseColor(0)
+                spareBitmap=bitmap
+            }else bitmap.recycle()
+        }
     }
 
     private fun validJpeg(data: String): Boolean {
@@ -490,7 +532,7 @@ class MainActivity : AppCompatActivity() {
                 val manager = getSystemService(android.app.ActivityManager::class.java)
                 val memory = android.app.ActivityManager.MemoryInfo()
                 manager?.getMemoryInfo(memory)
-                val parallelism = if (!chapter && keyCount > 1 && manager != null && !manager.isLowRamDevice &&
+                val parallelism = if (shield.config.memory!="eco" && !chapter && keyCount > 1 && manager != null && !manager.isLowRamDevice &&
                     !memory.lowMemory && memory.availMem > 700L * 1024 * 1024 && manager.memoryClass >= 256
                 ) 2 else 1
                 var next = 0
@@ -635,7 +677,7 @@ class MainActivity : AppCompatActivity() {
                 ""
             }.lines().map { it.trim() }.filter(translator::validKey).distinct().take(32)
             keyCount = keys.size
-            engine.send(ink("boot").put("keys", JSONArray(keys)).put("language", language()).put("mode", modeName()))
+            engine.send(ink("boot").put("legacy",shield.config.legacy).put("memory",shield.config.memory).put("keys", JSONArray(keys)).put("language", language()).put("mode", modeName()))
         }
     }
 
@@ -645,15 +687,16 @@ class MainActivity : AppCompatActivity() {
         if (show) {
             if (home) batch?.cancel()
             captionJob?.cancel()
-            webView.onPause()
+            browser?.onPause()
             if (home) engine.send(ink("home").put("mode", modeName()).put("host", currentHost.orEmpty()))
         } else {
             if (engine.view.isShown) engine.send(ink("home"))
             webView.onResume()
         }
         engine.view.visibility = if (show) View.VISIBLE else View.GONE
-        webView.visibility = if (show) View.GONE else View.VISIBLE
-        bar.visibility = webView.visibility
+        browser?.visibility = if (show) View.GONE else View.VISIBLE
+        bar.visibility = if(show) View.GONE else View.VISIBLE
+        releaseLater()
     }
 
     private fun updateAppearance(dark: Boolean) {
@@ -672,6 +715,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun onInkRequest(data: JSONObject) {
         when (data.optString("action")) {
+            "shieldCenter" -> shieldControl(data)
+            "ready" -> {
+                val cfg=shield.config
+                if(!checkStarted && !cfg.legacy && cfg.prefs.optBoolean("auto") && shield.enabled &&
+                    System.currentTimeMillis()-prefs.getLong("lastPackCheck",0)>86400000L){
+                    checkStarted=true
+                    shieldControl(JSONObject().put("op","automatic"))
+                }
+            }
             "region" -> scope.launch {
                 val answer = ink("regionResult").put("id", data.optInt("id"))
                 try {
@@ -683,6 +735,7 @@ class MainActivity : AppCompatActivity() {
             "export" -> export(data)
             "resumeSite" -> if (currentHost != null) showInk(false)
             "rendererGone" -> {
+                centerOpen=false
                 batch?.cancel()
                 captionJob?.cancel()
                 chooser = null
@@ -840,6 +893,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadInput(raw: String) {
         val value = raw.trim()
         if (value.isEmpty() || value.length > 4096) return
+        if(centerOpen){centerOpen=false;engine.send(ink("shieldDismiss"))}
         if (!loaded) { queued = value; return }
         val url = when {
             value.startsWith("https://", true) -> "https://" + value.substring(8)
@@ -856,6 +910,7 @@ class MainActivity : AppCompatActivity() {
             toast("Use a valid HTTPS address"); return
         }
         navigation.reset()
+        ensureBrowser()
         showInk(false)
         urlBar.clearFocus()
         webView.requestFocus()
@@ -969,11 +1024,132 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private var releaseJob: Job? = null
+    private var centerOpen = false
+    private var checkStarted = false
+    private var packNonce: String? = null
+    private var diagnostics = ""
+    private val reportWriter = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val text=diagnostics
+        diagnostics=""
+        if(uri!=null && text.isNotEmpty()) scope.launch {
+            val saved=withContext(Dispatchers.IO){
+                runCatching { checkNotNull(contentResolver.openOutputStream(uri)).use { it.write(text.toByteArray()) } }.isSuccess
+            }
+            toast(if(saved) "Diagnostics saved" else "Could not save report")
+        }
+    }
+
+    private fun releaseLater(){
+        releaseJob?.cancel()
+        if(currentHost==null || !engine.view.isShown || shield.config.memory!="eco" || centerOpen)return
+        releaseJob=scope.launch {
+            delay(60000)
+            if(engine.view.isShown && !centerOpen && batch?.isActive!=true){
+                replaceBrowser()
+                engine.send(ink("home"))
+            }
+        }
+    }
+
+    private suspend fun showDashboard(message:String=""){
+        centerOpen=true
+        releaseJob?.cancel()
+        val cfg=shield.config
+        val data=cfg.data
+        val counters=if(currentHost==null) null else runCatching {
+            JSONArray(js("(()=>{const s=window.__inkFortress?.stats;return [window.__inkOverlayCount||0,(window.__inkBlockedPopups||0)+(s?.popups||0),s?.recovered||0]})()"))
+        }.getOrNull()
+        val stats=JSONObject().put("matches",shield.blocked.get()).put("redirects",navigation.held)
+            .put("overlays",counters?.optInt(0)).put("popups",counters?.optInt(1)).put("recovered",counters?.optInt(2))
+            .put("reasons",JSONArray().put("Session network blocks include host and path rules"))
+        val core=if(cfg.native && ShieldIndex.available()) "Rust + Kotlin" else "Kotlin"
+        val info=JSONObject().put("prefs",cfg.prefs).put("pack",cfg.pack).put("previous",data.optJSONObject("previous"))
+            .put("canRollback",data.has("previous")).put("history",data.optJSONArray("history"))
+            .put("host",currentHost.orEmpty()).put("mode",modeName()).put("native",core)
+            .put("temporary",shield.temporary!=null).put("version",cfg.pack.optLong("version"))
+            .put("message",message).put("stats",stats).put("filters",shield.filterCount())
+            .put("memory","App PSS " + android.os.Debug.getPss()/1024 + " MiB, excluding renderer · " + shield.hits.get() + " cache hits")
+        engine.send(ink("shieldView").put("data",info))
+    }
+
+    private fun shieldControl(m:JSONObject){
+        scope.launch {
+            val op=m.optString("op")
+            val cfg=shield.config
+            val data=JSONObject(cfg.data.toString())
+            try {
+                when(op){
+                    "close" -> {centerOpen=false;releaseLater();return@launch}
+                    "report" -> {
+                        diagnostics=m.getString("text").take(8192)
+                        reportWriter.launch("shield-diagnostics.json")
+                        return@launch
+                    }
+                    "status" -> {showDashboard();return@launch}
+                    "temporary" -> {
+                        check(m.optString("host")==currentHost && !cfg.legacy && shield.enabled)
+                        shield.temporary=if(m.optBoolean("clear")) null else currentHost
+                        showDashboard("Network setting applied until navigation")
+                        return@launch
+                    }
+                    "update","automatic" -> {
+                        val feed=cfg.prefs.getString("feed")
+                        check(!cfg.legacy && feed.isNotEmpty())
+                        val nonce=java.util.UUID.randomUUID().toString()
+                        packNonce=nonce
+                        prefs.edit().putLong("lastPackCheck",System.currentTimeMillis()).apply()
+                        val body=withContext(Dispatchers.IO){ShieldConfig.download(feed)}
+                        if(cfg!==shield.config || nonce!=packNonce)return@launch
+                        engine.send(ink("shieldVerified").put("nonce",nonce).put("raw",body)
+                            .put("prefs",cfg.prefs).put("previous",cfg.pack))
+                        return@launch
+                    }
+                    "invalid" -> {if(packNonce==m.optString("nonce")) packNonce=null;return@launch}
+                    "save" -> {
+                        val next=m.getJSONObject("prefs")
+                        if(next.optString("pin")!=cfg.prefs.optString("pin")){
+                            data.remove("previous")
+                            data.put("pack",m.getJSONObject("pack"))
+                        }
+                        data.put("prefs",next)
+                    }
+                    "rollback","verified" -> {
+                        if(op=="verified")check(packNonce==m.optString("nonce"))
+                        val next=if(op=="rollback")data.getJSONObject("previous") else m.getJSONObject("pack")
+                        data.put("previous",cfg.pack).put("pack",next)
+                        val history=data.optJSONArray("history") ?: JSONArray()
+                        history.put(JSONObject().put("op",op).put("at",System.currentTimeMillis()).put("version",next.optLong("version")))
+                        if(history.length()>10)history.remove(0)
+                        data.put("history",history)
+                    }
+                    else -> return@launch
+                }
+                packNonce=null
+                data.put("hosts",m.getJSONArray("hosts")).put("allow",m.getJSONArray("allow"))
+                val next=ShieldConfig(data)
+                check(data.toString().length<1500000)
+                prefs.edit().putString("shield31Backup",cfg.data.toString()).putString("shield31",data.toString()).apply()
+                shield.config=next
+                shield.trim()
+                shield.temporary=null
+                syncDocumentStartShield()
+                if(op=="save"){
+                    if(currentHost!=null)webView.reload()
+                    if(next.memory!=cfg.memory || next.legacy!=cfg.legacy)bootInk()
+                }
+                if(centerOpen)showDashboard("Settings applied")
+            } catch(_: Exception){
+                if(centerOpen)engine.send(ink("shieldError").put("message","Update or setting unavailable. Check your source and try again."))
+            }
+        }
+    }
+
     private fun chooseShield() {
         val host = currentHost
         val id = epoch
         scope.launch {
-            val numbers = runCatching {
+            val numbers = if(browser==null)null else runCatching {
                 JSONArray(js("(()=>{const s=window.__inkFortress?.stats;return [window.__inkOverlayCount||0,(window.__inkBlockedPopups||0)+(s?.popups||0),s?.redirects||0,s?.recovered||0]})()"))
             }.getOrNull()
             if (id != epoch || isFinishing) return@launch
@@ -1001,7 +1177,8 @@ class MainActivity : AppCompatActivity() {
                 visibility = if (host == null) View.GONE else View.VISIBLE
             }
             box.addView(compatible)
-            AlertDialog.Builder(this@MainActivity).setTitle("Shield 3.0")
+            AlertDialog.Builder(this@MainActivity).setTitle(if(shield.config.legacy)"Shield 3.0" else "Shield 3.1")
+                .setNeutralButton("Dashboard") { _, _ -> showInk(true,true);shieldControl(JSONObject().put("op","status")) }
                 .setView(ScrollView(this@MainActivity).apply { addView(box) })
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Apply") { _, _ ->
@@ -1045,7 +1222,7 @@ class MainActivity : AppCompatActivity() {
         }
         box.addView(keyInput); box.addView(langInput); box.addView(clear); box.addView(pause)
         box.addView(TextView(this).apply {
-            text = if (shield.ready) "Shield 3.0 · Filters " +
+            text = if (shield.ready) "Shield · Filters " +
                 assets.open("shield/version.txt").bufferedReader().use { it.readText() } else "Filters unavailable"
         })
         AlertDialog.Builder(this)
@@ -1070,7 +1247,7 @@ class MainActivity : AppCompatActivity() {
                             prefs.edit().putBoolean("paused:$host", pause.isChecked).apply()
                             shield.pausedHost = if (pause.isChecked) host else null
                             syncDocumentStartShield()
-                            if (currentHost == host) webView.reload()
+                            if (currentHost == host) browser?.reload()
                         }
                         batch?.cancel()
                         captionJob?.cancel()
@@ -1084,6 +1261,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun back() {
+        if (centerOpen && engine.view.isShown) { engine.view.evaluateJavascript("document.getElementById(\"close31\")?.click()",null);return }
         if (engine.view.isShown) {
             engine.view.evaluateJavascript("window.inkBack?.()") {
                 if (it != "true" && !isDestroyed) {
@@ -1095,8 +1273,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_BACKGROUND && ::webView.isInitialized) {
-            webView.clearCache(false)
+        if(::shield.isInitialized)shield.trim()
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            browser?.clearCache(false)
+            spareBitmap?.recycle();spareBitmap=null
         }
     }
 
@@ -1113,7 +1293,8 @@ class MainActivity : AppCompatActivity() {
         chooser = null
         removeEarlyScripts()
         engine.destroy()
-        webView.destroy()
+        spareBitmap?.recycle()
+        browser?.destroy()
         super.onDestroy()
     }
 }

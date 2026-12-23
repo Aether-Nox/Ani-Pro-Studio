@@ -22,5 +22,7 @@ if (process.argv.includes('--dry-run')) {
     'pro/meta.json'];
   for (const path of paths) copyFileSync(staging+'/'+path,'shield/'+path+'.partial');
   for (const path of paths) renameSync('shield/'+path+'.partial','shield/'+path);
+  run('index-shield.cjs',[],false);
+  run('android-ink.mjs',[],false);
   run('build-android-kotlin.mjs',[],false);
 }

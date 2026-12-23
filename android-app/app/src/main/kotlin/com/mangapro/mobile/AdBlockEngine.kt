@@ -13,14 +13,31 @@ class AdBlockEngine(private val context: Context) {
     fun strict(host: String?) = active(host) && fortress && !compatible
     val blocked = java.util.concurrent.atomic.AtomicLong()
     val fortressJs by lazy { readAssetText("shield/sites.js") + "\n" + readAssetText("shield/fortress.js") }
-    private val brave by lazy { FilterIndex(readAssetBytes("shield/brave.txt")) }
-    private fun supplemental(domain: String): Boolean {
-        var part = domain
-        while (part.contains('.')) {
-            if (part in brave) return true
-            part = part.substringAfter('.')
+    @Volatile internal var config = ShieldConfig(JSONObject())
+    @Volatile var temporary: String? = null
+    private val brave by lazy { DomainMatcher { readAssetBytes("shield/brave.txt") } }
+    val modernJs by lazy { readAssetText("shield/sites.js") + "\n" + readAssetText("shield/fortress31.js") }
+    val navJs by lazy { readAssetText("shield/sites.js") + "\n" + readAssetText("shield/navigation.js") }
+    private val decisions = object: LinkedHashMap<String,Int>(128,0.75f,true) {}
+    fun trim() { synchronized(decisions) { decisions.clear() } }
+    val cacheSize get() = synchronized(decisions) { decisions.size }
+    val hits = java.util.concurrent.atomic.AtomicLong()
+    private fun match(host:String, cfg:ShieldConfig): Int {
+        val pro=proMode
+        val key=pro.toString()+":"+host
+        if(!cfg.legacy) synchronized(decisions){
+            decisions[key]?.let { hits.incrementAndGet(); return it }
         }
-        return false
+        var result=cfg.decision(host)
+        if(result==0 && (if(pro) filters else standard).matches(host,cfg.native)) result=1
+        if(!cfg.legacy) synchronized(decisions){
+            if(config===cfg){
+                decisions[key]=result
+                val max=when(cfg.memory){"eco"->128;"performance"->2048;else->512}
+                if(decisions.size>max)decisions.remove(decisions.keys.first())
+            }
+        }
+        return result
     }
 
     @Volatile var enabled: Boolean = true
@@ -28,15 +45,14 @@ class AdBlockEngine(private val context: Context) {
     @Volatile var pausedHost: String? = null
     @Volatile var ready = false
         private set
-    private val filters by lazy {
-        val domains = FilterIndex(readAssetBytes("shield/domains.txt"))
-        check(domains.size > 50000)
-        NetworkFilters(domains, FilterIndex(readAssetBytes("shield/scoped.tsv")))
-    }
-    private val standard by lazy {
-        val domains = FilterIndex(readAssetBytes("shield/standard.txt"))
-        check(domains.size > 20000)
-        NetworkFilters(domains)
+    private val filters by lazy { DomainMatcher { readAssetBytes("shield/domains.txt").also { check(it.size>50000) } } }
+    private val standard by lazy { DomainMatcher { readAssetBytes("shield/standard.txt").also { check(it.size>50000) } } }
+    private val scoped by lazy { NetworkFilters(FilterIndex(byteArrayOf()),FilterIndex(readAssetBytes("shield/scoped.tsv"))) }
+    fun filterCount():Int {
+        if(!enabled || !ready)return 0
+        (if(proMode)filters else standard).warm(config.native)
+        if(fortress)brave.warm(config.native)
+        return (if(proMode)filters else standard).count + if(fortress && !compatible)brave.count else 0
     }
     private lateinit var hosts: FilterIndex
     fun active(page: String?) = ready && enabled && !page.isNullOrBlank() && page != pausedHost
@@ -55,7 +71,7 @@ class AdBlockEngine(private val context: Context) {
     private val scriptletTemplate by lazy { readAssetText("shield/scriptlets.js") }
     private val scriptletArgs by lazy { FilterIndex(readAssetBytes("shield/scriptlet-args.json"), true) }
     fun scriptletsFor(host: String): String {
-        if (!proMode || !hasScriptlets(host)) return ""
+        if (!proMode || config.off(host,"scriptlets") || !hasScriptlets(host)) return ""
         val entries = JSONObject()
         var h = host
         while (h.contains('.')) {
@@ -82,14 +98,15 @@ class AdBlockEngine(private val context: Context) {
         hosts = FilterIndex(readAssetBytes("shield/hosts.txt"))
         check(hosts.size > 0)
         if (enabled) {
-            if (proMode) filters else standard
-            if (fortress) brave
+            (if(proMode)filters else standard).warm(config.native)
+            if (fortress) brave.warm(config.native)
         }
         ready = true
     }
 
     fun intercept(url: String, pageHost: String?, destination: String): WebResourceResponse? {
-        if (!active(pageHost)) return null
+        if (!active(pageHost) || temporary==pageHost) return null
+        val cfg=config
         val uri = Uri.parse(url)
         val host = uri.host?.lowercase() ?: return null
         val page = pageHost.orEmpty().lowercase()
@@ -104,6 +121,8 @@ class AdBlockEngine(private val context: Context) {
         }
         val firstParty = host == page || host.endsWith(".$page") || page.endsWith(".$host")
 
+        val action=if(firstParty) 0 else match(host,cfg)
+        if(action<0)return null
         // 1. Bait stubs (priority over blocks): third-party Google/DoubleClick + first-party generic baits
         val thirdPartyBait = type == "script" && (
             (host == "pagead2.googlesyndication.com" && path.endsWith("/adsbygoogle.js")) ||
@@ -127,10 +146,10 @@ class AdBlockEngine(private val context: Context) {
         }
 
         // 3. Third-party domain/scoped lists + Fortress Brave supplemental hosts
-        val net = if (proMode) filters else standard
+
         val target = path + (uri.encodedQuery?.let { "?" + it.lowercase() } ?: "")
-        if (!net.matches(host, page, target, type) &&
-            !(strict(pageHost) && (type == "script" || type == "xmlhttprequest" || type == "ping") && supplemental(host))
+        if (action==0 && !(proMode && scoped.matches(host,page,target,type)) &&
+            !(strict(pageHost) && !cfg.off(page,"brave") && (type == "script" || type == "xmlhttprequest" || type == "ping") && brave.matches(host,cfg.native))
         ) return null
         blocked.incrementAndGet()
         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
@@ -144,14 +163,14 @@ class AdBlockEngine(private val context: Context) {
         val proc = JSONArray()
         for (i in 0..(parts.size - 2).coerceAtLeast(0)) {
             val d = parts.subList(i, parts.size).joinToString(".")
-            val row = cosmeticIndex.values(d).firstOrNull()?.let { JSONArray(it) }
+            val row = if(config.off(host,"cosmetic")) null else cosmeticIndex.values(d).firstOrNull()?.let { JSONArray(it) }
             row?.optJSONArray(0)?.let { arr ->
                 for (j in 0 until arr.length()) selectors.add(arr.getString(j))
             }
             row?.optJSONArray(1)?.let { arr ->
                 for (j in 0 until arr.length()) styles.add(arr.getString(j))
             }
-            proceduralByDomain.values(d).firstOrNull()?.let { JSONArray(it) }?.let { arr ->
+            if(!config.off(host,"procedural")) proceduralByDomain.values(d).firstOrNull()?.let { JSONArray(it) }?.let { arr ->
                 for (j in 0 until arr.length()) proc.put(arr.get(j))
             }
         }

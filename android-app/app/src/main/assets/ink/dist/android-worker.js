@@ -56,7 +56,7 @@ onmessage=({data:m})=>{
     if(m.boot) {
       if(configured)return;
       configured=true;
-      Object.assign(prefs,m.prefs,{imported_api_keys:{gemini:m.keys},concurrency_limit:2});
+      Object.assign(prefs,m.prefs,{imported_api_keys:{gemini:m.keys},concurrency_limit:m.prefs?.shieldMemory==='eco'?1:2});
       wasm=m.wasm||{};
       loadV18();
       if(!self.mp18Ready)throw Error('v18 worker unavailable');
@@ -748,7 +748,7 @@ async function acquireMangaKey(keys,savedCount,tried,job,batch){
   }
 }
 // Budget for decoded RGBA pixels, not a hard cap on total browser memory.
-const MAX_DECODED_BYTES = 48 * 1024 * 1024;
+const MAX_DECODED_BYTES = ({eco:16,balanced:32}[prefs.shieldMemory]||48) * 1024 * 1024;
 let decodedBytes = 0;
 async function reserveDecoded(bytes, job) {
   if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > MAX_DECODED_BYTES) throw new Error("Image exceeds decoded memory budget.");

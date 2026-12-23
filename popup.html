@@ -21,7 +21,7 @@
     <div id="ink-status" role="status"></div>
   </div>
   <section id="shield" aria-label="Ad blocking">
-    <div><strong><svg width="15" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3.5 5.5v6c0 5.2 5 9 8.5 10.5 3.5-1.5 8.5-5.3 8.5-10.5v-6Z"/><path d="m8 12 2.5 2.5L16 9"/></svg>Shield 3.0</strong><small>Checking…</small></div>
+    <div><strong><svg width="15" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3.5 5.5v6c0 5.2 5 9 8.5 10.5 3.5-1.5 8.5-5.3 8.5-10.5v-6Z"/><path d="m8 12 2.5 2.5L16 9"/></svg>Shield 3.1</strong><small>Checking…</small></div>
     <button type="button" id="shield-toggle" disabled aria-label="Block ads on websites" aria-pressed="false">Off</button>
     <button type="button" id="shield-pause" hidden>Pause &amp; reload</button>
     <div id="shield-modes" role="group" aria-label="Ad blocker engine">
@@ -29,6 +29,7 @@
       <button type="button" data-shield-mode="pro" aria-pressed="false" title="EasyList, EasyPrivacy, uAssets and mobile filters">Pro</button>
       <button type="button" data-shield-mode="fortress" aria-pressed="false" title="Pro plus stricter navigation and Brave domain filters">Fortress</button>
     </div>
+    <button id="shield-center" type="button">Shield settings &amp; diagnostics →</button>
     <details id="shield-details" hidden><summary>Protection dashboard</summary>
       <p id="shield-stats"></p><button type="button" id="shield-profile" hidden></button>
       <button type="button" id="shield-restore" hidden>Go back after redirect</button>

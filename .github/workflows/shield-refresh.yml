@@ -22,7 +22,7 @@ jobs:
           export CHROMIUM_PATH="$(command -v google-chrome)"
           npm run compile:shield
           node scripts/build-android-kotlin.mjs --check
-          node --test tests/shield-comprehensive.test.cjs
+          node --test tests/shield-comprehensive.test.cjs tests/shield31.test.cjs
           git diff --stat -- shield android-app/app/src/main/assets/shield
       - name: Save the reviewable filter snapshot
         uses: actions/upload-artifact@v7
@@ -30,6 +30,5 @@ jobs:
           name: Shield-filter-candidate
           retention-days: 7
           path: |
-            shield/domains.json
-            shield/pro
+            shield/
             android-app/app/src/main/assets/shield

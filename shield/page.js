@@ -3,6 +3,16 @@
   if (globalThis.__inkPageShield) return;
 
   globalThis.__inkOverlayCount = 0;
+  let muted=false,pace=160;
+  // Keep the isolated teardown channel even when visual filtering is disabled.
+  function configure(p){
+    if(!p||p.legacy)return;
+    pace=({eco:380,performance:95})[p.memory]||160;
+    if(Object.entries(p.sites||{}).some(([h,s])=>(location.hostname===h||location.hostname.endsWith('.'+h))&&s.disabled.includes('cosmetic'))){
+      muted=true;observer.disconnect();style.remove();clearTimeout(timer);
+      for(const el of hidden)el.removeAttribute('data-ink-screen-ad');
+    }
+  }
   const style = document.createElement('style');
   style.textContent = [
     // Major ad networks, slots, banners & native ad widgets
@@ -169,7 +179,7 @@
   }
 
   function schedule() {
-    if (!timer && !document.hidden) timer = setTimeout(scan, 160);
+    if (!muted && !timer && !document.hidden) timer = setTimeout(scan, pace);
   }
 
   const observer = new MutationObserver((records) => {
@@ -200,6 +210,7 @@
       if (typeof dest === 'string' && dest.startsWith(location.origin + '/'))
         chrome.runtime.sendMessage({ action: 'inkClick', dest:dest.split(/[?#]/)[0] }).catch(() => { });
     }
+    if(muted)return;
     if (e.target instanceof Element) inspectOverlay(e.target);
     if (e.target?.closest?.('[data-ink-screen-ad]')) {
       e.stopImmediatePropagation();
@@ -245,6 +256,12 @@
     reply?.({ ok: true });
   }
 
+  if(typeof inkAndroidPolicy!=='undefined')configure(inkAndroidPolicy);
+  else globalThis.chrome?.storage?.local?.get('inkShield').then(x=>configure(x.inkShield?.prefs)).catch(()=>{});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){observer.disconnect();clearTimeout(timer);timer=0;pending.clear()}
+    else if(!muted){observer.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class']});schedule()}
+  },opts);
   globalThis.__inkPageShield = true;
   globalThis.chrome?.runtime?.onMessage?.addListener(stop);
   schedule();

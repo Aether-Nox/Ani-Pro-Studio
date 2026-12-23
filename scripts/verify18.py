@@ -39,7 +39,7 @@ def verify(tag, expected_hash=None):
                         if not target.startswith(('https:', '#')):
                             assert target in expected, target
         manifest = json.loads(z.read('manifest.json'))
-        assert manifest['version'] == (tag or '18.2.5')
+        assert manifest['version'] == (tag or '18.2.6')
         print(manifest['version'], len(members), 'files verified', fingerprint)
     return expected, manifest
 
@@ -91,6 +91,8 @@ assert set(files) - set(prior) == set(models) | set(gpu) | redirects | {
     'shield/defuse.js','shield/noop.js','shield/pro/hosts.json','shield/pro/cosmetic-runner.js',
     'shield/pro/meta.json','shield/pro/cosmetics.json','shield/pro/procedural.json','shield/pro/scriptlets.js',
     'shield/pro/rulesets/easylist.json','shield/pro/rulesets/easyprivacy.json','shield/pro/rulesets/ublock.json','shield/pro/rulesets/annoyances_mobile.json',
+    *{f'shield/idx/{i}.dat' for i in range(64)},
+    *{'shield/'+n for n in ['policy.js','center.js','center.css','control.html','indexed.js','runtime.js','regional.js','index.wasm','fortress31.js','navigation.js']},
     'shield/sites.js','shield/fortress.js','shield/brave.json','shield/BRAVE-LICENSE.txt','shield/worker.js','shield/page.js','shield/menu.js','shield/domains.json','shield/NOTICE.txt',
     'dist/arc3-content.js','dist/arc-content.js','dist/arc-audio.js','dist/live18-pcm.js','gpu.html','gpu.css','dist/gpu-settings.js','dist/gpu18.mjs','dist/voices18.mjs',
     'dist/tri.js', 'dist/core18.js', 'dist/v18-worker.js', 'dist/v18-content.js',

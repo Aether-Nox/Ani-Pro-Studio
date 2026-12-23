@@ -3,7 +3,7 @@
 
 /**
  * ============================================================================
- * Manga Pro Shield 3.0 — Master Security, Ad-Blocking & Platform QA Suite
+ * Manga Pro Shield 3.1 — Master Security, Ad-Blocking & Platform QA Suite
  * ============================================================================
  *
  * Comprehensive, sandboxed developer QA and defensive verification harness for:
@@ -51,7 +51,7 @@ const ROOT = fs.existsSync(path.join(__dirname, 'manifest.json'))
   : path.resolve(__dirname, '..');
 
 const IS_WIN = process.platform === 'win32';
-const SUITE_VERSION = '3.0.1-master-qa';
+const SUITE_VERSION = '3.1.0-master-qa';
 
 // ----------------------------------------------------------------------------
 // 1.1 CLI Argument Parsing & Configuration
@@ -67,7 +67,7 @@ function parseArgs(argv) {
     stressRounds: Number(process.env.SHIELD_STRESS_ROUNDS || 25),
     chromePath: process.env.CHROME_PATH || '',
     bravePath: process.env.BRAVE_PATH || '',
-    apkPath: path.join(ROOT, 'release', 'android', 'Manga-Pro-Shield-3.0.apk'),
+    apkPath: path.join(ROOT, 'release', 'android', 'Manga-Pro-Shield-3.1.apk'),
     emulatorHeadless: true,
     keepEmulator: false,
     bootEmulator: false,
@@ -181,7 +181,7 @@ function parseArgs(argv) {
 
 function printUsage() {
   console.log(`
-Manga Pro Shield 3.0 — Master Security & Ad-Block Verification Suite (${SUITE_VERSION})
+Manga Pro Shield 3.1 — Master Security & Ad-Block Verification Suite (${SUITE_VERSION})
 
 Usage:
   node tests/shield-master-suite.cjs [suites...] [options...]
@@ -211,7 +211,7 @@ Options:
   --out-dir <path>      Output directory for .md and .txt reports (default: reports/shield-audit)
   --chrome-path <path>  Override Chrome executable path
   --brave-path <path>   Override Brave executable path
-  --apk <path>          Override APK path (default: release/android/Manga-Pro-Shield-3.0.apk)
+  --apk <path>          Override APK path (default: release/android/Manga-Pro-Shield-3.1.apk)
   --timeout <ms>        Playwright default timeout in ms (default: 12000)
   --verbose             Print detailed per-test logs live to stdout
   --help                Show this help text
@@ -653,7 +653,8 @@ async function runDesktopStaticAudit(report) {
   }, () => {
     const files = [
       'shield/worker.js', 'shield/page.js', 'shield/defuse.js',
-      'shield/fortress.js', 'shield/noop.js', 'shield/menu.js',
+      'shield/fortress.js', 'shield/fortress31.js', 'shield/navigation.js', 'shield/noop.js', 'shield/menu.js',
+      'shield/center.js','shield/policy.js','shield/runtime.js',
       'shield/pro/cosmetic-runner.js'
     ];
     let totalLines = 0;
@@ -865,7 +866,7 @@ async function runDesktopStaticAudit(report) {
   await report.runTest({
     suite: 'Desktop-Static',
     category: 'Mobile Archive Integrity',
-    name: 'Mobile ZIP/CRX3 archive excludes ONNX models, drops tabCapture/offscreen & includes Shield 3.0',
+    name: 'Mobile ZIP/CRX3 archive excludes ONNX models, drops tabCapture/offscreen & includes Shield 3.1',
     severity: 'MEDIUM'
   }, async () => {
     const zipPath = path.join(ROOT, 'release/mobile/Manga-Pro-Mobile.zip');
@@ -1043,6 +1044,11 @@ async function runAndroidStaticAudit(report, env, opts) {
     // Verify no unexpected binaries inside android-app/app/src
     const srcFiles = walkFiles(path.join(ROOT, 'android-app/app/src'));
     for (const f of srcFiles) {
+      const pin=require('../scripts/shield-native.json')[path.relative(ROOT,f).split(path.sep).join('/')];
+      if(pin){
+        require('node:assert/strict').equal(require('node:crypto').createHash('sha256').update(fs.readFileSync(f)).digest('hex'),pin);
+        continue;
+      }
       if (['manga_core.wasm', 'strip_scan.wasm'].includes(path.basename(f)) &&
           f.includes(path.join('assets', 'ink', 'dist'))) continue;
       Assert.notMatch(f, /\.(onnx|wasm|so|apk|dex|jar|exe|bat|sh)$/i, `Unexpected binary in android-app/app/src: ${f}`);
@@ -1079,7 +1085,13 @@ async function runAndroidStaticAudit(report, env, opts) {
     const names = Object.keys(zip.files);
     Assert.ok(!names.some(n => n.includes('..') || n.startsWith('/')), 'APK contains unsafe path entry');
     Assert.ok(!names.some(n => /\.onnx$/i.test(n)), 'APK must not bundle ONNX models');
-    Assert.ok(!names.some(n => n.startsWith('lib/') && n.endsWith('.so')), 'APK should not contain unexpected native .so libs');
+    const pins = require('../scripts/shield-native.json');
+    const libraries = names.filter(n => n.endsWith('.so'));
+    Assert.equal(libraries.length, Object.keys(pins).length, 'Expected one pinned index for each ABI');
+    for (const lib of libraries) {
+      const expected=pins[lib.replace(/^lib\//,'android-app/app/src/main/jniLibs/')];
+      Assert.equal(sha256Hex(await zip.file(lib).async('nodebuffer')),expected,'Unexpected library bytes '+lib);
+    }
 
     // Byte-for-byte parity for all assets/shield/* and assets/ink/*
     const mismatches = [];
@@ -1323,8 +1335,9 @@ async function runIsolatedUnitSuite(report) {
     Assert.deepEqual(sCompat.state.compatible, ['reader.example']);
     const fortScript = h.registeredScripts.get('ink-fortress');
     Assert.ok(fortScript.excludeMatches.includes('*://*.reader.example/*'), 'Compatibility host excluded from ink-fortress');
-    const braveRule = [...h.dynamicRules.values()].find(r => r.action.type === 'block');
-    Assert.ok(braveRule.condition.excludedInitiatorDomains.includes('reader.example'), 'Compatibility host excluded from Brave DNR chunks');
+    const braveRules = [...h.dynamicRules.values()].filter(r => r.action.type==='block' && r.condition.requestDomains?.length);
+    Assert.equal(braveRules.reduce((sum,r)=>sum+r.condition.requestDomains.length,0),sFort.state.braveHosts);
+    Assert.ok(braveRules.every(r=>r.condition.excludedInitiatorDomains?.includes('reader.example')), 'Compatibility host excluded from every Brave DNR chunk');
 
     // Pause adds max-priority allowAllRequests
     const sPause = await h.sendPopup({ op: 'pause', host: 'reader.example', tabId: 1 });
@@ -2007,6 +2020,7 @@ function prepareDisposableExtension(braveSampleHost) {
     ['#proc-rmclass-target', [['text', 'class target'], ['rmClass', 'ad-blur-lock']]]
   ];
   fs.writeFileSync(procPath, JSON.stringify(proc));
+    require('../scripts/index-shield.cjs')(path.join(dir,'shield'));
 
   // Grant host_permissions in disposable test copy so headless Chromium skips interactive prompts
   const mfPath = path.join(dir, 'manifest.json');
@@ -3376,11 +3390,11 @@ async function runAndroidEmulatorSuite(report, env, opts) {
       return `All ${rejectedPayloads.length} forbidden URI/intent vectors safely rejected`;
     });
 
-    // 3. Open Wikipedia via Share Intent & Cycle Every Shield 3.0 Mode (Off -> Std -> Pro -> Fortress -> Pro Compat)
+    // 3. Open Wikipedia via Share Intent & Cycle Every Shield 3.1 Mode (Off -> Std -> Pro -> Fortress -> Pro Compat)
     await report.runTest({
       suite: 'Android-Emulator',
-      category: 'APK Shield 3.0 Modes',
-      name: 'Cycle Off, Standard, Pro, Fortress & per-site Pro compatibility in live APK Shield 3.0 dialog',
+      category: 'APK Shield 3.1 Modes',
+      name: 'Cycle Off, Standard, Pro, Fortress & per-site Pro compatibility in live APK Shield 3.1 dialog',
       severity: 'HIGH'
     }, async () => {
       execAdb(env, serial, [
@@ -3400,12 +3414,12 @@ async function runAndroidEmulatorSuite(report, env, opts) {
 
         const xml2 = dumpUiXml(env, serial, PKG);
         const radio = findNodeBounds(xml2, a => (a.text || '').startsWith(radioPrefix));
-        Assert.ok(radio, `Radio option "${radioPrefix}" not found in Shield 3.0 dialog`);
+        Assert.ok(radio, `Radio option "${radioPrefix}" not found in Shield 3.1 dialog`);
         tapNode(env, serial, radio);
         await new Promise(r => setTimeout(r, 500));
 
         const applyBtn = findNodeBounds(xml2, a => /^apply$/i.test(a.text || ''));
-        Assert.ok(applyBtn, 'Apply button not found in Shield 3.0 dialog');
+        Assert.ok(applyBtn, 'Apply button not found in Shield 3.1 dialog');
         tapNode(env, serial, applyBtn);
         await new Promise(r => setTimeout(r, 2500));
 
@@ -3511,7 +3525,7 @@ function renderMarkdownReport(report) {
   const push = (...xs) => lines.push(...xs);
 
   push(
-    `# Manga Pro Shield 3.0 — Master Security, Ad-Blocking & Platform QA Report`,
+    `# Manga Pro Shield 3.1 — Master Security, Ad-Blocking & Platform QA Report`,
     '',
     `- **Generated:** ${report.finishedAt.toISOString()}`,
     `- **Suite Version:** ${SUITE_VERSION}`,
@@ -3809,7 +3823,7 @@ async function main() {
   const report = new AuditReport(env, opts, plan);
 
   console.log('==============================================================================');
-  console.log(` Manga Pro Shield 3.0 — Master Security & Ad-Block Suite (${SUITE_VERSION})`);
+  console.log(` Manga Pro Shield 3.1 — Master Security & Ad-Block Suite (${SUITE_VERSION})`);
   console.log(` Repo: ${ROOT} (commit ${env.gitCommit}${env.gitDirty ? ' dirty' : ''})`);
   console.log('==============================================================================');
 

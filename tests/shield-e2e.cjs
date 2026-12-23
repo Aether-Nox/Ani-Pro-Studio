@@ -14,10 +14,11 @@ const server = http.createServer((req, res) => {
   const host = (req.headers.host || '').split(':')[0];
   const port = server.address().port;
 
+  if (req.url.startsWith('/tab-fixture')) {res.writeHead(200,{'Content-Type':'text/html'});return res.end('<main>Reader</main>')}
   if (req.url === '/benchmark') {
     res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'});
     return res.end('<!doctype html><style>article{height:400px}body{margin:0}</style><body><main>' +
-      '<article><div class="feed-card"><span class="badge">Normal chapter</span></div></article>'.repeat(250) +
+      '<article><div class="feed-card"><span class="badge">Normal chapter</span></div></article>'.repeat(Number(process.env.SHIELD_PANELS||250)) +
       '</main><aside id="churn"></aside></body>');
   }
   if (req.url.startsWith('/review')) {
@@ -128,6 +129,7 @@ const server = http.createServer((req, res) => {
       ['#proc-remove-me', [['text', 'remove this junk'], ['remove']]]
     ];
     fs.writeFileSync(procPath, JSON.stringify(proc));
+    require('../scripts/index-shield.cjs')(path.join(dir,'shield'));
 
     // Grant host permissions in disposable copy so headless Chromium skips OS prompts
     const mfPath = path.join(dir, 'manifest.json');
@@ -322,8 +324,9 @@ const server = http.createServer((req, res) => {
     // =========================================================================
     // TEST 4: PAUSE / RESUME / TEARDOWN
     // =========================================================================
+    const until=Date.now()+Number(process.env.SHIELD_ENDURANCE_MS||0);
     const rounds = Number(process.env.SHIELD_STRESS_ROUNDS || 5);
-    for (let i=0; i<rounds; i++) {
+    for (let i=0; i<rounds||Date.now()<until; i++) {
       await page.evaluate(()=> {
         const chunk=document.createElement('section');
         chunk.innerHTML='<div class="feed-card"><span class="badge">Promoted Sponsor</span></div>'.repeat(100);
@@ -402,6 +405,57 @@ const server = http.createServer((req, res) => {
     await page.waitForFunction(()=>!window.__inkFortress&&window.__inkMainShield);
     await cmd({op:'profile'});
     await page.waitForFunction(()=>window.__inkFortress);
+    const dashboardTab=await popup.evaluate(async()=> (await chrome.tabs.query({active:true,currentWindow:true}))[0].id);
+    const center=await ctx.newPage();
+    await center.goto(base+'shield/control.html?tab='+dashboardTab);
+    const changeProfile=async(legacy)=>{
+      await center.selectOption('#legacy31',String(legacy));
+      await center.click('#save31');
+      await center.waitForFunction(v=>document.querySelector('output').textContent==='Settings applied' && document.querySelector('#summary31').textContent.startsWith(v?'3.0':'3.1'),legacy);
+    };
+    await center.waitForFunction(()=>document.querySelector('#host31').textContent==='reader.test');
+    assert(await worker.evaluate(()=>Shield31.info().miss>0 && Shield31.info().buckets>0),'WASM path must be active');
+    for(const width of [320,393,768,1366]){
+      await center.setViewportSize({width,height:760});
+      assert(await center.evaluate(()=>shieldCenter.scrollWidth<=shieldCenter.clientWidth));
+    }
+    await center.selectOption('#memory31','eco');
+    await center.fill('#custom31','ads.custom.test');
+    await center.uncheck('#setting-popup');
+    await changeProfile(0);
+    const config=()=>worker.evaluate(async()=>({scripts:(await chrome.scripting.getRegisteredContentScripts()).map(s=>s.id),
+      custom:(await chrome.declarativeNetRequest.getDynamicRules()).some(r=>r.condition.requestDomains?.includes('ads.custom.test'))}));
+    assert((await config()).scripts.includes('ink-navigation'));
+    assert((await config()).custom);
+    await center.click('#temp31');
+    await center.waitForFunction(()=>document.querySelector('#temp31').textContent.startsWith('Resume'));
+    await changeProfile(1);
+    assert(!(await config()).custom);
+    assert.equal(await worker.evaluate(async()=> (await chrome.declarativeNetRequest.getSessionRules()).length),0);
+    await changeProfile(0);
+    assert((await config()).custom);
+    await center.check('#setting-popup');
+    await center.fill('#custom31','');
+    await changeProfile(0);
+    if(process.env.SHIELD_TABS==='100'){
+      const tabs=await popup.evaluate(async url=>{
+        const ids=[];
+        for(let i=0;i<100;i++)ids.push((await chrome.tabs.create({active:false,url:new URL('/tab-fixture?test-tab='+i,url).href})).id);
+        return ids;
+      },url);
+      try{
+        await center.waitForFunction(async ids=>{
+          const states=await Promise.all(ids.map(id=>chrome.tabs.get(id)));
+          return states.every(t=>t.status==='complete');
+        },tabs,{timeout:90000});
+        assert.equal((await cmd({op:'mode',mode:'pro'})).state.mode,'pro');
+        assert.equal((await cmd({op:'mode',mode:'fortress'})).state.mode,'fortress');
+        console.log('100 concurrent local reader tabs and two mode switches passed');
+      }finally{await popup.evaluate(ids=>chrome.tabs.remove(ids),tabs)}
+    }
+    await center.close();
+    await page.bringToFront();
+    console.log('Shield 3.1 dashboard, site exception, temporary rules, responsive layout and fallback passed');
     console.log('Fortress reverse popunder, same-site trap, blank window, delayed popup, dashboard and compatibility passed');
     await page.goto(url);
     await cmd({op:'mode',mode:'standard',enable:true});
@@ -455,7 +509,7 @@ const server = http.createServer((req, res) => {
         await page.waitForTimeout(450);
         await session.send('HeapProfiler.collectGarbage');
         const after=await metrics();
-        assert.equal(result.visiblePanels,250);
+        assert.equal(result.visiblePanels,Number(process.env.SHIELD_PANELS||250));
         console.log('Benchmark',mode,JSON.stringify({...result,heapKiB:Math.round(after.JSHeapUsedSize/1024),
           deltaKiB:Math.round((after.JSHeapUsedSize-before.JSHeapUsedSize)/1024),
           scriptMs:Math.round((after.ScriptDuration-before.ScriptDuration)*1000),

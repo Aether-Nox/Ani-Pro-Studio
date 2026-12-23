@@ -1,0 +1,6 @@
+
+shield/idx/*.dat binary
+*.so binary
+*.wasm binary
+android-app/app/src/main/assets/** text=auto eol=lf
+android-app/app/src/main/assets/**/*.wasm binary

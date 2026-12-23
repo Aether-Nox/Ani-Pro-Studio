@@ -12,7 +12,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = System.getenv("MP_VERSION_CODE")?.toIntOrNull() ?: 2
-        versionName = "18.2.5"
+        versionName = "18.2.6"
     }
     signingConfigs {
         if (!releaseStore.isNullOrBlank()) {

@@ -37,7 +37,7 @@ function Get-ShieldMemory {
     if ($renderer.Count -gt 1) { Invoke-ShieldAdb shell dumpsys meminfo $renderer[1] | Select-String 'TOTAL PSS' }
 }
 $logStart = (Invoke-ShieldAdb shell date '+%s.000').Trim()
-$apk = Join-Path (Split-Path -Parent $PSScriptRoot) 'release/android/Manga-Pro-Shield-3.0.apk'
+$apk = Join-Path (Split-Path -Parent $PSScriptRoot) 'release/android/Manga-Pro-Shield-3.1.apk'
 Invoke-ShieldAdb install -r $apk
 Invoke-ShieldAdb shell am start -W -S -n "$package/.MainActivity"
 Start-Sleep -Seconds 5

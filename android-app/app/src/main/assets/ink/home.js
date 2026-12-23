@@ -51,7 +51,7 @@
   addEventListener('inkSettings',e=>{
     paint();
     language=e.detail.language||'English';
-    $('shieldState').textContent='Shield 3.0 · '+e.detail.mode;
+    $('shieldState').textContent='Shield '+(window.shieldLegacy?'3.0':'3.1')+' · '+e.detail.mode;
   });
   for(const k of ['inkDetail','inkArc']){
     chrome.storage.local.get(k).then(d=>$(k).checked=k==='inkArc'?d[k]!==false:d[k]===true);
@@ -177,7 +177,7 @@
       $('returnSite').hidden=!m.host;
       $('returnSite').textContent='Return to '+(m.host||'');
     }
-    if(m.mode)$('shieldState').textContent='Shield 3.0 · '+m.mode;
+    if(m.mode)$('shieldState').textContent='Shield '+(window.shieldLegacy?'3.0':'3.1')+' · '+m.mode;
     if(m.action==='address')$('address').value=m.text;
     if(m.action==='home')home();
     if(m.action==='bookmark')pin(m.url);

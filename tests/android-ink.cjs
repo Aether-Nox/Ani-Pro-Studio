@@ -57,6 +57,13 @@ const server=http.createServer((req,res)=>{
     await p.waitForFunction(()=>out.some(m=>['ready','failed'].includes(m.action)));
     console.log(await p.locator('#notice').textContent());
     assert(await p.evaluate(()=>inkAndroid.ready));
+    await p.evaluate(()=>port.postMessage(JSON.stringify({action:'shieldView',data:{prefs:ShieldPolicy.normalize(),mode:'Pro',stats:{},host:'reader.example',native:'Kotlin',pack:ShieldPolicy.empty()}})));
+    await p.locator('#shieldCenter').waitFor();
+    await p.selectOption('#memory31','eco');
+    await p.fill('#custom31','ads.example');
+    await p.click('#save31');
+    await p.waitForFunction(()=>out.some(m=>m.op==='save'&&m.prefs.memory==='eco'&&m.hosts.includes('ads.example')));
+    await p.click('#close31');
     assert(!await p.evaluate(()=>JSON.stringify(localStorage).includes('A'.repeat(36))));
     await p.locator('#theme').click();
     await p.locator('#theme').click();

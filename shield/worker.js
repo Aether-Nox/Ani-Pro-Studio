@@ -1,8 +1,13 @@
 // shield/worker.js — Dual-engine controller: Standard (dynamic) & Pro (static DNR + @adguard/scriptlets)
 (() => {
+  if(typeof importScripts==='function')importScripts(...['policy','runtime','regional'].map(f=>chrome.runtime.getURL('shield/'+f+'.js')));
+  const policy=globalThis.ShieldPolicy, fast=globalThis.Shield31;
+  let indexFailure=false;
+  const disabled=(state,key)=>policy?policy.exclusions(state.prefs,key):[];
+  const matchList=hosts=>hosts.map(h=>'*://*.'+h+'/*');
   const matches = ['http://*/*', 'https://*/*'];
   const PRO_RULESETS = ['pro_easylist', 'pro_easyprivacy', 'pro_ublock', 'pro_annoyances'];
-  const scriptIds = ['ink-fortress', 'ink-main-shield', 'ink-page-shield', 'ink-pro-scriptlets', 'ink-pro-cosmetics'];
+  const scriptIds = ['ink-navigation','ink-fortress', 'ink-main-shield', 'ink-page-shield', 'ink-pro-scriptlets', 'ink-pro-cosmetics'];
   const base = 31000;
   const maxRules = 5000;
   const dnr = chrome.declarativeNetRequest, script = chrome.scripting;
@@ -40,6 +45,7 @@
   const read = async () => {
     const { inkShield } = await chrome.storage.local.get('inkShield');
     return {
+      prefs:policy?(()=>{try{return policy.normalize(inkShield?.prefs)}catch{return policy.normalize({legacy:true})}})():{legacy:true},
       on: inkShield?.on === true,
       mode: ['pro', 'fortress'].includes(inkShield?.mode) ? inkShield.mode : 'standard',
       compatible: inkShield?.compatible || [],
@@ -86,7 +92,14 @@
     return false;
   }
 
-  async function apply(state, prior) {
+  async function apply(state, prior, extra={}) {
+    const modern=!state.prefs.legacy;
+    indexFailure=false;
+    if(modern || prior.prefs.legacy!==state.prefs.legacy) cosmeticsPromise=null;
+    if(fast && (state.prefs.memory!==prior.prefs.memory || !state.on || !modern)) fast.reset(state.prefs.memory);
+    const off=k=>disabled(state,k);
+    const noPopup=off('popup'), noNavigation=off('navigation');
+    const excludedFor=(base,key)=>[...new Set([...base,...matchList(off(key))])];
     const registered = await script.getRegisteredContentScripts({ ids: scriptIds });
     const old = (await dnr.getDynamicRules()).filter(owned);
     const removeRuleIds = old.map(r => r.id), addRules = [];
@@ -105,8 +118,8 @@
         state.lists = await plan(meta, previous);
         if (!state.lists.includes('pro_easylist')) throw Error('Insufficient static rule capacity');
         domainsIndex = await loadDomains();
-        const data = await loadCosmetics();
-        if (!domainsIndex.size || !Object.keys(data.byDomain).length || !Object.keys(data.procedural).length) throw Error('Missing cosmetic filters');
+        const data = modern ? null : await loadCosmetics();
+        if (!domainsIndex.size || (data && (!Object.keys(data.byDomain).length || !Object.keys(data.procedural).length))) throw Error('Missing cosmetic filters');
         state.version = meta.version;
         state.count = state.lists.reduce((n, id) => n + size(meta, id), 0);
         if (state.lists.length < PRO_RULESETS.length) state.health = 'Limited capacity · ' + state.lists.length + '/4 lists';
@@ -179,7 +192,7 @@
 
       if (state.mode === 'fortress') {
         const { hosts } = await (await fetch(chrome.runtime.getURL('shield/brave.json'))).json();
-        const exceptions = [...new Set([...paused, ...state.compatible])];
+        const exceptions = [...new Set([...paused, ...state.compatible,...off("brave")])];
 
         for (let i = 0; i < hosts.length; i += 500) {
           const condition = { requestDomains: hosts.slice(i, i + 500), resourceTypes: ['script', 'xmlhttprequest', 'ping'] };
@@ -190,6 +203,16 @@
         state.braveHosts=hosts.length;
       }
 
+      if(modern){
+        const pack=extra.shieldPack || (await chrome.storage.local.get('shieldPack')).shieldPack || policy.empty();
+        const {hosts,allow}=policy.lists(state.prefs,pack,ShieldRegions[state.prefs.region]);
+        for(const [list,type,priority] of [[hosts,'block',3],[allow,'allow',4]]){
+          for(let i=0;i<list.length;i+=500)addRule({priority,action:{type},condition:{
+            requestDomains:list.slice(i,i+500),resourceTypes:['script','image','sub_frame','xmlhttprequest','media','ping','websocket','other'],
+            domainType:'thirdParty',...(paused.length?{excludedInitiatorDomains:paused}:{})
+          }});
+        }
+      }
       // Shared across Standard, Pro & Fortress: self-hosted ad paths & generic bait scripts.
       // Scoped to firstParty when Pro static rulesets are active so static surrogates stay untouched.
       const pathScope = usePro ? { domainType: 'firstParty' } : {};
@@ -226,17 +249,21 @@
         world: 'ISOLATED', allFrames: false, persistAcrossSessions: true, excludeMatches
       },
       ...(state.mode === 'fortress' ? [{
-        id: 'ink-fortress', matches, js: ['shield/sites.js','shield/fortress.js'], runAt: 'document_start', world: 'MAIN',
-        allFrames: false, persistAcrossSessions: true, excludeMatches: [...new Set([...excludeMatches, ...state.compatible.map(h => '*://*.' + h + '/*')])]
+        id: 'ink-fortress', matches, js: ['shield/sites.js',modern?'shield/fortress31.js':'shield/fortress.js'], runAt: 'document_start', world: 'MAIN',
+        allFrames: false, persistAcrossSessions: true, excludeMatches: [...new Set([...excludeMatches, ...matchList([...state.compatible,...noPopup,...noNavigation])])]
       }] : []),
+      ...(state.mode==='fortress' && noPopup.length?[{
+        id:'ink-navigation',matches:matchList(noPopup),js:['shield/sites.js','shield/navigation.js'],runAt:'document_start',
+        world:'MAIN',allFrames:false,persistAcrossSessions:true,excludeMatches:[...new Set([...excludeMatches,...matchList([...state.compatible,...noNavigation])])]
+      }]:[]),
       {
         id: 'ink-main-shield', matches, js: ['shield/defuse.js'], runAt: 'document_start',
-        world: 'MAIN', allFrames: false, persistAcrossSessions: true, excludeMatches
+        world: 'MAIN', allFrames: false, persistAcrossSessions: true, excludeMatches:excludedFor(excludeMatches,'popup')
       },
       ...(usePro ? [
         {
-          id: 'ink-pro-scriptlets', matches: [...domainsIndex].map(h => '*://*.' + h + '/*'), js: ['shield/pro/scriptlets.js'], runAt: 'document_start',
-          world: 'MAIN', allFrames: false, persistAcrossSessions: true, excludeMatches
+          id: 'ink-pro-scriptlets', matches: [...domainsIndex].map(h => '*://*.' + h + '/*'), js: [modern?'shield/indexed.js':'shield/pro/scriptlets.js'], runAt: 'document_start',
+          world: 'MAIN', allFrames: false, persistAcrossSessions: true, excludeMatches:excludedFor(excludeMatches,'scriptlets')
         },
         {
           id: 'ink-pro-cosmetics', matches, js: ['shield/pro/cosmetic-runner.js'], runAt: 'document_start',
@@ -249,16 +276,28 @@
       try { await syncStaticRulesets(state.lists); }
       catch (err) {
         if (!usePro) throw err;
-        const fallback = await apply({ ...state, mode: 'standard' }, prior);
+        const fallback = await apply({ ...state, mode: 'standard' }, prior,extra);
         fallback.health = 'Standard fallback · Pro lists could not be enabled';
         await chrome.storage.local.set({ inkShield: fallback });
         return fallback;
       }
-      await dnr.updateDynamicRules({ removeRuleIds, addRules });
-      if (registered.length) await script.unregisterContentScripts({ ids: registered.map(r => r.id) });
-      if (specs.length) await script.registerContentScripts(specs);
+      // Leave unchanged rules installed and replace only changed IDs atomically.
+      const previousRules=new Map(old.map(r=>[r.id,r]));
+      const changed=addRules.filter(r=>JSON.stringify(r)!==JSON.stringify(previousRules.get(r.id)));
+      const unchanged=new Set(addRules.filter(r=>!changed.includes(r)).map(r=>r.id));
+      const removed=removeRuleIds.filter(id=>!unchanged.has(id));
+      if(removed.length||changed.length)await dnr.updateDynamicRules({removeRuleIds:removed,addRules:changed});
+      const sameSpec=(a,b)=>a && b && ['id','runAt','world','allFrames','persistAcrossSessions','js','matches','excludeMatches'].every(k=>
+        JSON.stringify(a[k]??(k==='excludeMatches'?[]:undefined))===JSON.stringify(b[k]??(k==='excludeMatches'?[]:undefined)));
+      // Register the two MAIN-world scripts together whenever either changes.
+      const reorder=specs.some(b=>b.world==='MAIN'&&!sameSpec(registered.find(a=>a.id===b.id),b)) ||
+        registered.some(a=>a.world==='MAIN'&&!specs.some(b=>a.id===b.id));
+      const modified=specs.filter(b=>reorder&&b.world==="MAIN"||!sameSpec(registered.find(a=>a.id===b.id),b));
+      const remove=registered.filter(a=>reorder&&a.world==="MAIN"||!sameSpec(a,specs.find(b=>b.id===a.id)));
+      if(remove.length)await script.unregisterContentScripts({ids:remove.map(r=>r.id)});
+      if(modified.length)await script.registerContentScripts(modified);
       state.dynamicRuleCount = addRules.length;
-      await chrome.storage.local.set({ inkShield: state });
+      await chrome.storage.local.set({ inkShield: state,...extra });
     } catch (e) {
       await syncStaticRulesets(previous);
       await dnr.updateDynamicRules({
@@ -271,8 +310,9 @@
       throw e;
     }
 
+    if(!state.on && policy)await clearTemporary().catch(()=>{});
     gestures.clear(); children.clear(); recoveries.clear();
-    if (usePro) void loadCosmetics();
+    if (usePro && !modern) void loadCosmetics();
 
     const tabs = (await chrome.tabs.query({})).filter(t => t.id && !t.discarded);
     // Finish each tab's cleanup before injecting its replacement. Bound startup work on large sessions.
@@ -281,6 +321,8 @@
       const skip = !state.on || !host || excluded(host, paused);
 
       const switching =
+        prior.prefs.legacy!==state.prefs.legacy || prior.prefs.memory!==state.prefs.memory ||
+        policy?.names.some(k=>excluded(host,disabled(prior,k))!==excluded(host,off(k))) ||
         prior.mode !== state.mode ||
         strict(prior, host) !== strict(state, host);
 
@@ -296,14 +338,14 @@
         !skip &&
         (!prior.on || switching || excluded(host, prior.paused))
       ) {
-        const mainFiles = ['shield/defuse.js'];
+        const mainFiles = excluded(host,noPopup)?[]:['shield/defuse.js'];
 
         if (strict(state, host)) {
-          mainFiles.unshift('shield/sites.js','shield/fortress.js');
+          mainFiles.unshift('shield/sites.js',!modern?'shield/fortress.js':excluded(host,noPopup)?'shield/navigation.js':'shield/fortress31.js');
         }
 
-        if (usePro && covered(host, domainsIndex)) {
-          mainFiles.push('shield/pro/scriptlets.js');
+        if (usePro && !excluded(host,off('scriptlets')) && covered(host, domainsIndex)) {
+          mainFiles.push(modern?'shield/indexed.js':'shield/pro/scriptlets.js');
         }
 
         const isoFiles = usePro
@@ -318,7 +360,7 @@
           injectImmediately: true
         }).catch(() => { });
 
-        // Then inject MAIN-world protections.
+        if(!mainFiles.length)return;
         await script.executeScript({
           target: { tabId: t.id },
           files: mainFiles,
@@ -335,7 +377,7 @@
   // Ephemeral correlation only. Never persist browsing URLs or act on a page-supplied tab ID.
   const gestures = new Map(), children = new Map(), recoveries = new Map();
   const strict = (state, h) => state.on && state.mode === 'fortress' && h &&
-    !excluded(h, state.paused) && !excluded(h, state.compatible);
+    !excluded(h, state.paused) && !excluded(h, state.compatible) && !excluded(h,disabled(state,'navigation'));
   const recent = (item, ms = 6000) => item && Date.now() - item.at < ms;
   function remember(map, id, data) {
     for (const [key, r] of map) if (!recent(r, 60000)) map.delete(key);
@@ -381,10 +423,10 @@
   chrome.tabs.onRemoved?.addListener(id => {
     children.delete(id); gestures.delete(id); recoveries.delete(id);
   });
-  async function dashboard(state, id) {
+  async function dashboard(state, id, background=false) {
     const tab = id && await chrome.tabs.get(id).catch(() => null);
     const host = hostOf(tab?.url), r = recoveries.get(id);
-    if (!tab?.active || !host || !state.on) return {};
+    if ((!background && !tab?.active) || !host || !state.on) return {};
     const out = { hops: recent(r, 60000) ? r.hops : 0, compatible: excluded(host, state.compatible), canRestore: !!(recent(r, 60000) && r.other === host && strict(state, r.site)) };
     if (excluded(host, state.paused)) return out;
     const target = { tabId: id };
@@ -400,6 +442,7 @@
     try {
       const matches = await dnr.getMatchedRules({ tabId: id });
       out.matches = matches.rulesMatchedInfo.length;
+      out.reasons=[...new Set(matches.rulesMatchedInfo.map(x=>x.rule?.rulesetId).filter(Boolean))].slice(0,6);
     } catch { }
     return out;
   }
@@ -429,6 +472,18 @@
       (async () => {
         const st = await read();
         if (!st.on || st.mode === 'standard' || excluded(m.host, st.paused)) return { css: '', procedural: [] };
+        if(!st.prefs.legacy){
+          const selectors=[],styles=[],proc=[];
+          const labels=m.host.toLowerCase().split('.');
+          try{
+            for(let i=0;i<labels.length-1;i++){
+              const [c,s,p]=await fast.read(labels.slice(i).join('.'),st.prefs.memory);
+              selectors.push(...c);styles.push(...s);proc.push(...p);
+            }
+            return {css:excluded(m.host,disabled(st,'cosmetic'))?'':selectors.map(q=>q+'{display:none!important}').join('\n')+styles.join('\n'),
+              procedural:excluded(m.host,disabled(st,'procedural'))?[]:proc};
+          }catch{indexFailure=true;fast.reset(st.prefs.memory)}
+        }
         const { byDomain, styles, procedural } = await loadCosmetics();
         const parts = m.host.toLowerCase().split('.');
         const selectors = [], styleRules = [], procRules = [];
@@ -439,11 +494,14 @@
           if (procedural[d]) procRules.push(...procedural[d]);
         }
         const css = (selectors.length ? selectors.join('{display:none!important}\n') + '{display:none!important}\n' : '') + styleRules.join('\n');
-        return { css, procedural: procRules };
+        return { css:excluded(m.host,disabled(st,'cosmetic'))?'':css, procedural:excluded(m.host,disabled(st,'procedural'))?[]:procRules };
       })().then(reply, () => reply({ css: '', procedural: [] }));
       return true;
     }
 
+    if(policy && m?.action==='shieldCenter' && s.url?.split('?')[0]===chrome.runtime.getURL('shield/control.html')){
+      change(()=>control(m)).then(reply,e=>reply({error:e.message}));return true;
+    }
     if (m?.action !== 'inkShield' || s.url !== chrome.runtime.getURL('popup.html')) return;
     change(async () => {
       if (!available()) throw Error('This browser lacks extension filtering support.');
@@ -477,6 +535,63 @@
     return true;
   });
 
+  const temporaryTabs=new Set();
+  const tempId=id=>base+maxRules+id;
+  async function control(m){
+    const prior=await read();
+    let {shieldPack:pack=policy.empty(),previousPack,packHistory:history=[],lastChecked=0}=await chrome.storage.local.get(['shieldPack','previousPack','packHistory','lastChecked']);
+    let prefs=prior.prefs,extra={},state=prior;
+    const tab=Number.isInteger(m.tabId)?await chrome.tabs.get(m.tabId).catch(()=>null):null;
+    const host=hostOf(tab?.url);
+    if(m.op==='save'){
+      prefs=policy.normalize(m.prefs);
+      if(prefs.pin!==prior.prefs.pin){
+        pack=policy.empty();extra={shieldPack:pack,previousPack:null,lastChecked:0};previousPack=null;lastChecked=0;
+      }
+    }else if(m.op==='temporary'){
+      if(!host||host!==m.host||!prior.on||prefs.legacy)throw Error('Open the dashboard from an active website.');
+      const id=tempId(tab.id);
+      if(m.clear)temporaryTabs.delete(tab.id);else temporaryTabs.add(tab.id);
+      await dnr.updateSessionRules({removeRuleIds:[id],addRules:m.clear?[]:[{
+        id,priority:2147483646,action:{type:'allow'},condition:{tabIds:[tab.id],initiatorDomains:[host],
+        resourceTypes:['script','image','sub_frame','xmlhttprequest','media','ping','websocket','other']}
+      }]});
+    }else if(m.op==='update'||m.op==='rollback'){
+      if(prefs.legacy)throw Error('Select Shield 3.1 first.');
+      if(m.op==='update'&&!prefs.feed)throw Error('Configure a trusted update source first.');
+      const next=m.op==='rollback'?previousPack:await fast.update(prefs,pack);
+      if(!next)throw Error('No previous version.');
+      previousPack=pack;pack=next;lastChecked=Date.now();
+      history=[{version:pack.version,at:lastChecked,op:m.op},...history].slice(0,10);
+      extra={shieldPack:pack,previousPack,packHistory:history,lastChecked};
+    }
+    if(['save','update','rollback'].includes(m.op)){
+      state=await apply({...prior,prefs},prior,extra);
+      if(!state.on||prefs.legacy)await clearTemporary();
+    }
+    if(m.automatic)return {};
+    const rules=await dnr.getSessionRules().catch(()=>[]);
+    const d=await dashboard(state,m.tabId,true);
+    return {message:m.op==="status"?"Settings loaded":"Settings applied",prefs,host,mode:state.on?state.mode:'Off',stats:d,health:state.health,version:pack.version,history,
+      filters:state.count,canRollback:!!previousPack,temporary:rules.some(r=>r.id===tempId(m.tabId)),cache:fast.info(),native:prefs.legacy?'Browser DNR + original filters':indexFailure?'Index unavailable · original filters':'Browser DNR + Rust WebAssembly'};
+  }
+  async function clearTemporary(id){
+    if(!dnr?.getSessionRules)return;
+    const rules=await dnr.getSessionRules();
+    const removeRuleIds=rules.filter(r=>r.condition?.tabIds?.length===1 && r.id===tempId(r.condition.tabIds[0]) && (id===undefined||r.id===tempId(id))).map(r=>r.id);
+    if(removeRuleIds.length)await dnr.updateSessionRules({removeRuleIds});
+  }
+  chrome.tabs.onRemoved?.addListener(id=>{if(policy && temporaryTabs.delete(id))void clearTemporary(id).catch(()=>{})});
+  async function checkUpdates(){
+    const {prefs,on}=await read();
+    if(!policy||!on||prefs.legacy||!prefs.auto||!prefs.feed||!await hasAccess())return;
+    const {lastChecked=0}=await chrome.storage.local.get('lastChecked');
+    if(Date.now()-lastChecked<86400000)return;
+    await chrome.storage.local.set({lastChecked:Date.now()});
+    await control({op:'update',automatic:true});
+  }
+  if(policy)chrome.runtime.onStartup?.addListener(()=>change(checkUpdates).catch(()=>{}));
+
   function reconcile(update = false) {
     if (!available()) return;
 
@@ -502,6 +617,7 @@
       }
 
       const expectedScripts = scriptIds.filter(id =>
+        id==='ink-navigation' ? prior.mode==='fortress' && disabled(prior,'popup').length>0 :
         id==='ink-fortress' ? prior.mode==='fortress' :
         !id.startsWith('ink-pro-') || prior.mode!=='standard');
 
@@ -517,7 +633,7 @@
         ? ownedRules.length === 0
         : ownedRules.length !== prior.dynamicRuleCount ||
           ownedRules.some(r=>r.id!==base+maxRules-1 && r.id>=base+prior.dynamicRuleCount) ||
-          (prior.mode==='fortress' && ownedRules.reduce((n,r)=>n+(r.condition?.requestDomains?.length && r.action.type==='block' ? r.condition.requestDomains.length:0),0)!==prior.braveHosts);
+          (prior.mode==='fortress' && ownedRules.reduce((n,r)=>n+(r.condition?.requestDomains?.length && r.priority===1 && r.action.type==='block' ? r.condition.requestDomains.length:0),0)!==prior.braveHosts);
 
       const invalid =
         registered.length !== expectedScripts.length ||

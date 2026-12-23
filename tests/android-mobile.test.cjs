@@ -64,7 +64,12 @@ test('Android Kotlin project: structure, compact size, and strict zero-malware s
 
   // 1. Zero AI models, zero native .so/.exe/.apk binaries hidden inside project
   for (const f of files) {
-    if (['manga_core.wasm','strip_scan.wasm'].includes(path.basename(f)) &&
+    const pin=require('../scripts/shield-native.json')[path.relative(ROOT,f).split(path.sep).join('/')];
+      if(pin){
+        require('node:assert/strict').equal(require('node:crypto').createHash('sha256').update(fs.readFileSync(f)).digest('hex'),pin);
+        continue;
+      }
+      if (['manga_core.wasm','strip_scan.wasm'].includes(path.basename(f)) &&
         path.dirname(f)===path.join(androidDir,'app/src/main/assets/ink/dist')) {
       assert.deepEqual(fs.readFileSync(f),fs.readFileSync(path.join(ROOT,'dist',path.basename(f))));
       continue;
@@ -129,7 +134,7 @@ test('Shield 3 APK assets match source, with no bridge or debug signing fallback
   assert.match(activity,/epoch == id/);
   assert.doesNotMatch(fs.readFileSync(path.join(root,'build.gradle.kts'),'utf8'),/getByName\("debug"\)/);
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT,'scripts/build-android-kotlin.mjs'),'utf8'),/rmSync/);
-  const apk=path.join(ROOT,'release/android/Manga-Pro-Shield-3.0.apk');
+  const apk=path.join(ROOT,'release/android/Manga-Pro-Shield-3.1.apk');
   if(!fs.existsSync(apk))return t.skip('Build signed APK first');
   const bytes=fs.readFileSync(apk);
   const sum = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
@@ -165,7 +170,7 @@ test('Android Ink keeps the website out of the trusted v18 message channel',()=>
   assert.doesNotMatch(kt('GeminiTranslator'),/HttpURLConnection|generateContent/);
   const worker=fs.readFileSync(path.join(src,'assets/ink/dist/android-worker.js'),'utf8');
   assert.match(worker,/globalThis.mp18Ready=true/);
-  assert.match(worker,/MAX_DECODED_BYTES = 48/);
+  assert.match(worker,/MAX_DECODED_BYTES = .*eco:16,balanced:32.*48/);
   assert.match(worker,/MAX_PARALLEL_PANELS=2/);
   assert.doesNotMatch(worker,/importScripts\(|AIza[0-9A-Za-z_-]{30,}/);
 });

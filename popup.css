@@ -141,3 +141,5 @@ body.ink[data-ink-scheme=dark]{
 #shield-details summary{cursor:pointer;color:var(--muted)}
 #shield-stats{margin:5px 0 8px;overflow-wrap:anywhere}
 .ink #shield-details button{font-size:12px}
+
+.ink #shield #shield-center{flex:1 0 100%;border:none;text-align:left;font-size:12px;color:var(--muted);background:transparent;padding:5px 0}

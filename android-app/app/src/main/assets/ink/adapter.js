@@ -33,8 +33,13 @@
     for(const complete of pending.values())complete({error:'Engine restarted'});
     pending.clear();
   }
-  function boot(keys){
+  function boot(keys,defer=false){
     stop();
+    if(defer){
+      worker=null;booted=true;
+      send({action:'ready'});report('Add a Gemini key in Settings to translate.');
+      return;
+    }
     worker=new Worker('dist/android-worker.js');
     ready=new Promise((resolve,reject)=>{
       worker.onerror=()=>reject(Error('Could not start v18'));
@@ -59,6 +64,7 @@
     });
   }
   async function request(request,url=chapter){
+    if(!worker&&booted)boot([]);
     if(!worker)return {error:'Open the v18 workspace first.'};
     await ready;
     if(request?.action!=='mp18')return {error:'Unavailable in this workspace'};
@@ -83,13 +89,16 @@
       worker.postMessage({id:key,request,url});
     });
   }
-  const runtime={id,getManifest:()=>({version:'18.2.5'}),getURL:p=>new URL(p,appOrigin+'/').href,
+  const runtime={id,getManifest:()=>({version:'18.2.6'}),getURL:p=>new URL(p,appOrigin+'/').href,
     onMessage:incoming,sendMessage:request,connect({name}){
+      if(!worker&&booted)boot([]);
+      const active=worker;
+      const afterReady=m=>ready?.then(()=>{if(active===worker)active.postMessage(m)},()=>{});
       const token=++serial;
-      const port={onMessage:channel(),onDisconnect:channel(),postMessage:data=>worker.postMessage({port:token,data}),
-        disconnect(){ports.delete(token);worker.postMessage({port:token,close:true})}};
+      const port={onMessage:channel(),onDisconnect:channel(),postMessage:data=>afterReady({port:token,data}),
+        disconnect(){ports.delete(token);afterReady({port:token,close:true})}};
       ports.set(token,port);
-      worker.postMessage({open:name,url:chapter,port:token});
+      afterReady({open:name,url:chapter,port:token});
       return port;
     }};
   Object.assign(window.chrome ||= {},{runtime,storage:{local,onChanged:changed}});
@@ -135,7 +144,9 @@
         m=JSON.parse(data);
         if(m.action==='boot'){
           booted=false;
-          boot(m.keys||[]);
+          window.shieldLegacy=!!m.legacy;
+          prefs.shieldMemory=m.memory||'balanced';
+          boot(m.keys||[],!m.legacy&&!m.keys?.length&&prefs.shieldMemory!=='performance');
           window.dispatchEvent(new CustomEvent('inkSettings',{detail:{language:m.language,mode:m.mode}}));
         }else if(m.action==='track'){
           translateTrack(m);

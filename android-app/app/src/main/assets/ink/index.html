@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Manga Pro · Ink</title><link rel="stylesheet" href="home.css"></head>
+<title>Manga Pro · Ink</title><link rel="stylesheet" href="home.css"><link rel="stylesheet" href="center.css"></head>
 <body>
 <main id="home">
 <header><div class="brand"><img src="icons/ink128.png" alt="" width="34" height="34"><strong>Manga Pro</strong>
@@ -9,7 +9,8 @@
 <section class="sheet">
 <form id="search"><label for="address"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="6"/><path d="m13 13 6 6"/></svg></label>
 <input id="address" type="search" autocapitalize="off" enterkeyhint="search" autocomplete="off" placeholder="Find a manga or open a website" required><button aria-label="Go">→</button></form>
-<div class="line"><button id="shieldState">Shield 3.0</button><button id="settings">Settings</button></div>
+<div class="line"><button id="shieldState">Shield 3.1</button><button id="settings">Settings</button></div>
+<button id="launch31">Shield settings &amp; diagnostics →</button>
 <button id="returnSite" hidden></button>
 <div class="tiles"><button id="comic"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Open chapter<em>Images or CBZ</em></button>
 <button id="movie"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M5 16h6m2 0h6M5 12h10"/></svg>Subtitles<em>Video &amp; captions</em></button></div>
@@ -30,4 +31,25 @@
 <input hidden type="file" id="media" accept="video/*"><input hidden type="file" id="captions" accept=".srt,.vtt">
 <script src="adapter.js"></script><script src="vendor/jszip.min.js"></script><script src="dist/core18.js"></script>
 <script src="dist/advanced_renderer.js"></script><script src="dist/v18-content.js"></script><script src="dist/ink-hud.js"></script><script src="exports.js"></script><script src="home.js"></script>
-</body></html>
+<div id="shieldCenter" hidden>
+<div class="shell"><div class="bar"><span class="brand31">INK  /  CONTROL CENTER</span><button id="close31">Close</button></div><h1>Shield</h1><div id="summary31"></div><div class="scores"></div><p id="reason31"></p><div class="grid31">
+<section><h2>Protection</h2>
+<label>Version<select id="legacy31"><option value="0">Shield 3.1</option><option value="1">Shield 3.0</option></select></label>
+<label>Memory<select id="memory31"><option value="balanced">Balanced</option><option value="performance">Performance</option><option value="eco">Eco</option></select></label>
+<label>Native Rust index<input type="checkbox" id="native31"></label><p>Eco closes a hidden site after one minute. Unsaved page changes will be lost. Balanced and Performance keep it available.</p><p id="health31"></p><button id="report31">Export diagnostics</button><p>Excludes URLs, keys and filter contents.</p></section>
+
+<section><h2>Site compatibility</h2><p id="host31"></p><div id="site31">
+<label>Hide ad sections<input type="checkbox" id="setting-cosmetic"></label>
+<label>Procedural rules<input type="checkbox" id="setting-procedural"></label>
+<label>Site scriptlets<input type="checkbox" id="setting-scriptlets"></label>
+<label>Brave supplement<input type="checkbox" id="setting-brave"></label>
+<label>Popup protection<input type="checkbox" id="setting-popup"></label>
+<label>Strict navigation<input type="checkbox" id="setting-navigation"></label><button id="temp31"></button></div><p>Exclusions apply to this host and subdomains. Reload to apply all changes.</p></section>
+
+<section><h2>Personal filters</h2>
+<label>Regional supplement<select id="region31"><option value="">Off</option><option value="jp">Japan</option><option value="kr">Korea</option><option value="cn">China</option></select></label><p>Extra third-party blocks from regional domains in the bundled list. Enter one domain per line. Prefix with @@ to allow.</p><textarea id="custom31" aria-label="Custom filters" rows="6" placeholder="ads.example.org&#10;@@help.example.org"></textarea></section>
+
+<section><h2>Filter updates</h2><p id="pack31"></p><details><summary>Trusted source</summary><p>Optional signed domain packs only. Obtain a public HTTPS address and key fingerprint from a trusted publisher. Changing the key resets installed packs.</p><input type="url" id="feed31" placeholder="HTTPS pack URL" aria-label="Update URL"><input id="pin31" placeholder="Signing key SHA-256" aria-label="Signing key fingerprint">
+<label>Daily on launch<input type="checkbox" id="auto31"></label></details><p>Save settings before checking for updates.</p><div class="action"><button id="update31">Check now</button><button id="rollback31">Roll back</button></div><p id="history31"></p></section>
+</div><div class="dock"><output role="status"></output><button id="save31">Save settings</button></div></div>
+</div><script src="policy.js"></script><script src="regional.js"></script><script src="center.js"></script></body></html>

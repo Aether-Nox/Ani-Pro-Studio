@@ -440,3 +440,15 @@ test('Android scriptlet arguments match every compiled hostname',()=>{
   assert.equal(read(root+'scriptlets.js').replaceAll('\r',''),src.replaceAll('\r','').replace(/  const MAP = \{[^\n]+\};/,'  const MAP = /*host-table*/{};'));
   assert.deepEqual(JSON.parse(read(root+'procedural.json')),JSON.parse(read('shield/pro/procedural.json')));
 });
+
+test('Shield refreshes 100 simulated tabs and serializes rapid concurrent switches',async()=>{
+  const h=createWorkerHarness();
+  for(let i=3;i<=100;i++)h.tabs.push({id:i,active:false,url:'https://reader'+i+'.example/page'});
+  await h.sendPopup({op:'toggle',on:true});
+  assert(h.executedScripts.length>=200);
+  const updates=await Promise.all(['fortress','pro','standard','fortress','standard'].map(mode=>h.sendPopup({op:'mode',mode})));
+  assert(updates.every(x=>x.state?.on));
+  assert.equal(h.storage.inkShield.mode,'standard');
+  assert.equal(h.enabledRulesets.size,0);
+  assert.equal(h.registeredScripts.size,2);
+});

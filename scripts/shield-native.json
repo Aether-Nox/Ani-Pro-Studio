@@ -1,0 +1,6 @@
+{
+  "android-app/app/src/main/jniLibs/arm64-v8a/libshieldindex.so": "68ab6d704fdc32f0589de3f4618b2d9a6f5b0518c29bf3bc0cea0edb7e990ae6",
+  "android-app/app/src/main/jniLibs/armeabi-v7a/libshieldindex.so": "4d03f02e6874bfd2317d857170efdf7af74f0a2ac571084daa7e28baec118f63",
+  "android-app/app/src/main/jniLibs/x86_64/libshieldindex.so": "e69d7ffd9c2485e8f991bd15b21ea404649cbc5bfd0b069e698c919962da3fd9",
+  "android-app/app/src/main/jniLibs/x86/libshieldindex.so": "d306102bd9f253856e4a7f036326a16a6da0ad0b45bf17797dbcb32cfc82a73b"
+}

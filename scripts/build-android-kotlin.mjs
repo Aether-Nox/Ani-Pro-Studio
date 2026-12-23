@@ -57,7 +57,7 @@ const assets = {
   'version.txt':json('pro/meta.json').version
 };
 if (domains.size < 50000 || standard.size < 20000) throw Error('Incomplete filter lists');
-for (const file of ['noop.js','sites.js','fortress.js','BRAVE-LICENSE.txt','defuse.js','page.js','pro/scriptlets.js','NOTICE.txt']) {
+for (const file of ['noop.js','sites.js','fortress31.js','navigation.js','fortress.js','BRAVE-LICENSE.txt','defuse.js','page.js','pro/scriptlets.js','NOTICE.txt']) {
   assets[file.split('/').pop()] = readFileSync('shield/'+file,'utf8').replaceAll('\r\n','\n');
 }
 // Package the unchanged functions separately from the per-host argument map.
@@ -76,4 +76,4 @@ for (const [name, data] of Object.entries(assets)) {
     renameSync(target+'.partial',target);
   }
 }
-console.log('Android Shield 3.0', {pro:domains.size, standard:standard.size, scoped:scoped.size});
+console.log('Android Shield 3.1', {pro:domains.size, standard:standard.size, scoped:scoped.size});

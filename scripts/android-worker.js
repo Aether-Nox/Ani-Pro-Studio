@@ -56,7 +56,7 @@ onmessage=({data:m})=>{
     if(m.boot) {
       if(configured)return;
       configured=true;
-      Object.assign(prefs,m.prefs,{imported_api_keys:{gemini:m.keys},concurrency_limit:2});
+      Object.assign(prefs,m.prefs,{imported_api_keys:{gemini:m.keys},concurrency_limit:m.prefs?.shieldMemory==='eco'?1:2});
       wasm=m.wasm||{};
       loadV18();
       if(!self.mp18Ready)throw Error('v18 worker unavailable');

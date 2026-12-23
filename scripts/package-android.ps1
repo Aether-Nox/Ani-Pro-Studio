@@ -23,6 +23,10 @@ try {
         if ($LASTEXITCODE) { throw 'Could not create the signing key.' }
     }
     $env:MP_VERSION_CODE = if (Test-Path $versionFile) { 1 + [int](Get-Content $versionFile) } else { 2 }
+    $nativePins = Get-Content -Raw 'scripts/shield-native.json' | ConvertFrom-Json
+    foreach ($pin in $nativePins.PSObject.Properties) {
+        if ((Get-FileHash -LiteralPath $pin.Name -Algorithm SHA256).Hash -ne $pin.Value) { throw 'Unexpected native index binary' }
+    }
     node scripts/android-ink.mjs --check
     if ($LASTEXITCODE) { throw 'Rebuild Android Ink first.' }
     node scripts/build-android-kotlin.mjs --check
@@ -32,7 +36,7 @@ try {
     $apk = Join-Path $root 'android-app/app/build/outputs/apk/release/app-release.apk'
     & "$env:ANDROID_HOME/build-tools/35.0.0/apksigner.bat" verify --print-certs $apk
     if ($LASTEXITCODE) { throw 'Signature verification failed.' }
-    $name = 'Manga-Pro-Shield-3.0.apk'
+    $name = 'Manga-Pro-Shield-3.1.apk'
     Copy-Item -LiteralPath $apk -Destination (Join-Path $dest $name)
     $env:MP_VERSION_CODE | Set-Content -LiteralPath $versionFile
     ((Get-FileHash -LiteralPath $apk).Hash + '  ' + $name) | Set-Content -Encoding ascii -LiteralPath (Join-Path $dest "$name.sha256")

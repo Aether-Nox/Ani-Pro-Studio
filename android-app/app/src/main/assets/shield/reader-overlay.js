@@ -208,7 +208,7 @@
       wrap = document.createElement('div');
       wrap.className = 'mp-android-overlay';
       wrap.source = j.stamp;
-      wrap.style.cssText='position:absolute;pointer-events:none;z-index:2147483640;overflow:hidden;';
+      wrap.style.cssText='position:absolute;pointer-events:none;z-index:2147483640;overflow:hidden;contain:layout paint;content-visibility:auto;';
       theme(wrap);
       document.documentElement.appendChild(wrap);
       overlays.set(img,wrap); resize.observe(img);

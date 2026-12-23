@@ -3,6 +3,7 @@ import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {transform} from './mobile.mjs';
 const dir='android-app/app/src/main/assets/ink/';
+for(const f of ['policy.js','regional.js','center.js','center.css'])emit(f,readFileSync('shield/'+f));
 const parts={};
 const paths=['vendor/jszip.min.js','vendor/JSZip-LICENSE.md','icons/ink-day.webp','icons/ink-night.webp','icons/ink128.png',
   ...['core','core18','advanced_renderer','ink-hud','background','storage18','v18-content','wasm-config','v17-pcm','live18-pcm'].map(x=>'dist/'+x+'.js'),
@@ -11,7 +12,7 @@ for(const path of paths) {
   let bytes=readFileSync(path);
   if(path.endsWith('.js'))bytes=Buffer.from(transform(path,bytes.toString('utf8')));
   if(['dist/core.js','dist/background.js','dist/storage18.js','dist/wasm-config.js'].includes(path)){
-    parts[path]=bytes.toString('utf8').replace('MAX_DECODED_BYTES = 64','MAX_DECODED_BYTES = 48');continue;
+    parts[path]=bytes.toString('utf8').replace('MAX_DECODED_BYTES = 64','MAX_DECODED_BYTES = ({eco:16,balanced:32}[prefs.shieldMemory]||48)');continue;
   }
   if(path==='dist/v18-content.js'){
     const reader=bytes.toString()
