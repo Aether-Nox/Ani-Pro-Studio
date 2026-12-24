@@ -79,7 +79,7 @@ The signed APK installed over the prior test build. Cold shared launch, opening 
 | WEBTOON | 338 | 336 |
 | Back to Ink after closing | 330 | — |
 
-Closing the reader did not immediately release the renderer's working set. These measurements do not support a 5–50 MiB total memory target. A decoded bitmap budget limits one allocation category, not the browser engine. The iQOO Neo 7 Pro and physical ARM64 performance remain unverified.
+This earlier build retained the renderer's working set after close. See [Android reader measurements](ANDROID-READER.md) for the updated APK and a repeat of the close test. The decoded bitmap budget covers only one part of browser memory. These measurements do not support a 5–50 MiB total memory target. The iQOO Neo 7 Pro and physical ARM64 performance remain unverified.
 
 ### Rust vs Kotlin
 

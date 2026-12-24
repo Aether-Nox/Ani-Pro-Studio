@@ -15,8 +15,12 @@
     const { state } = response;
     on = state.on;
     ready = state.proReady; health = state.health || '';
+    const control=document.getElementById('shield-options');
+    const version=state.prefs?.legacy?'3.0':state.prefs?.classic?'3.1':'3.2';
+    panel.querySelector('strong').lastChild.nodeValue='Shield '+version;
     mode = state.mode || 'standard';
     const paused = host && state.paused.some(h => host === h || host.endsWith('.' + h));
+    if(control)control.textContent='Shield '+version+'    ·    '+(on?(paused?'Paused':mode[0].toUpperCase()+mode.slice(1)):'Off')+'    ›';
     toggle.setAttribute('aria-pressed', String(on));
     toggle.textContent = on ? 'On' : 'Off';
     pause.hidden = !on || !/^([a-z0-9-]+\.)+[a-z0-9-]+$/.test(host);

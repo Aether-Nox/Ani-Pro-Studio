@@ -4,11 +4,15 @@ Manga Pro translates artwork and can show live subtitles for web video. It uses 
 
 [Project directory](PROJECT.md) · [Release guide](release/README.md)
 
-## Shield 3.1
+## Ink 2.0 · Browser 2.0 · Shield 3.2
 
-Open **Ink Control Center → Ad blocker** above Experimentation. The dashboard includes the Shield 3.0 fallback, memory profiles, six site controls and local diagnostics. Choose **Standard**, **Pro** or **Fortress** from Shield. Fortress adds navigation protection and supplemental Brave domains. Use site compatibility for sign-in trouble or pause Shield on the site. See the [Shield guide](docs/guides/SHIELD31.md) and [test results](docs/results/SHIELD31.md).
+Install the [Ink 2.0 desktop ZIP](release/latest/Manga-Pro-Ink-2-Lite.zip) or [signed Android build](release/android/Manga-Pro-Shield-3.2.apk). See [controls, privacy boundaries and performance measurements](docs/results/INK2.md). History starts off. Desktop records only pages where you launch Manga Pro. Android records eligible reader visits after you opt in.
 
-The [Android APK](release/android/Manga-Pro-Shield-3.1.apk) includes Ink v18. Open a chapter, tap the **Translate** icon and choose **Translate full chapter**. The [mobile extension](release/mobile/Manga-Pro-Mobile.crx) requires a browser that accepts local Chromium extensions.
+### Shield 3.2
+
+Open **Ink Control Center → Ad blocker** above Experimentation. The dashboard includes the Shield 3.1 and 3.0 fallbacks, memory profiles, six site controls and local diagnostics. Choose **Standard**, **Pro** or **Fortress** from Shield. Fortress adds navigation protection and supplemental Brave domains. Use site compatibility for sign-in trouble or pause Shield on the site. See the [Shield guide](docs/guides/SHIELD31.md) and [test results](docs/results/SHIELD31.md).
+
+The [Android APK](release/android/Manga-Pro-Shield-3.2.apk) includes Ink v18. Open a chapter, tap the **Translate** icon and choose **Translate full chapter**. The [mobile extension](release/mobile/Manga-Pro-Mobile.crx) requires a browser that accepts local Chromium extensions.
 
 ## Choosing a translation engine
 
@@ -68,7 +72,7 @@ Manga Pro opens in **Ink** on every engine. Your launcher workspace and theme st
 
 The engine starts in **Compatible** mode. Choose **Ink → Control center → Storage → Saving, privacy & backups** for optimized reads and batched metrics, private sessions, automatic encryption and portable backup. Choose **Analyze & index** for the dedicated Rust/WASM search worker, duplicate and orphan checks and usage breakdowns.
 
-The [Lite extension](release/latest/Manga-Pro-Lite.zip) omits approximately 924 MiB of Whisper Small files. Extract the [optional model pack](release/latest/Manga-Pro-Whisper-Small.zip) into that same extension folder and reload to enable v18.gpu. The [full package](release/latest/Manga-Pro-store.zip) already contains the pack.
+The [Lite extension](release/latest/Manga-Pro-Ink-2-Lite.zip) omits approximately 924 MiB of Whisper Small files. Extract the [optional model pack](release/latest/Manga-Pro-Whisper-Small.zip) into that same extension folder and reload to enable v18.gpu. The previous [full package](release/latest/Manga-Pro-store.zip) already contains the pack.
 
 ## Storage in Ink
 
@@ -86,7 +90,7 @@ Open **Control center → Storage** below Data & privacy in any version. [See th
 ## Quick installation (Chrome, Brave or Edge)
 
 1. **Already using the unpacked extension from this project?** Save your work and back up your keys and v16 cache first. If the project folder is already loaded, reload its existing entry at `chrome://extensions`, `brave://extensions` or `edge://extensions`. Refresh open comic and video tabs. Keep the same folder and extension ID to keep access to existing local data. Avoid uninstalling or running two copies at once.
-2. **New installation** — Extract [the ZIP with all four choices, about 1.15 GB](release/latest/Manga-Pro-store.zip) into a permanent folder. Enable Developer mode on the extensions page, choose **Load unpacked**, and select the folder containing `manifest.json`. The [original 16.8.0 ZIP](release/history/Manga-Pro-16.8.0.zip) is a separate fallback.
+2. **New installation** — Extract [Ink 2.0 Lite](release/latest/Manga-Pro-Ink-2-Lite.zip) into a permanent folder. Enable Developer mode on the extensions page, choose **Load unpacked**, and select the folder containing `manifest.json`. The [original 16.8.0 ZIP](release/history/Manga-Pro-16.8.0.zip) is a separate fallback.
 3. Open a comic or video page and click the toolbar icon. In Ink, choose **v16**, **v17.1**, **v18** or **v18.gpu**. Original labels these choices **Use v16**, **Use v17**, **Use v18** and **GPU → Use v18.gpu**. The [original v17.1 ZIP](release/history/Manga-Pro-17.1.0.zip) is also available. Choosing the active version reopens its controls. **Switching versions reloads the tab**, stops work and may lose playback position or unsaved edits. Stop and export first.
 4. The picker links to version settings and a separate **GPU settings** page. Under **Credentials**, import Gemini keys one per line or use a session key. All four choices share keys, vault, request limits, permissions and one active subtitle session. Enable the encrypted vault to protect imported keys at rest. V16, v17 and v18 have separate data. V18.gpu shares the v18 reader settings, library, series memory and storage controls. GPU results have distinct cache keys. A new translation can incur API charges even if another version has a cached result. Select a target language, press **Start Translation** and confirm the upload notice.
 5. For CDN images from other origins, open Options and grant optional website access if needed. This is a broad optional permission; only grant it if comfortable. Revoke it at any time. For a restricted or unusual reader, use **Advanced Tools > Translate visible region (any rendering)**, drag a selection, then confirm. Use the main frame for screenshot capture.

@@ -144,11 +144,11 @@
         m=JSON.parse(data);
         if(m.action==='boot'){
           booted=false;
-          window.shieldLegacy=!!m.legacy;
+          window.shieldClassic=!!m.classic;window.shieldLegacy=!!m.legacy;
           prefs.shieldMemory=m.memory||'balanced';
           document.documentElement.dataset.shieldProfile=prefs.shieldMemory;
           boot(m.keys||[],!m.legacy&&!m.keys?.length&&prefs.shieldMemory!=='performance');
-          window.dispatchEvent(new CustomEvent('inkSettings',{detail:{language:m.language,mode:m.mode}}));
+          window.dispatchEvent(new CustomEvent('inkSettings',{detail:{language:m.language,mode:m.mode,readerDark:m.readerDark}}));
         }else if(m.action==='track'){
           translateTrack(m);
         }else if(m.action==='stopTrack'){

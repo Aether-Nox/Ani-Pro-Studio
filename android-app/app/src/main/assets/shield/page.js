@@ -3,10 +3,19 @@
   if (globalThis.__inkPageShield) return;
 
   globalThis.__inkOverlayCount = 0;
-  let muted=false,pace=160;
+  let muted=false,pace=160,adaptive=false,quiet=0;
+  const incidents=[];
+  function incident(kind){
+    if(!adaptive)return;
+    quiet=0;
+    if(incidents.length===16)incidents.shift();
+    incidents.push([Date.now(),kind]);
+  }
+  globalThis.__inkEvents32=incidents;
   // Keep the isolated teardown channel even when visual filtering is disabled.
   function configure(p){
     if(!p||p.legacy)return;
+    adaptive=p.adaptive===true;
     pace=({eco:380,performance:95})[p.memory]||160;
     if(p.muted||Object.entries(p.sites||{}).some(([h,s])=>(location.hostname===h||location.hostname.endsWith('.'+h))&&s.disabled.includes('cosmetic'))){
       muted=true;observer.disconnect();style.remove();clearTimeout(timer);
@@ -58,6 +67,7 @@
   function markHidden(el) {
     if (!el || hidden.size >= 64 || hidden.has(el)) return;
     el.setAttribute('data-ink-screen-ad', '');
+    incident(el.tagName==='IFRAME'?'Frame':'Overlay');
     hidden.add(el);
     globalThis.__inkOverlayCount++;
   }
@@ -176,16 +186,20 @@
     }
     for (const iframe of document.querySelectorAll('iframe')) inspectOverlay(iframe);
     scanAntiAdblockWalls();
+    if(adaptive)quiet=Math.min(4,quiet+1);
   }
 
   function schedule() {
-    if (!muted && !timer && !document.hidden) timer = setTimeout(scan, pace);
+    if (!muted && !timer && !document.hidden) timer = setTimeout(scan, adaptive?Math.min(800,pace*(1+quiet)):pace);
   }
 
   const observer = new MutationObserver((records) => {
     if (!style.isConnected && document.documentElement) document.documentElement.append(style);
     for (const r of records) {
       if (pending.size >= 128) break;
+      if(adaptive&&r.addedNodes.length&&Array.prototype.slice.call(r.addedNodes,0,6).some(n=>n.nodeName==='IFRAME'||n.nodeName==='DIALOG')){
+        quiet=0;clearTimeout(timer);timer=0;
+      }
       enqueue(r.target);
       for (const node of r.addedNodes) {
         enqueue(node);
@@ -222,6 +236,9 @@
   }
 
   let temporary=false;
+  window.addEventListener('ink-guard-activity',e=>{
+    if(e.detail==='Popup'||e.detail==='Redirect')incident(e.detail);
+  },{signal:abort.signal});
   const mainStopKeys = [];
   function permit(value){
     temporary=value;
@@ -258,6 +275,7 @@
     document.body?.removeAttribute('data-ink-unlocked');
     for (const el of hidden) el.removeAttribute('data-ink-screen-ad');
     chrome.runtime.onMessage.removeListener(stop);
+    delete globalThis.__inkEvents32;
     delete globalThis.__inkOverlayCount;
     delete globalThis.__inkPageShield;
     reply?.({ ok: true });

@@ -298,3 +298,7 @@
  @HUD .ink-nav button{min-height:26px!important;padding-block:3px!important}
  @HUD{min-height:0!important}
 }
+
+@HUD[data-ink-cinema]{display:none!important}
+@HUD .ink-progress{font-variant-numeric:tabular-nums}
+@HUD .ink-brand b{font-family:Georgia,serif!important;font-size:18px!important;letter-spacing:-.45px}

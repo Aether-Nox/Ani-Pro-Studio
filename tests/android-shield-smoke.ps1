@@ -37,7 +37,7 @@ function Get-ShieldMemory {
     if ($renderer.Count -gt 1) { Write-Output "WebView renderer $($renderer[1])"; Invoke-ShieldAdb shell dumpsys meminfo $renderer[1] | Select-String 'TOTAL PSS' }
 }
 $logStart = (Invoke-ShieldAdb shell date '+%s.000').Trim()
-$apk = Join-Path (Split-Path -Parent $PSScriptRoot) 'release/android/Manga-Pro-Shield-3.1.apk'
+$apk = Join-Path (Split-Path -Parent $PSScriptRoot) 'release/android/Manga-Pro-Shield-3.2.apk'
 Invoke-ShieldAdb install -r $apk
 Invoke-ShieldAdb shell am start -W -S -n "$package/.MainActivity"
 Start-Sleep -Seconds 5
@@ -46,7 +46,7 @@ $inkReady = $false
 for ($pass=0; $pass -lt 4; $pass++) {
     if ($pass -eq 1) { Invoke-ShieldAdb shell input swipe 481 1950 481 1200 300 }
     $inkTree = Get-ShieldTree
-    $inkReady = $inkTree.SelectSingleNode("//node[contains(@text,'Add a Gemini key') or contains(@text,'v18 ready')]")
+    $inkReady = $inkTree.SelectSingleNode("//node[contains(@text,'Your reading room') or contains(@text,'v18 ready')]")
     if ($inkReady) { break }
     Start-Sleep -Seconds 1
 }
@@ -94,10 +94,10 @@ Start-Sleep -Milliseconds 500
 Select-ShieldNode ((Get-ShieldTree).SelectSingleNode("//node[@content-desc='Reader menu']"))
 Select-ShieldNode ((Get-ShieldTree).SelectSingleNode("//node[@text='Close site and free memory']"))
 Start-Sleep -Seconds 5
-$home = Get-ShieldTree
-if ($home.SelectSingleNode("//node[@content-desc='Reader menu']")) { throw 'Reader still active' }
-if (!$home.SelectSingleNode("//node[contains(@text,'Your reading room')]")) { throw 'Ink did not reopen' }
-Write-Output 'Site closed, Ink home (+5s plus UI inspection)'
+$homeTree = Get-ShieldTree
+if ($homeTree.SelectSingleNode("//node[@content-desc='Reader menu']")) { throw 'Reader still active' }
+if (!$homeTree.SelectSingleNode("//node[contains(@text,'Your reading room')]")) { throw 'Ink did not reopen' }
+Write-Output 'Site closed, home (+5s plus UI inspection)'
 Get-ShieldMemory
 foreach ($elapsed in 15,30,60) {
     Start-Sleep -Seconds $(if($elapsed -eq 15){10}elseif($elapsed -eq 30){15}else{30})

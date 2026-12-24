@@ -1,0 +1,1 @@
+PASS · ZIP integrity, popup, engine switcher, Shield menu, history privacy, retention default, pagination, selection, search, deletion, themes, 320–1440px, settings, clear data, Shield 3.2 activity cap and 3.1 fallback

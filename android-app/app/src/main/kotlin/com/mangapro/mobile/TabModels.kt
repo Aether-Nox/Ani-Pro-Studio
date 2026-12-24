@@ -61,6 +61,7 @@ internal class TabSession(
     var groupId: String,
     val navigation: NavigationPolicy
 ) {
+    var noRecord=false
     @Volatile var url: String = ""
     @Volatile var title: String = "New Tab"
     @Volatile var host: String? = null
@@ -72,6 +73,8 @@ internal class TabSession(
     @Volatile var popupGuardUntil: Long = 0L
     @Volatile var popupDialogOpen: Boolean = false
 
+    var pinned=false
+    var preview:android.graphics.Bitmap?=null
     var savedState: Bundle? = null
     var pendingRestoreScrollY: Int = 0
     var lastUsedAt: Long = SystemClock.elapsedRealtime()

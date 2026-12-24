@@ -49,9 +49,13 @@
   $('settings').onclick=()=>api.send({action:'settings'});
   let language='English';
   addEventListener('inkSettings',e=>{
+    if(typeof e.detail.readerDark==='boolean'&&e.detail.readerDark!==document.documentElement.classList.contains('dark')){
+      localStorage.inkTheme=e.detail.readerDark?'Dark':'Light';
+      chrome.storage.local.set({mpInkTheme:localStorage.inkTheme.toLowerCase()});
+    }
     paint();
     language=e.detail.language||'English';
-    $('shieldState').textContent='Shield '+(window.shieldLegacy?'3.0':'3.1')+' · '+e.detail.mode;
+    $('shieldState').textContent='Shield '+(window.shieldLegacy?'3.0':window.shieldClassic?'3.1':'3.2')+' · '+e.detail.mode;
   });
   for(const k of ['inkDetail','inkArc']){
     chrome.storage.local.get(k).then(d=>$(k).checked=k==='inkArc'?d[k]!==false:d[k]===true);
@@ -188,9 +192,19 @@
       $('returnSite').hidden=!m.host;
       $('returnSite').textContent='Return to '+(m.host||'');
     }
-    if(m.mode)$('shieldState').textContent='Shield '+(window.shieldLegacy?'3.0':'3.1')+' · '+m.mode;
+    if(m.mode)$('shieldState').textContent='Shield '+(window.shieldLegacy?'3.0':window.shieldClassic?'3.1':'3.2')+' · '+m.mode;
     if(m.action==='address')$('address').value=m.text;
     if(m.action==='home')home();
+    if(m.action==='collection'){
+      home();requestAnimationFrame(()=>$('sites').scrollIntoView({block:'start'}));
+    }
+    if(m.action==='readerTheme'){
+      const dark=m.dark;
+      if(dark!==document.documentElement.classList.contains('dark')){
+        localStorage.inkTheme=dark?'Dark':'Light';paint();
+        chrome.storage.local.set({mpInkTheme:dark?'dark':'light'});
+      }
+    }
     if(m.action==='bookmark')pin(m.url);
     if(m.action==='newChapter'){clear();showStudio();api.setChapter(m.url);$('status').textContent='Loading reader pages…';}
     if(m.action==='addPage'){

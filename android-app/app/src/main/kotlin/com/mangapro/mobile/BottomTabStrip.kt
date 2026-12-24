@@ -1,262 +1,67 @@
 package com.mangapro.mobile
 
 import android.content.Context
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.text.TextUtils
-import android.view.Gravity
-import android.view.View
-import android.widget.Button
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.view.*
+import android.widget.*
+import com.mangapro.mobile.ReaderChrome.Glyph
+import kotlin.math.abs
 
-/** Chrome-style bottom grouped tab switcher. Zero external dependencies. */
-internal class BottomTabStrip(
-    context: Context,
-    private val onGroupClick: () -> Unit,
-    private val onSelectTab: (TabSession) -> Unit,
-    private val onCloseTab: (TabSession) -> Unit,
-    private val onTabLongPress: (TabSession) -> Unit,
-    private val onNewTab: () -> Unit,
-    private val onOverviewClick: () -> Unit
-) : LinearLayout(context) {
-
-    private val dp = resources.displayMetrics.density
-    private fun px(v: Int) = (v * dp).toInt()
-
-    private var rendered: List<Any?>? = null
-    private var dark = false
-    private val divider = View(context)
-    private val row = LinearLayout(context)
-    private val groupChip = LinearLayout(context)
-    private val groupDot = View(context)
-    private val groupText = TextView(context)
-    private val scrollView = HorizontalScrollView(context)
-    private val tabsContainer = LinearLayout(context)
-    private val addBtn = Button(context)
-    private val countBtn = Button(context)
-
-    init {
-        orientation = VERTICAL
-        visibility = View.GONE
-
-        divider.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, px(1).coerceAtLeast(1))
-        addView(divider)
-
-        row.apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(8), px(6), px(8), px(6))
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+internal class BottomTabStrip(context:Context,
+    val onGroupClick:()->Unit,val onSelectTab:(TabSession)->Unit,val onCloseTab:(TabSession)->Unit,
+    val onTabLongPress:(TabSession)->Unit,val onNewTab:()->Unit,val onOverviewClick:()->Unit,
+    val back:()->Unit,val forward:()->Unit,val recent:()->Unit):LinearLayout(context){
+    private val count=Button(context)
+    private var tabs=listOf<TabSession>()
+    private var active:TabSession?=null
+    private var x=0f
+    private var y=0f
+    private var swipe=false
+    private val threshold=resources.displayMetrics.density*42
+    init{visibility=GONE;gravity=Gravity.CENTER_VERTICAL;applyTheme(false)}
+    fun applyTheme(dark:Boolean){
+        removeAllViews()
+        val c=ReaderChrome(context,dark)
+        setBackgroundColor(c.paper)
+        val entries=listOf(
+            Triple("Back",Glyph.BACK,back),
+            Triple("Forward",Glyph.NEXT,forward),
+            Triple("New tab",Glyph.PLUS,onNewTab),
+            Triple("Switch or manage tab groups",Glyph.TABS,onGroupClick),
+            Triple("Close tab",Glyph.CLOSE,{active?.let(onCloseTab);Unit})
+        )
+        for((label,glyph,tap) in entries){
+            addView(ImageButton(context).apply{
+                contentDescription=label
+                setImageDrawable(c.icon(glyph,if(glyph==Glyph.PLUS)c.accent else c.ink))
+                background=c.touch(if(glyph==Glyph.PLUS)c.tint else c.paper,16)
+                setOnClickListener{tap()}
+                if(glyph==Glyph.TABS)setOnLongClickListener{active?.let(onTabLongPress);true}
+            },LayoutParams(0,c.dp(48),1f))
         }
-
-        // Left: active group chip
-        groupDot.layoutParams = LayoutParams(px(9), px(9)).apply { marginEnd = px(6) }
-        groupText.apply {
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            maxWidth = px(78)
+        count.apply{
+            contentDescription="All tab groups"
+            background=c.touch(c.ink,14)
+            setTextColor(c.paper);textSize=14f;setPadding(0,0,0,0)
+            setOnClickListener{onOverviewClick()}
+            setOnLongClickListener{recent();true}
         }
-        groupChip.apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(10), px(8), px(10), px(8))
-            minimumHeight = px(38)
-            contentDescription = "Switch or manage tab groups"
-            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = px(6)
-            }
-            addView(groupDot)
-            addView(groupText)
-            setOnClickListener { onGroupClick() }
-        }
-        row.addView(groupChip)
-
-        // Center: horizontal scrollable tab chips in active group
-        tabsContainer.apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        scrollView.apply {
-            isHorizontalScrollBarEnabled = false
-            isFillViewport = false
-            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-            addView(tabsContainer)
-        }
-        row.addView(scrollView)
-
-        // Right: "+" new tab in group & "[N]" tab count badge
-        addBtn.apply {
-            text = "+"
-            textSize = 20f
-            isAllCaps = false
-            stateListAnimator = null
-            elevation = 0f
-            minWidth = px(40)
-            minimumWidth = px(40)
-            minHeight = px(38)
-            minimumHeight = px(38)
-            setPadding(px(8), 0, px(8), 0)
-            contentDescription = "New tab in group"
-            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                marginStart = px(4)
-            }
-            setOnClickListener { onNewTab() }
-        }
-        countBtn.apply {
-            text = "1"
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            isAllCaps = false
-            stateListAnimator = null
-            elevation = 0f
-            minWidth = px(34)
-            minimumWidth = px(34)
-            minHeight = px(34)
-            minimumHeight = px(34)
-            setPadding(px(6), 0, px(6), 0)
-            contentDescription = "All tab groups"
-            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                marginStart = px(4)
-            }
-            setOnClickListener { onOverviewClick() }
-        }
-        row.addView(addBtn)
-        row.addView(countBtn)
-        addView(row)
-        applyTheme(false)
+        addView(count,LayoutParams(0,c.dp(40),1f).apply{setMargins(c.dp(4),0,c.dp(6),0)})
     }
-
-    private fun roundedRect(fill: Int, stroke: Int = Color.TRANSPARENT, strokePx: Int = 0, radiusDp: Int = 14) =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radiusDp * dp
-            setColor(fill)
-            if (strokePx > 0) setStroke(strokePx, stroke)
-        }
-
-    private fun circle(fill: Int) = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(fill)
+    fun render(group:TabGroup?,tab:TabSession?,total:Int){
+        tabs=group?.tabs?.toList().orEmpty()
+        active=tab
+        count.text=total.toString()
     }
-
-    fun applyTheme(isDark: Boolean) {
-        dark = isDark
-        rendered = null
-        val bg = if (dark) Color.parseColor("#141820") else Color.parseColor("#FCFAF6")
-        val line = if (dark) Color.parseColor("#2D374B") else Color.parseColor("#E7E2DA")
-        val text = if (dark) Color.parseColor("#F4F6FA") else Color.parseColor("#172033")
-        val accent = if (dark) Color.parseColor("#FF8968") else Color.parseColor("#B53720")
-        val chipBg = if (dark) Color.parseColor("#20283A") else Color.WHITE
-
-        setBackgroundColor(bg)
-        divider.setBackgroundColor(line)
-        groupChip.background = ReaderChrome(context,dark).touch(chipBg,13)
-        groupText.setTextColor(text)
-        addBtn.background = ReaderChrome(context,dark).touch(chipBg,12)
-        addBtn.setTextColor(accent)
-        countBtn.background = ReaderChrome(context,dark).touch(text,11)
-        countBtn.setTextColor(bg)
+    override fun onInterceptTouchEvent(e:MotionEvent):Boolean{
+        if(e.actionMasked==MotionEvent.ACTION_DOWN){x=e.x;y=e.y;swipe=false}
+        if(e.actionMasked==MotionEvent.ACTION_MOVE&&abs(e.x-x)>threshold&&abs(e.y-y)<threshold)swipe=true
+        return swipe
     }
-
-    fun render(group: TabGroup?, activeTab: TabSession?, totalTabs: Int) {
-        if (group == null) {
-            rendered=null
-            groupText.text=""
-            countBtn.text="0"
-            tabsContainer.removeAllViews()
-            return
+    override fun onTouchEvent(e:MotionEvent):Boolean{
+        if(swipe&&e.actionMasked==MotionEvent.ACTION_UP){
+            val i=tabs.indexOf(active)
+            if(i>=0&&tabs.size>1)onSelectTab(tabs[(i+(if(e.x<x)1 else tabs.size-1))%tabs.size])
         }
-        val state = buildList<Any?> {
-            add(group.id); add(group.name); add(group.color); add(activeTab?.id); add(totalTabs)
-            for(t in group.tabs) { add(t.id); add(t.isLive); add(t.shortLabel()) }
-        }
-        if (rendered == state) return
-        rendered = state
-        groupDot.background = circle(group.color)
-        groupText.text = group.name
-        countBtn.text = totalTabs.coerceAtMost(99).toString()
-
-        tabsContainer.removeAllViews()
-        val activeBg = if (dark) Color.parseColor("#30292C") else Color.parseColor("#FFF6EF")
-        val idleBg = if (dark) Color.parseColor("#1A2030") else Color.parseColor("#F0EDE8")
-        val activeInk = if (dark) Color.parseColor("#F7F9FC") else Color.parseColor("#141B29")
-        val idleInk = if (dark) Color.parseColor("#A7B4CA") else Color.parseColor("#546074")
-
-        var activeChipView: View? = null
-
-        for (tab in group.tabs) {
-            val isActive = tab.id == activeTab?.id
-            val chip = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(10), px(6), if (isActive) px(4) else px(10), px(6))
-                minimumHeight = px(38)
-                background = roundedRect(
-                    fill = if (isActive) activeBg else idleBg,
-                    stroke = if (isActive) group.color else Color.TRANSPARENT,
-                    strokePx = if (isActive) px(1) else 0,
-                    radiusDp = 15
-                )
-                layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = px(6)
-                }
-                setOnClickListener { onSelectTab(tab) }
-                setOnLongClickListener {
-                    onTabLongPress(tab)
-                    true
-                }
-            }
-
-            // Filled dot = live WebView in RAM; hollow dot = hibernated (0 MB WebView RAM)
-            val stateDot = TextView(context).apply {
-                text = if (tab.isLive) "●" else "○"
-                textSize = 9f
-                setTextColor(if (tab.isLive) group.color else idleInk)
-                setPadding(0, 0, px(5), 0)
-            }
-            val label = TextView(context).apply {
-                text = tab.shortLabel()
-                textSize = 12.5f
-                typeface = if (isActive) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(if (isActive) activeInk else idleInk)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                maxWidth = px(112)
-            }
-            chip.addView(stateDot)
-            chip.addView(label)
-
-            if (isActive) {
-                val close = TextView(context).apply {
-                    text = "×"
-                    textSize = 16f
-                    gravity = Gravity.CENTER
-                    setTextColor(idleInk)
-                    minWidth = px(36)
-                    minHeight = px(32)
-                    setPadding(px(4), 0, px(4), 0)
-                    contentDescription = "Close tab"
-                    setOnClickListener { onCloseTab(tab) }
-                }
-                chip.addView(close)
-                activeChipView = chip
-            }
-
-            tabsContainer.addView(chip)
-        }
-
-        // Keep the active tab chip smoothly scrolled into view
-        activeChipView?.let { target ->
-            scrollView.post {
-                if(target.parent !== tabsContainer) return@post
-                val desiredX = (target.left - (scrollView.width - target.width) / 2).coerceAtLeast(0)
-                if (scrollView.scrollX != desiredX) scrollView.scrollTo(desiredX, 0)
-            }
-        }
+        return true
     }
 }

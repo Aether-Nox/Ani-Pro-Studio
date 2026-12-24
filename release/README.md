@@ -2,14 +2,18 @@
 
 [Project map](../PROJECT.md) · [Live comparison](../docs/results/ARC3.md) · [Installation](../README.md)
 
-## Install one current build
+## Choose a build
+
+[Ink 2.0 changes and measurements](../docs/results/INK2.md) · [Ink 2.0 runtime checksums](latest/Manga-Pro-Ink-2-Lite.zip.sha256sums.txt)
+
+Build the current desktop Lite artifact with `node scripts/package.mjs --ink-lite` after generating the extension bundles. The mobile CRX and full ZIP below are earlier builds.
 
 | Package | Use |
 | --- | --- |
-| [Android APK](android/Manga-Pro-Shield-3.1.apk) | Ink v18 reader, website search and sharing, chapter translation, timed subtitles and Shield 3.1. Check [signing and installation notes](../docs/guides/SHIELD31.md) before upgrading from an older APK. |
+| [Android APK](android/Manga-Pro-Shield-3.2.apk) | Ink v18 reader, website search and sharing, chapter translation, timed subtitles and Shield 3.2. Check [signing and installation notes](../docs/guides/SHIELD31.md) before upgrading from an older APK. |
 | [Mobile CRX](mobile/Manga-Pro-Mobile.crx) · [Mobile ZIP](mobile/Manga-Pro-Mobile.zip) | Touch layout for browsers supporting sideloaded Chromium extensions. |
-| [Lite](latest/Manga-Pro-Lite.zip) | ARC 3.0, ARC 2.0, MANA, Gemini, default local speech and Ink. Recommended for most users. |
-| [Full](latest/Manga-Pro-store.zip) | Includes the optional Whisper Small weights. |
+| [Lite](latest/Manga-Pro-Ink-2-Lite.zip) | ARC 3.0, ARC 2.0, MANA, Gemini, default local speech and Ink. Recommended for most users. |
+| [Full](latest/Manga-Pro-store.zip) | Previous UI with Whisper Small. For Ink 2.0, combine Lite and the optional pack below. |
 | [Whisper Small](latest/Manga-Pro-Whisper-Small.zip) | Optional overlay for unpacked Lite. Extract into the same extension directory and reload. |
 
 Keep the existing unpacked extension path and browser profile to retain local records. Save edits, reload the extension and refresh open readers. This build uses manifest version 18.2.6. Select **ARC 3.0** in the picker and check for **ARC 3.0** in the activity log.

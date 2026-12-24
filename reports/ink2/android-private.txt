@@ -1,0 +1,21 @@
+Stopping: com.mangapro.mobile
+Starting: Intent { act=android.intent.action.MAIN cmp=com.mangapro.mobile/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.mangapro.mobile/.MainActivity
+TotalTime: 996
+WaitTime: 998
+Complete
+Visible reader Wikipedia
+Stopping: com.mangapro.mobile
+Starting: Intent { act=android.intent.action.MAIN cmp=com.mangapro.mobile/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.mangapro.mobile/.MainActivity
+TotalTime: 1041
+WaitTime: 1043
+Complete
+Encrypted regular history survived restart
+Visible reader Example Domain
+Isolated browsing excluded private page from regular history
+History cleared

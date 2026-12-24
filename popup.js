@@ -14,6 +14,7 @@ const switcher=document.querySelector('#family'),arcLaunch=document.querySelecto
 let family='mana',ui='ink',workspace='comics',currentVersion=0;
 const settings=document.querySelector('#quick-settings'),reader=document.querySelector('#quick-reader');
 function shortcut(el,icon){el.prepend(inkIcon(icon));el.append(inkIcon('out'));}
+document.querySelector('.shortcuts a[href="browser.html"]').prepend(inkIcon('clock'));
 document.querySelector('#quick-tour').prepend(inkIcon('play'));
 shortcut(reader,'book');shortcut(settings,'settings');
 const domain=document.querySelector('#ink-domain'),currentLabel=document.querySelector('#ink-active');
@@ -34,8 +35,19 @@ for(const i of [2,3,1,0]){
   row.append(action,link);document.querySelector('#ink-engines').append(row);
   inkButtons[i]=action;
 }
+const launcher=document.getElementById('launch-now');
+let selected=2;
+for(const [key,cls] of [['engine','show-engines'],['shield','show-shield']]){
+  const b=document.getElementById(key+'-options');
+  b.onclick=()=>b.setAttribute('aria-expanded',String(inkHome.classList.toggle(cls)));
+}
+function launchText(){
+  const name=family==='mana'?'MANA '+choices[selected][0]:family==='arc3'?'ARC 3.0':'ARC 2.0';
+  launcher.textContent=(workspace==='subtitles'?'Open subtitles':'Open reader')+'   ·   '+name;
+}
 let removeAppearance;
 function reflect(){
+  launchText();
   inkHome.hidden=ui!=='ink';oldHome.hidden=!inkHome.hidden;
   document.body.classList.toggle('ink',!inkHome.hidden);
   if(ui==='ink'&&!removeAppearance){
@@ -80,7 +92,7 @@ function reflect(){
     button.querySelector('span').textContent=choices[i][1]+(active===i?' · Open':'');
   });
 }
-function busy(value){for(const button of [...buttons,...inkButtons,arcStart])button.disabled=value;}
+function busy(value){launcher.disabled=value;for(const button of [...buttons,...inkButtons,arcStart])button.disabled=value;}
 function message(text,error=true){notice.textContent=statusLine.textContent=text;statusLine.classList.toggle('issue',error);}
 let sessionChanged=false;
 function switchLayout(reverted){
@@ -93,13 +105,14 @@ chrome.storage.onChanged.addListener((changes,area)=>{
 });
 document.querySelector('#restore-ink').onclick=()=>chrome.storage.session.remove('inkExperiment');
 const preference=Promise.all([
-  chrome.storage.local.get(['mpWorkspace','mpEngine','mpWelcomePending']).catch(()=>({})),
+  chrome.storage.local.get(['mpWorkspace','mpEngine','mpWelcomePending','inkLastMana']).catch(()=>({})),
   chrome.storage.session.get('inkExperiment').catch(()=>({}))
 ]).then(([data,session])=>{
   if(data.mpWelcomePending===true){
     chrome.tabs.create({url:chrome.runtime.getURL('welcome.html')})
       .then(()=>chrome.storage.local.remove('mpWelcomePending')).catch(()=>{});
   }
+  if(Number.isInteger(data.inkLastMana)&&choices[data.inkLastMana])selected=data.inkLastMana;
   family=['arc','arc3'].includes(data.mpEngine)?data.mpEngine:'mana';
   workspace=data.mpWorkspace==='subtitles'?'subtitles':'comics';
   switchLayout(sessionChanged?ui==='original':session.inkExperiment);
@@ -134,11 +147,12 @@ async function run(){
     busy(true);
 
     message(current && current!==choice?'Reloading and switching…':'Opening Manga Pro…',false);
-    try{await chrome.storage.local.set({mpWorkspace:workspace,mpEngine:family});await request(choice);window.close();}
+    try{await chrome.storage.local.set({mpWorkspace:workspace,mpEngine:family});if(versions.includes(choice))await chrome.storage.local.set({inkLastMana:versions.indexOf(choice)});await request(choice);await InkLibrary.remember(tab).catch(()=>{});window.close();}
     catch(e){message(e.message);busy(false);}
   };
   buttons.forEach((button,i)=>inkButtons[i].onclick=button.onclick=open(versions[i]));
   arcStart.onclick=()=>open(family)();
+  launcher.onclick=()=>open(family==='mana'?versions[selected]:family)();
   busy(false);
 }
 run().catch(e=>{message(e.message);});

@@ -8,6 +8,7 @@
         android:label="Manga Pro"
         android:hardwareAccelerated="true"
         android:theme="@style/Theme.Ink">
+        <activity android:name=".PrivateReader" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"

@@ -89,3 +89,6 @@
 }
 @media(max-height:440px){@surface .ink-palette .ink-command-guide{display:none!important}}
 @media(forced-colors:active){@surface .ink-air{display:none!important}}
+
+@surface[data-ink-scene=midnight][data-ink-scheme=dark]{--paper:#000;--bg:#000;--pane:#101114;--surface:#101114}
+@media(prefers-reduced-motion:no-preference){@surface:not([data-ink-still]) button:active{scale:.975;transition:scale 90ms ease-out}}

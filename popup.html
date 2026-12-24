@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Manga Pro</title><link rel="stylesheet" href="popup.css"></head>
+<html lang="en"><head><meta charset="utf-8"><title>Manga Pro</title><link rel="stylesheet" href="popup.css"><link rel="stylesheet" href="ink2.css"></head>
 <body>
 <div id="ink-home" hidden>
   <div class="ink-banner"><div class="mast"><img src="icons/ink48.png" width="30" height="30" alt=""><strong>Manga Pro</strong></div>
@@ -8,7 +8,7 @@
     <div class="workspace" role="group" aria-label="Workspace">
       <button data-work="comics">Comics</button><button data-work="subtitles">Subtitles</button>
     </div>
-    <div class="engine-label"><b>Translation engine</b><span id="ink-active"></span></div>
+    <button id="launch-now" disabled>Open reader</button><button id="engine-options" aria-expanded="false">Change engine</button><div class="engine-label"><b>Translation engine</b><span id="ink-active"></span></div>
     <div id="family" role="group" aria-label="Translation engine">
       <button data-family="mana" aria-pressed="true">MANA</button><button data-family="arc" aria-pressed="false">ARC 2.0</button><button data-family="arc3" aria-pressed="false">ARC 3.0</button>
     </div>
@@ -20,8 +20,8 @@
     <div id="ink-engines"></div>
     <div id="ink-status" role="status"></div>
   </div>
-  <section id="shield" aria-label="Ad blocking">
-    <div><strong><svg width="15" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3.5 5.5v6c0 5.2 5 9 8.5 10.5 3.5-1.5 8.5-5.3 8.5-10.5v-6Z"/><path d="m8 12 2.5 2.5L16 9"/></svg>Shield 3.1</strong><small>Checking…</small></div>
+  <button id="shield-options" aria-expanded="false">Shield 3.2</button><section id="shield" aria-label="Ad blocking">
+    <div><strong><svg width="15" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3.5 5.5v6c0 5.2 5 9 8.5 10.5 3.5-1.5 8.5-5.3 8.5-10.5v-6Z"/><path d="m8 12 2.5 2.5L16 9"/></svg>Shield 3.2</strong><small>Checking…</small></div>
     <button type="button" id="shield-toggle" disabled aria-label="Block ads on websites" aria-pressed="false">Off</button>
     <button type="button" id="shield-pause" hidden>Pause &amp; reload</button>
     <div id="shield-modes" role="group" aria-label="Ad blocker engine">
@@ -36,7 +36,7 @@
     </details>
     <output role="status"></output>
   </section>
-  <div class="shortcuts"><a id="quick-reader" target="_blank" href="reader18.html">Local reader</a><a id="quick-tour" title="Replay the Ink tour" aria-label="Replay the Ink tour" target="_blank" rel="noopener" href="welcome.html">Tour</a><a id="quick-settings" target="_blank" href="options18.html">Control center</a></div>
+  <div class="shortcuts"><a href="browser.html" target="_blank">History</a><a id="quick-reader" target="_blank" href="reader18.html">Local reader</a><a id="quick-tour" title="Replay the Ink tour" aria-label="Replay the Ink tour" target="_blank" rel="noopener" href="welcome.html">Tour</a><a id="quick-settings" target="_blank" href="options18.html">Control center</a></div>
 </div>
 <div id="old-home" hidden><button type="button" id="restore-ink">Return to Ink</button><header><img src="icons/icon48.png" width="38" height="38" alt=""><div><h1>Manga Pro</h1><p>Choose a version for this tab</p></div></header>
 <button id="stable" disabled><b>Use v16</b><em>Stable · 16.8.0</em><span>Original reader and subtitles</span></button>
@@ -46,4 +46,4 @@
 <button id="gpu" disabled><b>Use v18.gpu</b><em>WebGPU</em><span>Whisper Small, speaker labels and faster long strips</span></button>
 <p id="notice" role="status">Checking this page…</p>
 <footer><a href="options.html" target="_blank">v16 settings</a><a href="options17.html" target="_blank">v17 settings</a><a href="options18.html" target="_blank">v18 settings</a></footer>
-</div><script src="dist/ink-icons.js"></script><script src="popup.js"></script><script src="shield/menu.js"></script></body></html>
+</div><script src="dist/ink-icons.js"></script><script src="browser.js"></script><script src="popup.js"></script><script src="shield/menu.js"></script></body></html>

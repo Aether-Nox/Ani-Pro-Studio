@@ -34,17 +34,26 @@
    model=d;
    document.documentElement.dataset.shieldProfile=d.prefs.legacy?"performance":d.prefs.memory;
    const p=d.prefs,s=d.stats||{};
-   $('summary').textContent=(p.legacy?'3.0 · Fallback':'3.1')+'   /   '+d.mode+'   ·   '+(d.health||'Local filtering');
+   $('summary').textContent=(p.legacy?'3.0 · Fallback':p.classic?'3.1':'3.2 · Adaptive')+'   /   '+d.mode+'   ·   '+(d.health||'Local filtering');
    const scores=root.querySelector('.scores');scores.replaceChildren();
    for(const [label,value] of [['Network',s.matches],['Ad rules',s.ads],['Tracking rules',s.trackers],['Popups',s.popups],['Overlays',s.overlays],['Redirects',s.redirects],['Recovered',s.recovered],['Filters',d.filters]]){
      const div=document.createElement('div'),strong=document.createElement('strong'),small=document.createElement('small');
      strong.textContent=Number.isFinite(value)?value.toLocaleString():'—';small.textContent=label;div.append(strong,small);scores.append(div);
    }
    $('reason').textContent=(android?'Network and redirects this session. ':'Recent tab rule matches where permitted. ')+(s.reasons?.join(' · ')||'Unavailable counters show a dash.');
+   let events=root.querySelector('.events32');
+   if(!events){events=document.createElement('details');events.className='events32';$('reason').after(events)}
+   const heading=document.createElement('summary');heading.textContent='Page activity';
+   events.replaceChildren(heading);
+   for(const e of (Array.isArray(s.events)?s.events:[]).slice(-16).reverse()){
+     if(!Array.isArray(e)||!Number.isFinite(e[0])||!['Overlay','Popup','Frame','Redirect'].includes(e[1]))continue;
+     const row=document.createElement('p');row.textContent=new Date(e[0]).toLocaleTimeString()+'   ·   '+e[1]+' blocked';events.append(row);
+   }
+   if(!events.querySelector('p'))events.append('No recent activity reported on this page.');
    $('health').textContent=d.native+' · '+(d.cache?d.cache.buckets+'/'+d.cache.limit+' filter shards · '+d.cache.hits+' cache hits':d.memory||'');
    $('host').textContent=policy.valid(d.host)?d.host:'Open from a website to edit its settings.';
    $('site').hidden=!policy.valid(d.host);
-   $('legacy').value=p.legacy?'1':'0';$('memory').value=p.memory;
+   $('legacy').value=p.legacy?'1':p.classic?'2':'0';$('memory').value=p.memory;
    if(android)$('native').checked=p.native;
    for(const k of policy.names){
      const box=root.querySelector('#setting-'+k);
@@ -73,7 +82,7 @@
    if(!model||busy)return;
    try{
      const p=structuredClone(model.prefs);
-     p.legacy=$('legacy').value==='1';
+     p.legacy=$('legacy').value==='1';p.classic=$('legacy').value==='2';
      if(!p.legacy){
        for(const k of ['feed','pin','custom','region','memory'])p[k]=$(k).value.trim();
        if(android)p.native=$('native').checked;
@@ -88,7 +97,7 @@
  $('report').onclick=()=>{
    if(!model)return;
    const {mode,stats,version,cache,filters,memory}=model;
-   const text=JSON.stringify({shield:model.prefs.legacy?'3.0':'3.1',mode,stats,version,cache,filters,memory,profile:model.prefs.memory},null,2);
+   const text=JSON.stringify({shield:model.prefs.legacy?'3.0':model.prefs.classic?'3.1':'3.2',mode,stats,version,cache,filters,memory,profile:model.prefs.memory},null,2);
    if(android){post({op:'report',text});out.textContent='Choose where to save the report.';return}
    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download='shield-diagnostics.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
  };

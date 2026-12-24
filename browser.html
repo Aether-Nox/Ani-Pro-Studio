@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reading room · Manga Pro</title><link rel="stylesheet" href="ink2.css"></head>
+<body class="room"><main>
+<header><img src="icons/ink48.png" width="32" height="32" alt=""> Manga Pro <a href="options18.html">Control center ↗</a></header>
+<small>INK &nbsp; / &nbsp; LIBRARY</small><h1>Reading room</h1>
+<nav><button id="recent">History</button><button id="privacy">Privacy & data</button><button id="design">Appearance</button></nav>
+<section id="historyPane"><input id="search" type="search" placeholder="Search titles and websites" aria-label="Search history"><div id="entries"></div>
+<div class="row"><button id="prev">Previous</button><button id="next">Next</button><button id="remove">Delete selected</button></div></section>
+<section hidden id="dataPane">
+<h2>Private browsing</h2><p>Open a private browser window. Allow Manga Pro in incognito to use it there. Gemini still receives cloud requests.</p>
+<button id="private">Open private window ↗</button>
+<h2>Reading history</h2><label><input id="record" type="checkbox"> Remember sites opened with Manga Pro</label><p>Only sites where you launch an engine are recorded. Private windows are excluded.</p>
+<label>Keep for <select id="days"><option value="1">1 day</option><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></label>
+<label>Exclude domains<input id="exclude" placeholder="example.com, reader.example"></label>
+<h2>Clear data</h2><label>Time range <select id="time"><option value="1">Last hour</option><option value="24">Last day</option><option value="168">Last week</option><option value="0">All time</option></select></label>
+<label><input type="checkbox" id="visits"> Manga Pro reading history</label>
+<label><input type="checkbox" id="cookies"> Browser cookies</label><label><input type="checkbox" id="cache"> Browser cache</label>
+<label>Limit browser data to a site<input id="origin" placeholder="example.com · leave empty for all"></label>
+<p>Cookie removal may sign you out across related subdomains. API keys and translations are managed separately in Data & privacy.</p>
+<button id="clear">Review and clear</button></section>
+<section id="appearancePane" hidden><h2>Choose a palette</h2><div id="themes"></div>
+<label><input type="checkbox" id="motion"> Reduce motion</label><label><input type="checkbox" id="quiet"> Quiet backgrounds</label></section>
+<output id="notice" role="status"></output>
+</main><script src="browser.js"></script></body></html>

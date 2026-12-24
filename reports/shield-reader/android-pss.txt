@@ -1,0 +1,62 @@
+Performing Streamed Install
+Success
+Stopping: com.mangapro.mobile
+Starting: Intent { cmp=com.mangapro.mobile/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.mangapro.mobile/.MainActivity
+TotalTime: 1004
+WaitTime: 1005
+Complete
+Ink home
+
+           TOTAL PSS:    73246            TOTAL RSS:   237960      TOTAL SWAP (KB):        0
+WebView renderer 2845
+           TOTAL PSS:    70536            TOTAL RSS:   199696      TOTAL SWAP (KB):        0
+Starting: Intent { act=android.intent.action.SEND typ=text/plain cmp=com.mangapro.mobile/.MainActivity (has extras) }
+Warning: Activity not started, intent has been delivered to currently running top-most instance.
+Status: ok
+LaunchState: UNKNOWN (0)
+Activity: com.mangapro.mobile/.MainActivity
+TotalTime: 0
+WaitTime: 7
+Complete
+Fortress active
+Wikipedia
+           TOTAL PSS:    90442            TOTAL RSS:   258688      TOTAL SWAP (KB):        0
+WebView renderer 2845
+           TOTAL PSS:    96877            TOTAL RSS:   263628      TOTAL SWAP (KB):        0
+           TOTAL PSS:    86318            TOTAL RSS:   254596      TOTAL SWAP (KB):        0
+WebView renderer 2845
+           TOTAL PSS:    97573            TOTAL RSS:   264352      TOTAL SWAP (KB):        0
+[#001] One Piece | MANGA Plus
+           TOTAL PSS:    93694            TOTAL RSS:   263596      TOTAL SWAP (KB):        0
+WebView renderer 2845
+           TOTAL PSS:   203736            TOTAL RSS:   373120      TOTAL SWAP (KB):        0
+           TOTAL PSS:    89662            TOTAL RSS:   259564      TOTAL SWAP (KB):        0
+WebView renderer 2845
+           TOTAL PSS:   202708            TOTAL RSS:   372092      TOTAL SWAP (KB):        0
+[Season 1] Ep. 0 | Tower of God
+           TOTAL PSS:   103784            TOTAL RSS:   273888      TOTAL SWAP (KB):        0
+WebView renderer 2845
+           TOTAL PSS:   170584            TOTAL RSS:   339128      TOTAL SWAP (KB):        0
+           TOTAL PSS:   102756            TOTAL RSS:   272864      TOTAL SWAP (KB):        0
+WebView renderer 2845
+           TOTAL PSS:   172428            TOTAL RSS:   340972      TOTAL SWAP (KB):        0
+Site closed, Ink home (+5s plus UI inspection)
+           TOTAL PSS:   110826            TOTAL RSS:   278852      TOTAL SWAP (KB):        0
+WebView renderer 3534
+           TOTAL PSS:    67320            TOTAL RSS:   196496      TOTAL SWAP (KB):        0
+Retained at approximately 15 seconds
+           TOTAL PSS:    86988            TOTAL RSS:   255032      TOTAL SWAP (KB):        0
+WebView renderer 3534
+           TOTAL PSS:    67473            TOTAL RSS:   198492      TOTAL SWAP (KB):        0
+Retained at approximately 30 seconds
+           TOTAL PSS:    85336            TOTAL RSS:   253380      TOTAL SWAP (KB):        0
+WebView renderer 3534
+           TOTAL PSS:    67465            TOTAL RSS:   198484      TOTAL SWAP (KB):        0
+Retained at approximately 60 seconds
+           TOTAL PSS:    85295            TOTAL RSS:   253380      TOTAL SWAP (KB):        0
+WebView renderer 3534
+           TOTAL PSS:    65492            TOTAL RSS:   196584      TOTAL SWAP (KB):        0
+

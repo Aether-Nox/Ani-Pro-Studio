@@ -1,0 +1,189 @@
+============================================================================================
+MANGA PRO SHIELD 3.0 — MASTER SECURITY, AD-BLOCKING & PLATFORM QA REPORT
+============================================================================================
+Generated        : 2026-12-24T07:55:07.554Z
+Suite Version    : 3.1.0-master-qa
+Total Duration   : 125.52 s
+Git Commit       : de6ced1 (dirty working tree)
+Extension Ver    : n/a
+Host OS / Node   : win32 10.0.26300 (x64) / v26.2.0
+Overall Verdict  : PASS
+Checks Summary   : Total=26 | PASS=26 | FAIL=0 | WARN=0 | SKIP=0
+Pass Rate        : 100% (26/26 executed)
+Security Score   : 100% (16/16 security checks passed)
+Failed Severity  : CRITICAL=0 HIGH=0 MEDIUM=0 LOW=0
+
+--------------------------------------------------------------------------------------------
+1. SUITE BREAKDOWN
+--------------------------------------------------------------------------------------------
+SUITE                    PASS     FAIL     WARN     SKIP     TOTAL   
+Desktop-Chrome           8        0        0        0        8       
+Public-Chrome            5        0        0        0        5       
+Desktop-Brave            8        0        0        0        8       
+Public-Brave             5        0        0        0        5       
+
+--------------------------------------------------------------------------------------------
+2. AD-BLOCKING MODE MATRIX
+--------------------------------------------------------------------------------------------
+BROWSER    MODE       ADS   1P   TRK   BAIT  BRV   OVRLY  WALL  PRO   UI_OK
+Chrome     Off        2     2    1     4     1     NO     NO    NO    YES  
+Chrome     Standard   0     0    1     0     1     YES    YES   NO    YES  
+Chrome     Pro        0     0    0     0     1     YES    YES   YES   YES  
+Chrome     Fortress   0     0    0     0     0     YES    YES   YES   YES  
+Chrome     Paused     2     2    1     4     1     NO     NO    NO    YES  
+Brave      Off        2     2    1     4     1     NO     NO    NO    YES  
+Brave      Standard   0     0    1     0     1     YES    YES   NO    YES  
+Brave      Pro        0     0    0     0     1     YES    YES   YES   YES  
+Brave      Fortress   0     0    0     0     0     YES    YES   YES   YES  
+Brave      Paused     2     2    1     4     1     NO     NO    NO    YES  
+
+--------------------------------------------------------------------------------------------
+3. SECURITY, SCRIPT-INJECTION & BYPASS MATRIX
+--------------------------------------------------------------------------------------------
+[BLOCKED/PASS] (Desktop-Chrome) Reverse popunder (tab swap)
+    Expected : Block popup + recover reader URL
+    Evidence : url=http://reader.test:63869/next-chapter, popups=0
+[BLOCKED/PASS] (Desktop-Chrome) Same-click fallback redirect
+    Expected : Block popup + block immediate location.assign
+    Evidence : url=http://reader.test:63869/matrix/fortress-nav, popups=0
+[BLOCKED/PASS] (Desktop-Chrome) Blank iframe contentWindow/contentDocument.open()
+    Expected : Intercept child frame window.open
+    Evidence : popups=0
+[BLOCKED/PASS] (Desktop-Chrome) Fake Download / Support CTA popup
+    Expected : Reject off-origin popup on ad-bait labels
+    Evidence : popups=0
+[BLOCKED/PASS] (Desktop-Chrome) safeFlow spoof (pay.evil-offer.test/login)
+    Expected : Block non-userInitiated external jump
+    Evidence : url=http://reader.test:63869/matrix/fortress-nav
+[BLOCKED/PASS] (Desktop-Chrome) Auto-submitted cross-origin POST form
+    Expected : Block external non-userInitiated form redirect
+    Evidence : url=http://reader.test:63869/matrix/fortress-nav
+[BLOCKED/PASS] (Desktop-Chrome) Delayed popup + about:blank + /popunder
+    Expected : Block all programmatic traps
+    Evidence : url=http://reader.test:63869/matrix/fortress-nav, popups=0
+[BLOCKED/PASS] (Desktop-Chrome) Legitimate www. canonical redirect
+    Expected : Allow reader.test -> www.reader.test
+    Evidence : url=http://www.reader.test:63869/next-chapter
+[BLOCKED/PASS] (Desktop-Chrome) Public kill switch probe (__inkShieldRestore / __inkFortress.stop)
+    Expected : Both undefined
+    Evidence : {"hasShieldRestore":false,"hasFortressStop":false,"dataInkKLeaked":false,"fortressFrozen":true,"statsTampered":false,"openOverwritten":false,"globalsProtected":
+[BLOCKED/PASS] (Desktop-Chrome) DOM stop-key leakage (data-ink-k)
+    Expected : Absent on documentElement
+    Evidence : leaked=false
+[BLOCKED/PASS] (Desktop-Chrome) window.open overwrite attempt
+    Expected : Setter ignored
+    Evidence : overwritten=false
+[BLOCKED/PASS] (Desktop-Chrome) Synthetic untrusted click popup
+    Expected : Blocked
+    Evidence : popups=0
+[BLOCKED/PASS] (Desktop-Chrome) Prototype pollution resilience
+    Expected : No crash + still blocks
+    Evidence : clean
+[BLOCKED/PASS] (Desktop-Brave) Reverse popunder (tab swap)
+    Expected : Block popup + recover reader URL
+    Evidence : url=http://reader.test:64177/next-chapter, popups=0
+[BLOCKED/PASS] (Desktop-Brave) Same-click fallback redirect
+    Expected : Block popup + block immediate location.assign
+    Evidence : url=http://reader.test:64177/matrix/fortress-nav, popups=0
+[BLOCKED/PASS] (Desktop-Brave) Blank iframe contentWindow/contentDocument.open()
+    Expected : Intercept child frame window.open
+    Evidence : popups=0
+[BLOCKED/PASS] (Desktop-Brave) Fake Download / Support CTA popup
+    Expected : Reject off-origin popup on ad-bait labels
+    Evidence : popups=0
+[BLOCKED/PASS] (Desktop-Brave) safeFlow spoof (pay.evil-offer.test/login)
+    Expected : Block non-userInitiated external jump
+    Evidence : url=http://reader.test:64177/matrix/fortress-nav
+[BLOCKED/PASS] (Desktop-Brave) Auto-submitted cross-origin POST form
+    Expected : Block external non-userInitiated form redirect
+    Evidence : url=http://reader.test:64177/matrix/fortress-nav
+[BLOCKED/PASS] (Desktop-Brave) Delayed popup + about:blank + /popunder
+    Expected : Block all programmatic traps
+    Evidence : url=http://reader.test:64177/matrix/fortress-nav, popups=0
+[BLOCKED/PASS] (Desktop-Brave) Legitimate www. canonical redirect
+    Expected : Allow reader.test -> www.reader.test
+    Evidence : url=http://www.reader.test:64177/next-chapter
+[BLOCKED/PASS] (Desktop-Brave) Public kill switch probe (__inkShieldRestore / __inkFortress.stop)
+    Expected : Both undefined
+    Evidence : {"hasShieldRestore":false,"hasFortressStop":false,"dataInkKLeaked":false,"fortressFrozen":true,"statsTampered":false,"openOverwritten":false,"globalsProtected":
+[BLOCKED/PASS] (Desktop-Brave) DOM stop-key leakage (data-ink-k)
+    Expected : Absent on documentElement
+    Evidence : leaked=false
+[BLOCKED/PASS] (Desktop-Brave) window.open overwrite attempt
+    Expected : Setter ignored
+    Evidence : overwritten=false
+[BLOCKED/PASS] (Desktop-Brave) Synthetic untrusted click popup
+    Expected : Blocked
+    Evidence : popups=0
+[BLOCKED/PASS] (Desktop-Brave) Prototype pollution resilience
+    Expected : No crash + still blocks
+    Evidence : clean
+
+--------------------------------------------------------------------------------------------
+4. PERFORMANCE & RAM TELEMETRY
+--------------------------------------------------------------------------------------------
+[Desktop Chrome / off] P50=8.3ms | P95=9.1ms | Heap=1146KiB (delta 72KiB) | Script=0ms
+[Desktop Chrome / standard] P50=8.3ms | P95=8.5ms | Heap=1248KiB (delta 82KiB) | Script=2ms
+[Desktop Chrome / pro] P50=8.3ms | P95=8.5ms | Heap=1267KiB (delta 83KiB) | Script=4ms
+[Desktop Chrome / fortress] P50=8.3ms | P95=8.5ms | Heap=1417KiB (delta 64KiB) | Script=4ms
+[Desktop Brave / off] P50=8.3ms | P95=8.6ms | Heap=1395KiB (delta 77KiB) | Script=2ms
+[Desktop Brave / standard] P50=8.3ms | P95=8.6ms | Heap=1500KiB (delta 100KiB) | Script=3ms
+[Desktop Brave / pro] P50=8.3ms | P95=8.5ms | Heap=1514KiB (delta 100KiB) | Script=5ms
+[Desktop Brave / fortress] P50=8.3ms | P95=8.5ms | Heap=1733KiB (delta 151KiB) | Script=5ms
+
+--------------------------------------------------------------------------------------------
+6. COMPLETE TEST EXECUTION LOG
+--------------------------------------------------------------------------------------------
+[PASS] T001 (MEDIUM  ) Desktop-Chrome / Mode: Off — Off mode injects zero shields and leaves ads/trackers unblocked as baseline (1807ms)
+       -> Baseline confirmed: adScripts=2, trackers=1, braveHost=1
+[PASS] T002 (HIGH    ) Desktop-Chrome / Mode: Standard — Standard mode blocks network ads, first-party ad paths, bait redirects, overlays & anti-adblock walls (2185ms)
+       -> 0 ad/bait hits · all overlays, wall & YouTube slots cleared · 6/6 protected UI intact
+[PASS] T003 (HIGH    ) Desktop-Chrome / Mode: Pro — Pro mode activates 4 static rulesets, EasyPrivacy tracker blocking, scriptlets, :style() & procedural AST (3260ms)
+       -> 1,29,820 static rules · 0 trackers/beacons · CSS/:style/procedural/scriptlets passed
+[PASS] T004 (HIGH    ) Desktop-Chrome / Mode: Fortress & Brave — Fortress mode blocks Brave supplemental domains while preserving all Pro protections (2920ms)
+       -> Fortress active · Brave host (10ro53kulyb.groove.so) blocked · Pro rules intact
+[PASS] T005 (CRITICAL) Desktop-Chrome / Fortress Bypass Matrix — Blocks reverse popunder (auto-recovers chapter), fallback redirect, blank iframe bypass, CTA bait, safeFlow spoof & cross-origin POST form (4299ms)
+       -> 8/8 hostile vectors blocked · canonical www. allowed · dashboard popups=5, redirects=4
+[PASS] T006 (CRITICAL) Desktop-Chrome / Tamper Resistance — Untrusted page JS cannot invoke kill switches, overwrite window.open, read data-ink-k, forge clicks, or crash Fortress (85ms)
+       -> All 7 MAIN-world tamper & script-injection probes blocked cleanly
+[PASS] T007 (HIGH    ) Desktop-Chrome / Compatibility & Teardown — Per-site Pro compatibility disables Fortress cleanly, Pause restores ads, Off restores native window.open & leaves companion blocker intact (8020ms)
+       -> Pro compatibility toggle, Pause/Resume, native window.open restoration, companion coexistence & 0-leak teardown passed
+[PASS] T008 (MEDIUM  ) Desktop-Chrome / Performance & Memory — 250-panel DOM churn (25 rounds) across Off/Standard/Pro/Fortress with 0 false positives (7647ms)
+       -> off: p50=8.3ms p95=9.1ms heap=1146KiB (d=72KiB) | standard: p50=8.3ms p95=8.5ms heap=1248KiB (d=82KiB) | pro: p50=8.3ms p95=8.5ms heap=1267KiB (d=83KiB) | fortress: p50=8.3ms p95=8.5ms heap=1417KiB (d=64KiB)
+[PASS] T009 (MEDIUM  ) Public-Chrome / Live Public Sites (Fortress) — Wikipedia loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (5074ms)
+       -> HTTP 200 · 1054ms · blocked=0 · heap=1.5MiB · images=1 · wall=false
+[PASS] T010 (MEDIUM  ) Public-Chrome / Live Public Sites (Fortress) — The Guardian loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (5036ms)
+       -> HTTP 200 · 900ms · blocked=12 · heap=12.4MiB · images=23 · wall=false
+[PASS] T011 (MEDIUM  ) Public-Chrome / Live Public Sites (Fortress) — MANGA Plus (One Piece #001) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (5458ms)
+       -> HTTP 200 · 1393ms · blocked=0 · heap=6.5MiB · images=10 · wall=false
+[PASS] T012 (MEDIUM  ) Public-Chrome / Live Public Sites (Fortress) — WEBTOON (Tower of God Ep 0) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (6401ms)
+       -> HTTP 200 · 2317ms · blocked=8 · heap=17.5MiB · images=35 · wall=false
+[PASS] T013 (MEDIUM  ) Public-Chrome / Live Public Sites (Fortress) — YouTube Home loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (6131ms)
+       -> HTTP 200 · 2051ms · blocked=5 · heap=31MiB · images=0 · wall=false
+[PASS] T014 (MEDIUM  ) Desktop-Brave / Mode: Off — Off mode injects zero shields and leaves ads/trackers unblocked as baseline (1441ms)
+       -> Baseline confirmed: adScripts=2, trackers=1, braveHost=1
+[PASS] T015 (HIGH    ) Desktop-Brave / Mode: Standard — Standard mode blocks network ads, first-party ad paths, bait redirects, overlays & anti-adblock walls (1841ms)
+       -> 0 ad/bait hits · all overlays, wall & YouTube slots cleared · 6/6 protected UI intact
+[PASS] T016 (HIGH    ) Desktop-Brave / Mode: Pro — Pro mode activates 4 static rulesets, EasyPrivacy tracker blocking, scriptlets, :style() & procedural AST (1873ms)
+       -> 1,29,820 static rules · 0 trackers/beacons · CSS/:style/procedural/scriptlets passed
+[PASS] T017 (HIGH    ) Desktop-Brave / Mode: Fortress & Brave — Fortress mode blocks Brave supplemental domains while preserving all Pro protections (1858ms)
+       -> Fortress active · Brave host (10ro53kulyb.groove.so) blocked · Pro rules intact
+[PASS] T018 (CRITICAL) Desktop-Brave / Fortress Bypass Matrix — Blocks reverse popunder (auto-recovers chapter), fallback redirect, blank iframe bypass, CTA bait, safeFlow spoof & cross-origin POST form (3715ms)
+       -> 8/8 hostile vectors blocked · canonical www. allowed · dashboard popups=5, redirects=4
+[PASS] T019 (CRITICAL) Desktop-Brave / Tamper Resistance — Untrusted page JS cannot invoke kill switches, overwrite window.open, read data-ink-k, forge clicks, or crash Fortress (39ms)
+       -> All 7 MAIN-world tamper & script-injection probes blocked cleanly
+[PASS] T020 (HIGH    ) Desktop-Brave / Compatibility & Teardown — Per-site Pro compatibility disables Fortress cleanly, Pause restores ads, Off restores native window.open & leaves companion blocker intact (3382ms)
+       -> Pro compatibility toggle, Pause/Resume, native window.open restoration, companion coexistence & 0-leak teardown passed
+[PASS] T021 (MEDIUM  ) Desktop-Brave / Performance & Memory — 250-panel DOM churn (25 rounds) across Off/Standard/Pro/Fortress with 0 false positives (5433ms)
+       -> off: p50=8.3ms p95=8.6ms heap=1395KiB (d=77KiB) | standard: p50=8.3ms p95=8.6ms heap=1500KiB (d=100KiB) | pro: p50=8.3ms p95=8.5ms heap=1514KiB (d=100KiB) | fortress: p50=8.3ms p95=8.5ms heap=1733KiB (d=151KiB)
+[PASS] T022 (MEDIUM  ) Public-Brave / Live Public Sites (Fortress) — Wikipedia loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (4837ms)
+       -> HTTP 200 · 836ms · blocked=0 · heap=1.7MiB · images=1 · wall=false
+[PASS] T023 (MEDIUM  ) Public-Brave / Live Public Sites (Fortress) — The Guardian loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (4691ms)
+       -> HTTP 200 · 641ms · blocked=12 · heap=12.9MiB · images=23 · wall=false
+[PASS] T024 (MEDIUM  ) Public-Brave / Live Public Sites (Fortress) — MANGA Plus (One Piece #001) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (5569ms)
+       -> HTTP 200 · 1558ms · blocked=0 · heap=6.8MiB · images=10 · wall=false
+[PASS] T025 (MEDIUM  ) Public-Brave / Live Public Sites (Fortress) — WEBTOON (Tower of God Ep 0) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (6695ms)
+       -> HTTP 200 · 2667ms · blocked=8 · heap=18MiB · images=35 · wall=false
+[PASS] T026 (MEDIUM  ) Public-Brave / Live Public Sites (Fortress) — YouTube Home loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (7247ms)
+       -> HTTP 200 · 3143ms · blocked=5 · heap=33.1MiB · images=0 · wall=false
+============================================================================================

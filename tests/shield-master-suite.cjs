@@ -3,7 +3,7 @@
 
 /**
  * ============================================================================
- * Manga Pro Shield 3.1 — Master Security, Ad-Blocking & Platform QA Suite
+ * Manga Pro Shield 3.2 — Master Security, Ad-Blocking & Platform QA Suite
  * ============================================================================
  *
  * Comprehensive, sandboxed developer QA and defensive verification harness for:
@@ -51,7 +51,7 @@ const ROOT = fs.existsSync(path.join(__dirname, 'manifest.json'))
   : path.resolve(__dirname, '..');
 
 const IS_WIN = process.platform === 'win32';
-const SUITE_VERSION = '3.1.0-master-qa';
+const SUITE_VERSION = '3.2.0-master-qa';
 
 // ----------------------------------------------------------------------------
 // 1.1 CLI Argument Parsing & Configuration
@@ -67,7 +67,7 @@ function parseArgs(argv) {
     stressRounds: Number(process.env.SHIELD_STRESS_ROUNDS || 25),
     chromePath: process.env.CHROME_PATH || '',
     bravePath: process.env.BRAVE_PATH || '',
-    apkPath: path.join(ROOT, 'release', 'android', 'Manga-Pro-Shield-3.1.apk'),
+    apkPath: path.join(ROOT, 'release', 'android', 'Manga-Pro-Shield-3.2.apk'),
     emulatorHeadless: true,
     keepEmulator: false,
     bootEmulator: false,
@@ -181,7 +181,7 @@ function parseArgs(argv) {
 
 function printUsage() {
   console.log(`
-Manga Pro Shield 3.1 — Master Security & Ad-Block Verification Suite (${SUITE_VERSION})
+Manga Pro Shield 3.2 — Master Security & Ad-Block Verification Suite (${SUITE_VERSION})
 
 Usage:
   node tests/shield-master-suite.cjs [suites...] [options...]
@@ -211,7 +211,7 @@ Options:
   --out-dir <path>      Output directory for .md and .txt reports (default: reports/shield-audit)
   --chrome-path <path>  Override Chrome executable path
   --brave-path <path>   Override Brave executable path
-  --apk <path>          Override APK path (default: release/android/Manga-Pro-Shield-3.1.apk)
+  --apk <path>          Override APK path (default: release/android/Manga-Pro-Shield-3.2.apk)
   --timeout <ms>        Playwright default timeout in ms (default: 12000)
   --verbose             Print detailed per-test logs live to stdout
   --help                Show this help text
@@ -3525,7 +3525,7 @@ function renderMarkdownReport(report) {
   const push = (...xs) => lines.push(...xs);
 
   push(
-    `# Manga Pro Shield 3.1 — Master Security, Ad-Blocking & Platform QA Report`,
+    `# Manga Pro Shield 3.2 — Master Security, Ad-Blocking & Platform QA Report`,
     '',
     `- **Generated:** ${report.finishedAt.toISOString()}`,
     `- **Suite Version:** ${SUITE_VERSION}`,
@@ -3823,7 +3823,7 @@ async function main() {
   const report = new AuditReport(env, opts, plan);
 
   console.log('==============================================================================');
-  console.log(` Manga Pro Shield 3.1 — Master Security & Ad-Block Suite (${SUITE_VERSION})`);
+  console.log(` Manga Pro Shield 3.2 — Master Security & Ad-Block Suite (${SUITE_VERSION})`);
   console.log(` Repo: ${ROOT} (commit ${env.gitCommit}${env.gitDirty ? ' dirty' : ''})`);
   console.log('==============================================================================');
 

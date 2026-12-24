@@ -1,6 +1,6 @@
 // All Ink surfaces use the same small set of appearance preferences.
 const inkScenes={
-  classic:['Ink','Vermilion & paper'],seasons:['Four seasons','Follows the calendar'],
+  forest:['Forest','Evergreen'],classic:['Ink','Vermilion & paper'],seasons:['Four seasons','Follows the calendar'],
   sakura:['Sakura','Cherry blossom'],midnight:['Midnight Tokyo','Indigo & neon'],mono:['Monochrome','Manga in ink']
 };
 function inkLook(root,embedded){
@@ -9,7 +9,7 @@ function inkLook(root,embedded){
   function season(){
     const name=root.dataset.inkScene;
     root.dataset.inkSeason=name==='seasons'?['winter','spring','summer','autumn'][Math.floor(((new Date().getMonth()+1)%12)/3)]:
-      ({sakura:'spring',midnight:'city',mono:'ink'})[name]||'autumn';
+      ({forest:'summer',sakura:'spring',midnight:'city',mono:'ink'})[name]||'autumn';
   }
   function set(key,value,initial){
     if(initial&&seen.has(key))return;

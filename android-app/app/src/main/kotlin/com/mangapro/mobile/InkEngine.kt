@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 // Only the bundled Ink document gets a port. The browsing WebView has no native bridge.
 @SuppressLint("SetJavaScriptEnabled")
-class InkEngine(context: Context, chrome: WebChromeClient, val handle: (JSONObject) -> Unit) {
+class InkEngine(context: Context, chrome: WebChromeClient, val handle: (JSONObject) -> Unit, profile:String? = null) {
     companion object {
         const val HOST = "ink.mangapro.invalid"
         private const val ORIGIN = "https://ink.mangapro.invalid"
@@ -29,6 +29,7 @@ class InkEngine(context: Context, chrome: WebChromeClient, val handle: (JSONObje
         private set
 
     val view = WebView(context).apply {
+        if(profile!=null) androidx.webkit.WebViewCompat.setProfile(this,profile)
         layoutParams = LinearLayout.LayoutParams(-1,0,1f)
         settings.apply {
             javaScriptEnabled = true

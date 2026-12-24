@@ -322,7 +322,7 @@
       const skip = !state.on || !host || excluded(host, paused);
 
       const switching =
-        prior.prefs.legacy!==state.prefs.legacy || prior.prefs.memory!==state.prefs.memory ||
+        prior.prefs.legacy!==state.prefs.legacy || prior.prefs.classic!==state.prefs.classic || prior.prefs.memory!==state.prefs.memory ||
         policy?.names.some(k=>excluded(host,disabled(prior,k))!==excluded(host,off(k))) ||
         prior.mode !== state.mode ||
         strict(prior, host) !== strict(state, host);
@@ -434,11 +434,11 @@
     try {
       const [a, b] = await Promise.all([
         script.executeScript({ target, world: 'MAIN', func: () => { const s = window.__inkFortress?.stats; return [window.__inkBlockedPopups || 0, s?.popups || 0, s?.redirects || 0, s?.recovered || 0] } }),
-        script.executeScript({ target, world: 'ISOLATED', func: () => [globalThis.__inkOverlayCount || 0,Math.round((performance.memory?.usedJSHeapSize||0)/1048576)] })
+        script.executeScript({ target, world: 'ISOLATED', func: () => [globalThis.__inkOverlayCount || 0,Math.round((performance.memory?.usedJSHeapSize||0)/1048576),globalThis.__inkEvents32||[]] })
       ]);
       const count = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
       const [base, extra, redirects, recovered] = (a?.[0]?.result || []).map(count);
-      Object.assign(out, { popups: base + extra, redirects, recovered, overlays: count(b?.[0]?.result?.[0]??b?.[0]?.result),heap:count(b?.[0]?.result?.[1]) });
+      Object.assign(out, { popups: base + extra, redirects, recovered, overlays: count(b?.[0]?.result?.[0]??b?.[0]?.result),events:b?.[0]?.result?.[2]||[],heap:count(b?.[0]?.result?.[1]) });
     } catch { }
     try {
       const matches = await dnr.getMatchedRules({ tabId: id });
@@ -465,7 +465,7 @@
       Promise.all([read(),dnr.getSessionRules()]).then(([st,rules])=>{
         const temporary=rules.some(r=>r.id===tempId(s.tab.id)&&r.condition.initiatorDomains?.includes(h));
         if(temporary)temporaryTabs.add(s.tab.id);
-        reply({memory:st.prefs.memory,legacy:st.prefs.legacy,muted:excluded(h,disabled(st,'cosmetic')),temporary});
+        reply({adaptive:!st.prefs.classic&&!st.prefs.legacy,memory:st.prefs.memory,legacy:st.prefs.legacy,muted:excluded(h,disabled(st,'cosmetic')),temporary});
       }).catch(()=>reply({}));
       return true;
     }

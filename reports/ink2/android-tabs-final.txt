@@ -1,0 +1,25 @@
+Stopping: com.mangapro.mobile
+Starting: Intent { act=android.intent.action.SEND typ=text/plain cmp=com.mangapro.mobile/.MainActivity (has extras) }
+Status: ok
+LaunchState: COLD
+Activity: com.mangapro.mobile/.MainActivity
+TotalTime: 928
+WaitTime: 931
+Complete
+Visible reader Wikipedia
+Starting: Intent { act=android.intent.action.SEND typ=text/plain cmp=com.mangapro.mobile/.MainActivity (has extras) }
+Warning: Activity not started, intent has been delivered to currently running top-most instance.
+Status: ok
+LaunchState: UNKNOWN (0)
+Activity: com.mangapro.mobile/.MainActivity
+TotalTime: 0
+WaitTime: 6
+Complete
+Visible reader One Piece
+Visible reader Wikipedia
+Visible reader One Piece
+Visible reader Wikipedia
+Cold launch, sharing, hibernate, restore, close and Ink home passed
+12-24 13:35:36.258  4727  4788 I ShieldBench: 768 matched · Rust 1353 vs Kotlin 1187 ns/lookup
+12-24 13:37:53.611  5464  5523 I ShieldBench: 768 matched · Rust 1006 vs Kotlin 1471 ns/lookup
+Landscape scrollable menu passed

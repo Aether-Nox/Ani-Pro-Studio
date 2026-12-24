@@ -165,7 +165,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     return true;
   }
   if(m.action==='saveInkLook'&&sender.tab&&inkLookKeys.includes(m.key)&&
-      (m.key==='mpInkScene'?['classic','seasons','sakura','midnight','mono'].includes(m.value):typeof m.value==='boolean')){
+      (m.key==='mpInkScene'?['classic','seasons','sakura','midnight','mono','forest'].includes(m.value):typeof m.value==='boolean')){
     chrome.storage.local.set({[m.key]:m.value}).then(()=>reply({success:true}),()=>reply({success:false}));
     return true;
   }

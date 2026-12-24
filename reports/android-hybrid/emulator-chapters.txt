@@ -1,0 +1,39 @@
+Performing Streamed Install
+Success
+[#001] One Piece | MANGA Plus before 289.6 MiB
+3s 335.9 MiB
+8s 376 MiB
+12s 389 MiB
+16s 399.3 MiB
+20s 423.9 MiB
+25s 421.3 MiB
+29s 445.6 MiB
+33s 456 MiB
+36s 443.7 MiB
+40s 437.5 MiB
+44s 432 MiB
+48s 436.3 MiB
+52s 445.2 MiB
+56s 432.4 MiB
+60s 441.7 MiB
+64s 380.8 MiB
+68s 383.3 MiB
+72s 377.3 MiB
+76s 381 MiB
+79s 379.2 MiB
+83s 389.5 MiB
+87s 385.3 MiB
+91s 373 MiB
+12-24 09:21:12.738  5929  5929 I MPHybrid: DOM counts=[55,53,2,0] result=-4
+12-24 09:21:12.738  5929  5929 I MPHybrid: RESULT success=53 total=53 steps=269 failure=Site count includes extras. End unverified. lanes=1
+[Season 1] Ep. 1 - 1F.Headon's Floor | Tower of God before 287.8 MiB
+3s 308.6 MiB
+7s 314.8 MiB
+11s 297.5 MiB
+14s 300.8 MiB
+18s 304.8 MiB
+22s 310.8 MiB
+26s 308.9 MiB
+29s 303.6 MiB
+12-24 09:22:13.102  6808  6808 I MPHybrid: DOM counts=[0,0,0,52] result=-1
+12-24 09:22:13.102  6808  6808 I MPHybrid: RESULT success=52 total=52 steps=123 failure= lanes=1

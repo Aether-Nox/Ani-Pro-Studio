@@ -1,0 +1,3 @@
+{"title":"[#001] One Piece | MANGA Plus","found":4,"direct":53,"crops":0,"bad":0,"changes":59,"maxBytes":779076,"firstMs":292,"status":-1,"elapsedMs":33389,"initial":0,"restored":0,"pageCount":"1 / 59","pageNodes":59,"panels":53,"mounted":3}
+{"title":"[Season 1] Ep. 0 | Tower of God","found":8,"direct":8,"crops":0,"bad":0,"changes":2,"maxBytes":49557,"firstMs":226,"status":-1,"elapsedMs":2181,"initial":0,"restored":0,"pageNodes":0,"panels":8,"mounted":3}
+{"title":"[Season 1] Ep. 1 - 1F.Headon's Floor | Tower of God","found":52,"direct":52,"crops":0,"bad":0,"changes":16,"maxBytes":56709,"firstMs":205,"status":-1,"elapsedMs":8107,"initial":0,"restored":0,"pageNodes":0,"panels":52,"mounted":3}

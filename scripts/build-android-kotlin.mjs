@@ -79,4 +79,4 @@ for (const [name, data] of Object.entries(assets)) {
     renameSync(target+'.partial',target);
   }
 }
-console.log('Android Shield 3.1', {pro:domains.size, standard:standard.size, scoped:scoped.size});
+console.log('Android Shield 3.2', {pro:domains.size, standard:standard.size, scoped:scoped.size});

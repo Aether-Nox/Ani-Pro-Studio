@@ -185,6 +185,20 @@ function inkReader(hud){
       monitor.observe(label,{childList:true,characterData:true,subtree:true});syncProgress();
       history.push(()=>{monitor.disconnect();attrs.forEach((k,i)=>saved[i]===null?bar.removeAttribute(k):bar.setAttribute(k,saved[i]));});
     }
+    const glass=fold(settings,'Reading comfort');
+    const opacity=create('input','',glass);
+    opacity.type='range';opacity.min='65';opacity.max='100';opacity.value='100';opacity.setAttribute('aria-label','HUD opacity');
+    const priorOpacity=hud.style.opacity;
+    on(opacity,'input',()=>hud.style.opacity=opacity.value/100);
+    const dock=create('button','',glass,'Dock to nearest edge');
+    on(dock,'click',()=>{
+      const r=hud.getBoundingClientRect();
+      hud.style.left=(r.left+r.width/2<innerWidth/2?10:Math.max(0,innerWidth-r.width-10))+'px';hud.style.right='auto';
+    });
+    const cinema=create('button','',glass,'Hide HUD during fullscreen');
+    on(cinema,'click',()=>cinema.setAttribute('aria-pressed',String(cinema.getAttribute('aria-pressed')!=='true')));
+    on(document,'fullscreenchange',()=>hud.toggleAttribute('data-ink-cinema',!!document.fullscreenElement&&cinema.getAttribute('aria-pressed')==='true'));
+    history.push(()=>{hud.style.opacity=priorOpacity;hud.removeAttribute('data-ink-cinema')});
     const editing=create('div','ink-edit',comic);
     for(const id of ['reader-original-btn','reader-edit-btn'])put(find(id),editing);
     const files=fold(comic,'Chapter & bookmarks');

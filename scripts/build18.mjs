@@ -191,7 +191,7 @@ const inkControls=read('src/ink/icons.js')+'\n'+read('src/ink/finish.js')+'\n'+r
   '\nconst inkFinishCSS='+JSON.stringify(read('src/ink/finish.css')+'\n'+read('src/ink/extras.css'))+';\n';
 writeFileSync('dist/ink-icons.js',inkControls);
 writeFileSync('dist/ink-pages.js',inkControls+'\n'+policy+'\n'+read('src/ink/portable.js')+'\n'+read('src/ink/engine-view.js')+'\n'+read('src/ink/storage-view.js')+'\n'+read('src/ink/dashboard.js')+'\n'+read('src/ink/pages.js'));
-writeFileSync('dist/ink-pages.css',read('src/ink/pages.css')+'\n'+read('src/ink/storage.css'));
+writeFileSync('dist/ink-pages.css',read('src/ink/pages.css')+'\n'+read('src/ink/storage.css')+'\n'+read('ink2.css'));
 const panelStyle=read('src/ink/hud.css').replaceAll('@HUD','#gemini-manga-hud#gemini-manga-hud[data-ink]');
 writeFileSync('dist/ink-hud.js','(()=>{if(globalThis.__mpInk)return;\n'+inkControls+
   '\nconst inkCSS='+JSON.stringify(panelStyle)+';\n'+read('src/ink/hud.js')+'\n})();');

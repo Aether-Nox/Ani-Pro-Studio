@@ -71,6 +71,11 @@
       }
       const label=add('span',nav,'i-label','Control center');nav.prepend(label);
       moves.push(inkStorageView(nav));
+      const room=add('a',nav,'i-gpu','Reading room');
+      room.href='browser.html';icon(room,'clock');
+      const privacy=add('a',nav,'i-gpu','Browser privacy');
+      privacy.href='browser.html#privacy';icon(privacy,'lock');
+      moves.push(()=>{room.remove();privacy.remove()});
       const grant=q('#grant');
       if(grant){
         // Query only running reader scripts. The user reviews exact hosts before

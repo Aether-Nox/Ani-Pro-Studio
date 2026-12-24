@@ -134,7 +134,7 @@ test('Shield 3 APK assets match source, with no bridge or debug signing fallback
   assert.match(activity,/epoch == id/);
   assert.doesNotMatch(fs.readFileSync(path.join(root,'build.gradle.kts'),'utf8'),/getByName\("debug"\)/);
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT,'scripts/build-android-kotlin.mjs'),'utf8'),/rmSync/);
-  const apk=path.join(ROOT,'release/android/Manga-Pro-Shield-3.1.apk');
+  const apk=path.join(ROOT,'release/android/Manga-Pro-Shield-3.2.apk');
   if(!fs.existsSync(apk))return t.skip('Build signed APK first');
   const bytes=fs.readFileSync(apk);
   const sum = require('node:crypto').createHash('sha256').update(bytes).digest('hex');

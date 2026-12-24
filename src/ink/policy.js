@@ -18,6 +18,7 @@ const inkPolicy=(()=>{
     if(entry){used-=entry.size;hot.delete(event.data);}
   };
   async function state(){
+    if(chrome.extension?.inIncognitoContext)return {...defaults,mode:"private"};
     if(!active)active=(async()=>{
       const {mpStorage2}=await chrome.storage.local.get(['mpStorage2']);
       const config={...defaults,...mpStorage2};

@@ -12,7 +12,7 @@ globalThis.ShieldPolicy=(()=>{
    return {allow:domains(rows.filter(h=>h.startsWith('@@')).map(h=>h.slice(2)),250),block:domains(rows.filter(h=>!h.startsWith('@@')),250)};
  }
  function normalize(x={}){
-   const p={legacy:x.legacy===true,memory:['eco','performance'].includes(x.memory)?x.memory:'balanced',sites:{},custom:x.custom||'',region:['jp','kr','cn'].includes(x.region)?x.region:'',native:x.native!==false,feed:x.feed||'',pin:x.pin||'',auto:!!x.auto};
+   const p={legacy:x.legacy===true,classic:x.classic===true,memory:['eco','performance'].includes(x.memory)?x.memory:'balanced',sites:{},custom:x.custom||'',region:['jp','kr','cn'].includes(x.region)?x.region:'',native:x.native!==false,feed:x.feed||'',pin:x.pin||'',auto:!!x.auto};
    if(p.feed||p.pin){
      const u=new URL(p.feed);
      if(u.protocol!=='https:'||!valid(u.hostname)||u.username||u.password||u.hash||u.search||p.feed.length>450||!/^[a-f0-9]{64}$/.test(p.pin))throw Error('Use a public HTTPS pack URL and its 64-character signing-key fingerprint.');

@@ -1,5 +1,9 @@
 // shield/defuse.js — runs in MAIN world at document_start
 (() => {
+  function reportGuard(detail) {
+    // Diagnostics must never interrupt a blocked navigation.
+    try { window.dispatchEvent(new CustomEvent('ink-guard-activity', {detail})); } catch {}
+  }
   if (window.__inkMainShield) return;
   window.__inkMainShield = true;
   window.__inkBlockedPopups = 0;
@@ -85,7 +89,7 @@
   const guard = function (url, target, features) {
     if (!allowOnce && isSuspiciousPopup(url)) {
       const now=performance.now();
-      if(now-lastBlocked>=200){window.__inkBlockedPopups++;lastBlocked=now}
+      if(now-lastBlocked>=200){window.__inkBlockedPopups++;reportGuard('Popup');lastBlocked=now}
       return { closed: false, close: noop, focus: noop, blur: noop, document: { write: noop, close: noop } };
     }
     return origOpen.call(window, url, target, features);

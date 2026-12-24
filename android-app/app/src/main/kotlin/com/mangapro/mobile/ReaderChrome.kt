@@ -13,10 +13,23 @@ import androidx.core.graphics.PathParser
 internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
     fun dp(value: Int) = (value * ctx.resources.displayMetrics.density + .5f).toInt()
     private fun shade(day: String, night: String) = Color.parseColor(if (dark) night else day)
-    val paper = shade("#FCFAF6", "#141820")
+    private val scene = ctx.getSharedPreferences("mp_prefs", Context.MODE_PRIVATE).getString("scene","classic")
+    val paper = when(scene){
+        "midnight" -> shade("#F4F7FE","#101527")
+        "sakura" -> shade("#FFF6F8","#23171F")
+        "forest" -> shade("#F2F8F1","#11201E")
+        "mono" -> shade("#F7F7F7","#151515")
+        else -> shade("#FCFAF6","#141820")
+    }
     val card = shade("#FFFFFF","#222935")
-    val tint = shade("#F8E7DE","#402A29")
-    val accent = shade("#B7361C","#FF967A")
+    val accent = when(scene){
+        "midnight" -> shade("#354BAB","#A6BDFF")
+        "sakura" -> shade("#AE345F","#FFA3C5")
+        "forest" -> shade("#176249","#91D9AE")
+        "mono" -> shade("#353535","#E4E4E4")
+        else -> shade("#B7361C","#FF967A")
+    }
+    val tint = androidx.core.graphics.ColorUtils.blendARGB(paper,accent,.12f)
     val ink = shade("#222329","#F7F3ED")
     val muted = shade("#696861","#B1B6C0")
     val border = shade("#E7E2DA","#353D49")
@@ -29,6 +42,9 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
         tile(fill,radius),tile(Color.WHITE,radius))
 
     enum class Glyph(val path: String) {
+        BACK("M15 5 L8 12 L15 19"), NEXT("M9 5 L16 12 L9 19"),
+        HISTORY("M3 12 A9 9 0 1 0 6 5 L3 8 M3 3V8H8 M12 7V12L16 14"),
+        SHARE("M12 15V3M7 8L12 3L17 8M5 12V21H19V12"),
         BOOK("M12 6 Q8 3 2 4 L2 18 Q8 17 12 20 Q16 17 22 18 L22 4 Q16 3 12 6 V20 M6 9 L9 10 M15 10 L18 9"),
         TRANSLATE("M2 5 H15 M8 2 V5 M12 5 Q11 13 3 17 M5 9 Q7 13 11 15 M12 21 L17 9 L22 21 M14 17 H20"),
         STOP("M6 6 H18 V18 H6 Z"),
@@ -106,7 +122,7 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
             addView(TextView(ctx).apply {
                 text = title
                 setTextColor(ink)
-                typeface = Typeface.create("serif",Typeface.BOLD)
+                typeface = InkFonts.heading(ctx)
                 textSize = 23f
             })
         }
@@ -128,7 +144,7 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
             list.addView(TextView(ctx).apply {
                 text = label
                 textSize = 15f
-                typeface = Typeface.create("sans-serif-medium",Typeface.NORMAL)
+                typeface = InkFonts.ui(ctx)
                 setTextColor(if(warning) accent else ink)
                 setCompoundDrawables(icon(glyph,if(warning) accent else muted,20),null,null,null)
                 compoundDrawablePadding = dp(15)
@@ -137,7 +153,7 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
                 minHeight = dp(48)
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true
-                setOnClickListener {dialog.dismiss();chosen(i)}
+                setOnClickListener {performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);dialog.dismiss();chosen(i)}
             })
         }
         body.addView(ScrollView(ctx).apply {addView(list)}, LinearLayout.LayoutParams(-1,-2))
@@ -147,11 +163,29 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
             setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
             setDimAmount(.38f)
         }
+        if(ctx is PrivateReader)dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         dialog.show()
+        body.translationY=dp(22).toFloat();body.alpha=.2f
+        body.animate().translationY(0f).alpha(1f).setDuration(180).start()
+        var down=0f
+        headings.setOnTouchListener { _,e ->
+            when(e.actionMasked){
+                MotionEvent.ACTION_DOWN -> down=e.rawY
+                MotionEvent.ACTION_MOVE -> body.translationY=maxOf(0f,e.rawY-down)
+                else -> if(body.translationY>dp(52))dialog.dismiss() else body.animate().translationY(0f).setDuration(130).start()
+            };true
+        }
         dialog.window?.apply {
             val screen = ctx.resources.displayMetrics
             attributes = attributes.apply { y = dp(10) }
             setLayout(minOf(screen.widthPixels-dp(20),dp(480)),WindowManager.LayoutParams.WRAP_CONTENT)
         }
     }
+}
+
+internal object InkFonts {
+    private val fonts=mutableMapOf<String,Typeface>()
+    private fun font(ctx:Context,n:String)=fonts.getOrPut(n){Typeface.createFromAsset(ctx.assets,"type/"+n+".ttf")}
+    fun ui(ctx:Context)=font(ctx,"inter")
+    fun heading(ctx:Context)=font(ctx,"newsreader")
 }
