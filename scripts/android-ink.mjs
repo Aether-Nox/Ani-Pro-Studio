@@ -5,7 +5,7 @@ import {transform} from './mobile.mjs';
 const dir='android-app/app/src/main/assets/ink/';
 for(const f of ['policy.js','regional.js','center.js','center.css'])emit(f,readFileSync('shield/'+f));
 const parts={};
-const paths=['vendor/jszip.min.js','vendor/JSZip-LICENSE.md','icons/ink-day.webp','icons/ink-night.webp','icons/ink128.png',
+const paths=['vendor/jszip.min.js','vendor/JSZip-LICENSE.md','icons/ink-day.webp','icons/ink-night.webp','icons/ink-spring.webp','icons/ink-winter.webp','icons/ink128.png',
   ...['core','core18','advanced_renderer','ink-hud','background','storage18','v18-content','wasm-config','v17-pcm','live18-pcm'].map(x=>'dist/'+x+'.js'),
   'dist/strip_scan.wasm','dist/manga_core.wasm'];
 for(const path of paths) {

@@ -897,11 +897,14 @@ function bindSubtitleControls(hud) {
       host.addEventListener('toggle',()=>{
         if (liveCaptions===state && !host.matches(':popover-open')) endLiveCaptions();
       },{signal:listeners.signal});
-      const opts={signal:listeners.signal,capture:true};
+      const opts={signal:listeners.signal,capture:true,passive:true};
       window.addEventListener('pagehide',()=>endLiveCaptions(),opts);
       document.addEventListener('fullscreenchange',showOverlay,opts);
       window.addEventListener('resize',position,opts);
-      window.addEventListener('scroll',position,opts);
+      let positionFrame=0;
+      window.addEventListener('scroll',()=>{
+        if(!positionFrame)positionFrame=requestAnimationFrame(()=>{positionFrame=0;if(!opts.signal.aborted)position()});
+      },opts);
       if(mode==='live')document.addEventListener('seeking',e=>{
         if(e.target instanceof HTMLVideoElement && e.isTrusted){
           clear();

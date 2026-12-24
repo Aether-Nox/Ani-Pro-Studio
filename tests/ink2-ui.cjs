@@ -90,6 +90,31 @@ const zip=require('../vendor/jszip.min.js');
   assert.deepEqual(counts,{cache:1,captions:0,checkpoints:0,resume:0,glossary:1,library:1});
   console.log('PASS · host deletion across pages, invalid range, selective caption and checkpoint deletion, unrelated records retained');
   await p.goto(base+'options18.html');await p.waitForSelector('a[href*="browser.html"]');await snap('desktop-settings');
+  const labels=await p.locator('#studio-tabs :is(button,a)').allTextContents();
+  assert.equal(new Set(labels.map(label=>label.trim())).size,labels.length,'Control Center entries must be distinct');
+  assert.equal(await p.locator('#studio-tabs a[href="reader18.html"]').count(),1);
+  for(const work of ['subtitles','comics']){
+    await p.click('[data-tab="ink-'+work+'"]');
+    const pane=p.locator('#ink-'+work+'.active');
+    await pane.locator('button.primary').click({timeout:5000});
+    await pane.locator('[role=status]').getByText(/Saved for/).waitFor({timeout:5000});
+    assert.equal(await p.evaluate(async()=>(await chrome.storage.local.get('mpWorkspace')).mpWorkspace),work);
+    await snap('desktop-'+work);
+  }
+  await p.click('#ink-comics .i-work-links button:first-child');
+  await p.waitForSelector('#resume.active',{timeout:5000});
+  for(const suffix of ['','17','18']){
+    await p.setViewportSize({width:360,height:750});
+    await p.goto(base+'options'+suffix+'.html');
+    await p.click('[data-tab=ink-comics]');
+    await p.waitForSelector('#ink-comics.active');
+    assert.equal(await p.locator('#studio-tabs a[href="reader'+suffix+'.html"]').count(),1);
+    await p.click('[data-tab=ink-subtitles]');
+    await p.waitForSelector('#ink-subtitles.active');
+    await p.click('[data-tab=dashboard]');
+    await p.waitForSelector('#dashboard.active');
+  }
+  console.log('PASS · control center translation, subtitles, reader links and dashboard return at 360px for 16, 17 and 18');
   for(const adaptive of [true,false]){
     const page=await ctx.newPage();
     page.on('pageerror',e=>errors.push(e.message));

@@ -309,3 +309,6 @@
 @HUD[data-ink-pill] .ink-pill{display:block!important;min-height:42px!important;border:0!important;padding:8px 20px!important;font-variant-numeric:tabular-nums!important;color:var(--ink)!important;background:var(--paper)!important}
 @HUD :is(.ink-progress,.ink-latest,#mp-checkpoint-list){font-variant-numeric:tabular-nums!important;line-height:1.45!important}
 @media(prefers-reduced-motion:no-preference){@HUD:not([data-ink-still]) button:active{transform:scale(.97)}}
+
+@HUD .ink-brand b{font-family:"Comic Sans MS","Chalkboard SE",cursive!important;font-size:19px!important;letter-spacing:0!important}
+@HUD :is(button,summary,label){font-family:"Segoe UI Variable","Trebuchet MS",sans-serif!important;line-height:1.4!important}

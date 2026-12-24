@@ -1,13 +1,13 @@
 # Manga Pro Shield 3.2 — Master Security, Ad-Blocking & Platform QA Report
 
-- **Generated:** 2026-12-24T08:40:48.282Z
+- **Generated:** 2026-12-24T13:20:20.812Z
 - **Suite Version:** 3.2.0-master-qa
-- **Duration:** 117.41 s
-- **Repository Commit:** `f8646b9` (uncommitted changes present)
+- **Duration:** 115.13 s
+- **Repository Commit:** `a721420` (uncommitted changes present)
 - **Extension Version:** `18.2.6`
 - **Host Platform:** win32 10.0.26300 (x64) · Node v26.2.0
 - **Browsers Detected:** Chrome=yes · Brave=yes
-- **Android APK:** 6.12 MiB · SHA-256 `26c82739c2611f5b...`
+- **Android APK:** 7.11 MiB · SHA-256 `b275ba4fdf012637...`
 
 ---
 
@@ -63,27 +63,27 @@
 
 | Platform | Test Vector | Expected Behavior | Result | Evidence |
 | :--- | :--- | :--- | :---: | :--- |
-| Desktop-Chrome | Reverse popunder (tab swap) | Block popup + recover reader URL | **BLOCKED/PASS** | `url=http://reader.test:57178/next-chapter, popups=0` |
-| Desktop-Chrome | Same-click fallback redirect | Block popup + block immediate location.assign | **BLOCKED/PASS** | `url=http://reader.test:57178/matrix/fortress-nav, popups=0` |
+| Desktop-Chrome | Reverse popunder (tab swap) | Block popup + recover reader URL | **BLOCKED/PASS** | `url=http://reader.test:64342/next-chapter, popups=0` |
+| Desktop-Chrome | Same-click fallback redirect | Block popup + block immediate location.assign | **BLOCKED/PASS** | `url=http://reader.test:64342/matrix/fortress-nav, popups=0` |
 | Desktop-Chrome | Blank iframe contentWindow/contentDocument.open() | Intercept child frame window.open | **BLOCKED/PASS** | `popups=0` |
 | Desktop-Chrome | Fake Download / Support CTA popup | Reject off-origin popup on ad-bait labels | **BLOCKED/PASS** | `popups=0` |
-| Desktop-Chrome | safeFlow spoof (pay.evil-offer.test/login) | Block non-userInitiated external jump | **BLOCKED/PASS** | `url=http://reader.test:57178/matrix/fortress-nav` |
-| Desktop-Chrome | Auto-submitted cross-origin POST form | Block external non-userInitiated form redirect | **BLOCKED/PASS** | `url=http://reader.test:57178/matrix/fortress-nav` |
-| Desktop-Chrome | Delayed popup + about:blank + /popunder | Block all programmatic traps | **BLOCKED/PASS** | `url=http://reader.test:57178/matrix/fortress-nav, popups=0` |
-| Desktop-Chrome | Legitimate www. canonical redirect | Allow reader.test -> www.reader.test | **BLOCKED/PASS** | `url=http://www.reader.test:57178/next-chapter` |
+| Desktop-Chrome | safeFlow spoof (pay.evil-offer.test/login) | Block non-userInitiated external jump | **BLOCKED/PASS** | `url=http://reader.test:64342/matrix/fortress-nav` |
+| Desktop-Chrome | Auto-submitted cross-origin POST form | Block external non-userInitiated form redirect | **BLOCKED/PASS** | `url=http://reader.test:64342/matrix/fortress-nav` |
+| Desktop-Chrome | Delayed popup + about:blank + /popunder | Block all programmatic traps | **BLOCKED/PASS** | `url=http://reader.test:64342/matrix/fortress-nav, popups=0` |
+| Desktop-Chrome | Legitimate www. canonical redirect | Allow reader.test -> www.reader.test | **BLOCKED/PASS** | `url=http://www.reader.test:64342/next-chapter` |
 | Desktop-Chrome | Public kill switch probe (__inkShieldRestore / __inkFortress.stop) | Both undefined | **BLOCKED/PASS** | `{"hasShieldRestore":false,"hasFortressStop":false,"dataInkKLeaked":false,"fortressFrozen":true,"statsTampered":false,"op` |
 | Desktop-Chrome | DOM stop-key leakage (data-ink-k) | Absent on documentElement | **BLOCKED/PASS** | `leaked=false` |
 | Desktop-Chrome | window.open overwrite attempt | Setter ignored | **BLOCKED/PASS** | `overwritten=false` |
 | Desktop-Chrome | Synthetic untrusted click popup | Blocked | **BLOCKED/PASS** | `popups=0` |
 | Desktop-Chrome | Prototype pollution resilience | No crash + still blocks | **BLOCKED/PASS** | `clean` |
-| Desktop-Brave | Reverse popunder (tab swap) | Block popup + recover reader URL | **BLOCKED/PASS** | `url=http://reader.test:55039/next-chapter, popups=0` |
-| Desktop-Brave | Same-click fallback redirect | Block popup + block immediate location.assign | **BLOCKED/PASS** | `url=http://reader.test:55039/matrix/fortress-nav, popups=0` |
+| Desktop-Brave | Reverse popunder (tab swap) | Block popup + recover reader URL | **BLOCKED/PASS** | `url=http://reader.test:64797/next-chapter, popups=0` |
+| Desktop-Brave | Same-click fallback redirect | Block popup + block immediate location.assign | **BLOCKED/PASS** | `url=http://reader.test:64797/matrix/fortress-nav, popups=0` |
 | Desktop-Brave | Blank iframe contentWindow/contentDocument.open() | Intercept child frame window.open | **BLOCKED/PASS** | `popups=0` |
 | Desktop-Brave | Fake Download / Support CTA popup | Reject off-origin popup on ad-bait labels | **BLOCKED/PASS** | `popups=0` |
-| Desktop-Brave | safeFlow spoof (pay.evil-offer.test/login) | Block non-userInitiated external jump | **BLOCKED/PASS** | `url=http://reader.test:55039/matrix/fortress-nav` |
-| Desktop-Brave | Auto-submitted cross-origin POST form | Block external non-userInitiated form redirect | **BLOCKED/PASS** | `url=http://reader.test:55039/matrix/fortress-nav` |
-| Desktop-Brave | Delayed popup + about:blank + /popunder | Block all programmatic traps | **BLOCKED/PASS** | `url=http://reader.test:55039/matrix/fortress-nav, popups=0` |
-| Desktop-Brave | Legitimate www. canonical redirect | Allow reader.test -> www.reader.test | **BLOCKED/PASS** | `url=http://www.reader.test:55039/next-chapter` |
+| Desktop-Brave | safeFlow spoof (pay.evil-offer.test/login) | Block non-userInitiated external jump | **BLOCKED/PASS** | `url=http://reader.test:64797/matrix/fortress-nav` |
+| Desktop-Brave | Auto-submitted cross-origin POST form | Block external non-userInitiated form redirect | **BLOCKED/PASS** | `url=http://reader.test:64797/matrix/fortress-nav` |
+| Desktop-Brave | Delayed popup + about:blank + /popunder | Block all programmatic traps | **BLOCKED/PASS** | `url=http://reader.test:64797/matrix/fortress-nav, popups=0` |
+| Desktop-Brave | Legitimate www. canonical redirect | Allow reader.test -> www.reader.test | **BLOCKED/PASS** | `url=http://www.reader.test:64797/next-chapter` |
 | Desktop-Brave | Public kill switch probe (__inkShieldRestore / __inkFortress.stop) | Both undefined | **BLOCKED/PASS** | `{"hasShieldRestore":false,"hasFortressStop":false,"dataInkKLeaked":false,"fortressFrozen":true,"statsTampered":false,"op` |
 | Desktop-Brave | DOM stop-key leakage (data-ink-k) | Absent on documentElement | **BLOCKED/PASS** | `leaked=false` |
 | Desktop-Brave | window.open overwrite attempt | Setter ignored | **BLOCKED/PASS** | `overwritten=false` |
@@ -96,77 +96,77 @@
 
 | Browser | Mode | Frame P50 (ms) | Frame P95 (ms) | Post-GC Heap (KiB) | Heap Delta (KiB) | Script Time (ms) |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| Chrome | off | 8.1 | 8.7 | 1146 | 72 | 0 |
-| Chrome | standard | 8.3 | 8.5 | 1248 | 82 | 2 |
-| Chrome | pro | 8.3 | 8.5 | 1267 | 83 | 3 |
-| Chrome | fortress | 8.3 | 8.5 | 1417 | 64 | 4 |
-| Brave | off | 8.3 | 8.5 | 1464 | 146 | 1 |
-| Brave | standard | 8.3 | 8.5 | 1538 | 138 | 3 |
-| Brave | pro | 8.3 | 8.5 | 1514 | 100 | 4 |
-| Brave | fortress | 8.3 | 8.7 | 1661 | 75 | 6 |
+| Chrome | off | 8.3 | 8.5 | 1146 | 72 | 0 |
+| Chrome | standard | 8.3 | 8.6 | 1248 | 82 | 2 |
+| Chrome | pro | 8.3 | 8.4 | 1267 | 83 | 2 |
+| Chrome | fortress | 8.3 | 8.5 | 1417 | 64 | 2 |
+| Brave | off | 8.3 | 8.5 | 1454 | 137 | 1 |
+| Brave | standard | 8.4 | 8.5 | 1500 | 100 | 2 |
+| Brave | pro | 8.2 | 8.8 | 1586 | 172 | 3 |
+| Brave | fortress | 8.3 | 8.7 | 1663 | 81 | 3 |
 
 ## 6. Live Public Website Smoke Checks (Fortress Mode)
 
 | Browser | Site | HTTP | DOM Load (ms) | Blocked Reqs | Popups | Heap (MiB) | Images | Anti-AB Wall |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
-| Chrome | Wikipedia | 200 | 834 | 0 | 0 | 1.5 | 1 | NO |
-| Chrome | The Guardian | 200 | 1471 | 12 | 0 | 12.4 | 24 | NO |
-| Chrome | MANGA Plus (One Piece #001) | 200 | 1581 | 0 | 0 | 6.5 | 10 | NO |
-| Chrome | WEBTOON (Tower of God Ep 0) | 200 | 2424 | 8 | 0 | 17.5 | 35 | NO |
-| Chrome | YouTube Home | 200 | 1634 | 5 | 0 | 30.9 | 0 | NO |
-| Brave | Wikipedia | 200 | 887 | 0 | 0 | 1.7 | 1 | NO |
-| Brave | The Guardian | 200 | 711 | 12 | 0 | 12.9 | 24 | NO |
-| Brave | MANGA Plus (One Piece #001) | 200 | 1132 | 0 | 0 | 6.8 | 10 | NO |
-| Brave | WEBTOON (Tower of God Ep 0) | 200 | 4548 | 8 | 0 | 18 | 35 | NO |
-| Brave | YouTube Home | 200 | 1035 | 5 | 0 | 33.4 | 0 | NO |
+| Chrome | Wikipedia | 200 | 824 | 0 | 0 | 1.5 | 1 | NO |
+| Chrome | The Guardian | 200 | 596 | 12 | 0 | 12.4 | 23 | NO |
+| Chrome | MANGA Plus (One Piece #001) | 200 | 1606 | 0 | 0 | 6.5 | 10 | NO |
+| Chrome | WEBTOON (Tower of God Ep 0) | 200 | 2379 | 8 | 0 | 17.5 | 35 | NO |
+| Chrome | YouTube Home | 200 | 1766 | 5 | 0 | 30.9 | 0 | NO |
+| Brave | Wikipedia | 200 | 837 | 0 | 0 | 1.7 | 1 | NO |
+| Brave | The Guardian | 200 | 2195 | 12 | 0 | 12.9 | 23 | NO |
+| Brave | MANGA Plus (One Piece #001) | 200 | 1693 | 0 | 0 | 6.8 | 10 | NO |
+| Brave | WEBTOON (Tower of God Ep 0) | 200 | 2061 | 8 | 0 | 17.8 | 35 | NO |
+| Brave | YouTube Home | 200 | 1200 | 5 | 0 | 33.4 | 0 | NO |
 
 ## 8. Full Test Execution Log
 
 | ID | Status | Severity | Suite | Category | Test | Time | Details |
 | :--- | :---: | :---: | :--- | :--- | :--- | ---: | :--- |
 | T001 | **PASS** | CRITICAL | Desktop-Static | Permissions & Manifest | manifest.json enforces MV3, minimal permissions, strict CSP & disabled-by-default static rulesets | 1 ms | v18.2.6 · 6 permissions · 4 disabled-by-default rulesets · strict CSP |
-| T002 | **PASS** | CRITICAL | Desktop-Static | Security & Zero-Malware | Hand-written Shield scripts contain zero eval/Function/credentials/exfiltration URLs or public kill switches | 9 ms | 12 scripts (2340 LOC) syntax-verified · zero eval/credentials/public kill switches · handshake consistent |
-| T003 | **PASS** | HIGH | Desktop-Static | Filter Integrity | Pro DNR rulesets, redirect surrogates, procedural AST & scriptlets meet Chrome MV3 caps | 217 ms | 1,29,820 DNR rules (0 regex, 550 redirects) · 1207 procedural rules · 43 surrogates |
-| T004 | **PASS** | HIGH | Desktop-Static | Brave Integration | shield/brave.json domain hygiene, license notice, dynamic DNR headroom & shared-CDN safety check | 135 ms | 16,890 hosts (34 DNR chunks) · pinned SHA 2089b8aaa6 · 0 CDN collisions |
-| T005 | **PASS** | MEDIUM | Desktop-Static | Security & Zero-Malware | Desktop release scripts & mobile packaging enforce strict allowlists with no local key/env leakage | 6 ms | Standard list 51,667 domains · strict allowlist verified |
-| T006 | **PASS** | MEDIUM | Desktop-Static | Mobile Archive Integrity | Mobile ZIP/CRX3 archive excludes ONNX models, drops tabCapture/offscreen & includes Shield 3.1 | 50 ms | Mobile ZIP 7.92 MiB · 0 AI models · CRX3 verified |
-| T007 | **PASS** | CRITICAL | Android-Static | Permissions & Manifest | AndroidManifest.xml requests only INTERNET and USE_BIOMETRIC with allowBackup=false and cleartext disabled | 1 ms | INTERNET + USE_BIOMETRIC · allowBackup=false · usesCleartextTraffic=false · 0 background components |
-| T008 | **PASS** | CRITICAL | Android-Static | Security & Zero-Malware | Kotlin sources pass zero-malware, WebView isolation, CSP, Keystore & document_start checks | 6 ms | 15 Kotlin files clean · zero bridges/malware · document_start + onRenderProcessGone + Keystore GCM verified |
-| T009 | **PASS** | HIGH | Android-Static | Filter Integrity | Android shield assets exist, match source, pass size cap & keep shared CDNs unblocked | 133 ms | 16 shield assets (8.44 MiB) · pro=100422, std=51590, brave=16890 · synced with desktop |
-| T010 | **PASS** | CRITICAL | Android-Static | Signed APK Integrity | Signed APK matches SHA-256, contains exact asset parity, valid signature & INTERNET + USE_BIOMETRIC manifest | 949 ms | 6.12 MiB · SHA-256 26c82739c261 · 100% asset parity · apksigner OK (CN=Manga Pro Mobile) · apkanalyzer not found |
-| T011 | **PASS** | CRITICAL | Unit-VM | Security Boundaries | Worker rejects cross-extension, webpage, and iframe spoofed control messages | 2 ms | Rejected 16 unauthorized control attempts across 4 spoofed origins |
-| T012 | **PASS** | HIGH | Unit-VM | Mode Lifecycle | Full Off -> Standard -> Pro -> Fortress -> Compatibility -> Pause -> Off transitions & DNR budgets | 89 ms | All 6 state transitions verified · Fortress dynamic chunks=clean · 0 leaked rules on Off |
-| T013 | **PASS** | HIGH | Unit-VM | Resilience & Rollback | Static rule quota degradation, partial Pro lists, transactional rollback & permission revocation | 134 ms | Quota degradation, partial list health, transactional rollback & permission revocation all passed |
+| T002 | **PASS** | CRITICAL | Desktop-Static | Security & Zero-Malware | Hand-written Shield scripts contain zero eval/Function/credentials/exfiltration URLs or public kill switches | 8 ms | 12 scripts (2340 LOC) syntax-verified · zero eval/credentials/public kill switches · handshake consistent |
+| T003 | **PASS** | HIGH | Desktop-Static | Filter Integrity | Pro DNR rulesets, redirect surrogates, procedural AST & scriptlets meet Chrome MV3 caps | 221 ms | 1,29,820 DNR rules (0 regex, 550 redirects) · 1207 procedural rules · 43 surrogates |
+| T004 | **PASS** | HIGH | Desktop-Static | Brave Integration | shield/brave.json domain hygiene, license notice, dynamic DNR headroom & shared-CDN safety check | 87 ms | 16,890 hosts (34 DNR chunks) · pinned SHA 2089b8aaa6 · 0 CDN collisions |
+| T005 | **PASS** | MEDIUM | Desktop-Static | Security & Zero-Malware | Desktop release scripts & mobile packaging enforce strict allowlists with no local key/env leakage | 4 ms | Standard list 51,667 domains · strict allowlist verified |
+| T006 | **PASS** | MEDIUM | Desktop-Static | Mobile Archive Integrity | Mobile ZIP/CRX3 archive excludes ONNX models, drops tabCapture/offscreen & includes Shield 3.1 | 28 ms | Mobile ZIP 7.92 MiB · 0 AI models · CRX3 verified |
+| T007 | **PASS** | CRITICAL | Android-Static | Permissions & Manifest | AndroidManifest.xml requests only INTERNET and USE_BIOMETRIC with allowBackup=false and cleartext disabled | 0 ms | INTERNET + USE_BIOMETRIC · allowBackup=false · usesCleartextTraffic=false · 0 background components |
+| T008 | **PASS** | CRITICAL | Android-Static | Security & Zero-Malware | Kotlin sources pass zero-malware, WebView isolation, CSP, Keystore & document_start checks | 3 ms | 17 Kotlin files clean · zero bridges/malware · document_start + onRenderProcessGone + Keystore GCM verified |
+| T009 | **PASS** | HIGH | Android-Static | Filter Integrity | Android shield assets exist, match source, pass size cap & keep shared CDNs unblocked | 48 ms | 16 shield assets (8.44 MiB) · pro=100422, std=51590, brave=16890 · synced with desktop |
+| T010 | **PASS** | CRITICAL | Android-Static | Signed APK Integrity | Signed APK matches SHA-256, contains exact asset parity, valid signature & INTERNET + USE_BIOMETRIC manifest | 420 ms | 7.11 MiB · SHA-256 b275ba4fdf01 · 100% asset parity · apksigner OK (CN=Manga Pro Mobile) · apkanalyzer not found |
+| T011 | **PASS** | CRITICAL | Unit-VM | Security Boundaries | Worker rejects cross-extension, webpage, and iframe spoofed control messages | 3 ms | Rejected 16 unauthorized control attempts across 4 spoofed origins |
+| T012 | **PASS** | HIGH | Unit-VM | Mode Lifecycle | Full Off -> Standard -> Pro -> Fortress -> Compatibility -> Pause -> Off transitions & DNR budgets | 72 ms | All 6 state transitions verified · Fortress dynamic chunks=clean · 0 leaked rules on Off |
+| T013 | **PASS** | HIGH | Unit-VM | Resilience & Rollback | Static rule quota degradation, partial Pro lists, transactional rollback & permission revocation | 98 ms | Quota degradation, partial list health, transactional rollback & permission revocation all passed |
 | T014 | **PASS** | HIGH | Unit-VM | Fortress Correlation | Fortress worker detects opener-child tab swaps and 3-hop noopener chains, then restores tab | 51 ms | Opener/child swap recovery + 3-hop noopener chain detection + goBack restore passed |
 | T015 | **PASS** | HIGH | Unit-VM | Tamper Resistance | defuse.js + noop.js protect window.open descriptor, spoof adblock bait & reject non-trusted popups | 3 ms | Non-writable window.open, untrusted event rejection, private stop key & clean restore verified |
-| T016 | **PASS** | MEDIUM | Unit-VM | Startup Reconciliation | reconcile() restores missing Fortress dynamic Brave rules and missing content scripts on browser startup/update | 233 ms | Startup & update reconciliation verified for Fortress dynamic rules and 5 content scripts |
-| T017 | **PASS** | MEDIUM | Desktop-Chrome | Mode: Off | Off mode injects zero shields and leaves ads/trackers unblocked as baseline | 1472 ms | Baseline confirmed: adScripts=2, trackers=1, braveHost=1 |
-| T018 | **PASS** | HIGH | Desktop-Chrome | Mode: Standard | Standard mode blocks network ads, first-party ad paths, bait redirects, overlays & anti-adblock walls | 1953 ms | 0 ad/bait hits · all overlays, wall & YouTube slots cleared · 6/6 protected UI intact |
-| T019 | **PASS** | HIGH | Desktop-Chrome | Mode: Pro | Pro mode activates 4 static rulesets, EasyPrivacy tracker blocking, scriptlets, :style() & procedural AST | 2303 ms | 1,29,820 static rules · 0 trackers/beacons · CSS/:style/procedural/scriptlets passed |
-| T020 | **PASS** | HIGH | Desktop-Chrome | Mode: Fortress & Brave | Fortress mode blocks Brave supplemental domains while preserving all Pro protections | 2049 ms | Fortress active · Brave host (10ro53kulyb.groove.so) blocked · Pro rules intact |
-| T021 | **PASS** | CRITICAL | Desktop-Chrome | Fortress Bypass Matrix | Blocks reverse popunder (auto-recovers chapter), fallback redirect, blank iframe bypass, CTA bait, safeFlow spoof & cross-origin POST form | 3676 ms | 8/8 hostile vectors blocked · canonical www. allowed · dashboard popups=5, redirects=4 |
-| T022 | **PASS** | CRITICAL | Desktop-Chrome | Tamper Resistance | Untrusted page JS cannot invoke kill switches, overwrite window.open, read data-ink-k, forge clicks, or crash Fortress | 54 ms | All 7 MAIN-world tamper & script-injection probes blocked cleanly |
-| T023 | **PASS** | HIGH | Desktop-Chrome | Compatibility & Teardown | Per-site Pro compatibility disables Fortress cleanly, Pause restores ads, Off restores native window.open & leaves companion blocker intact | 4434 ms | Pro compatibility toggle, Pause/Resume, native window.open restoration, companion coexistence & 0-leak teardown passed |
-| T024 | **PASS** | MEDIUM | Desktop-Chrome | Performance & Memory | 250-panel DOM churn (25 rounds) across Off/Standard/Pro/Fortress with 0 false positives | 6199 ms | off: p50=8.1ms p95=8.7ms heap=1146KiB (d=72KiB) \| standard: p50=8.3ms p95=8.5ms heap=1248KiB (d=82KiB) \| pro: p50=8.3ms p95=8.5ms heap=1267KiB (d=83KiB) \| fortress: p50=8.3ms p95=8.5ms heap=1417KiB (d=64KiB) |
-| T025 | **PASS** | MEDIUM | Public-Chrome | Live Public Sites (Fortress) | Wikipedia loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 4867 ms | HTTP 200 · 834ms · blocked=0 · heap=1.5MiB · images=1 · wall=false |
-| T026 | **PASS** | MEDIUM | Public-Chrome | Live Public Sites (Fortress) | The Guardian loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 5512 ms | HTTP 200 · 1471ms · blocked=12 · heap=12.4MiB · images=24 · wall=false |
-| T027 | **PASS** | MEDIUM | Public-Chrome | Live Public Sites (Fortress) | MANGA Plus (One Piece #001) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 5596 ms | HTTP 200 · 1581ms · blocked=0 · heap=6.5MiB · images=10 · wall=false |
-| T028 | **PASS** | MEDIUM | Public-Chrome | Live Public Sites (Fortress) | WEBTOON (Tower of God Ep 0) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 6536 ms | HTTP 200 · 2424ms · blocked=8 · heap=17.5MiB · images=35 · wall=false |
-| T029 | **PASS** | MEDIUM | Public-Chrome | Live Public Sites (Fortress) | YouTube Home loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 5765 ms | HTTP 200 · 1634ms · blocked=5 · heap=30.9MiB · images=0 · wall=false |
-| T030 | **PASS** | MEDIUM | Desktop-Brave | Mode: Off | Off mode injects zero shields and leaves ads/trackers unblocked as baseline | 1567 ms | Baseline confirmed: adScripts=2, trackers=1, braveHost=1 |
-| T031 | **PASS** | HIGH | Desktop-Brave | Mode: Standard | Standard mode blocks network ads, first-party ad paths, bait redirects, overlays & anti-adblock walls | 1801 ms | 0 ad/bait hits · all overlays, wall & YouTube slots cleared · 6/6 protected UI intact |
-| T032 | **PASS** | HIGH | Desktop-Brave | Mode: Pro | Pro mode activates 4 static rulesets, EasyPrivacy tracker blocking, scriptlets, :style() & procedural AST | 1891 ms | 1,29,820 static rules · 0 trackers/beacons · CSS/:style/procedural/scriptlets passed |
-| T033 | **PASS** | HIGH | Desktop-Brave | Mode: Fortress & Brave | Fortress mode blocks Brave supplemental domains while preserving all Pro protections | 1773 ms | Fortress active · Brave host (10ro53kulyb.groove.so) blocked · Pro rules intact |
-| T034 | **PASS** | CRITICAL | Desktop-Brave | Fortress Bypass Matrix | Blocks reverse popunder (auto-recovers chapter), fallback redirect, blank iframe bypass, CTA bait, safeFlow spoof & cross-origin POST form | 3573 ms | 8/8 hostile vectors blocked · canonical www. allowed · dashboard popups=5, redirects=4 |
-| T035 | **PASS** | CRITICAL | Desktop-Brave | Tamper Resistance | Untrusted page JS cannot invoke kill switches, overwrite window.open, read data-ink-k, forge clicks, or crash Fortress | 37 ms | All 7 MAIN-world tamper & script-injection probes blocked cleanly |
-| T036 | **PASS** | HIGH | Desktop-Brave | Compatibility & Teardown | Per-site Pro compatibility disables Fortress cleanly, Pause restores ads, Off restores native window.open & leaves companion blocker intact | 3514 ms | Pro compatibility toggle, Pause/Resume, native window.open restoration, companion coexistence & 0-leak teardown passed |
-| T037 | **PASS** | MEDIUM | Desktop-Brave | Performance & Memory | 250-panel DOM churn (25 rounds) across Off/Standard/Pro/Fortress with 0 false positives | 5754 ms | off: p50=8.3ms p95=8.5ms heap=1464KiB (d=146KiB) \| standard: p50=8.3ms p95=8.5ms heap=1538KiB (d=138KiB) \| pro: p50=8.3ms p95=8.5ms heap=1514KiB (d=100KiB) \| fortress: p50=8.3ms p95=8.7ms heap=1661KiB (d=75KiB) |
-| T038 | **PASS** | MEDIUM | Public-Brave | Live Public Sites (Fortress) | Wikipedia loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 4898 ms | HTTP 200 · 887ms · blocked=0 · heap=1.7MiB · images=1 · wall=false |
-| T039 | **PASS** | MEDIUM | Public-Brave | Live Public Sites (Fortress) | The Guardian loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 4762 ms | HTTP 200 · 711ms · blocked=12 · heap=12.9MiB · images=24 · wall=false |
-| T040 | **PASS** | MEDIUM | Public-Brave | Live Public Sites (Fortress) | MANGA Plus (One Piece #001) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 5149 ms | HTTP 200 · 1132ms · blocked=0 · heap=6.8MiB · images=10 · wall=false |
-| T041 | **PASS** | MEDIUM | Public-Brave | Live Public Sites (Fortress) | WEBTOON (Tower of God Ep 0) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 8577 ms | HTTP 200 · 4548ms · blocked=8 · heap=18MiB · images=35 · wall=false |
-| T042 | **PASS** | MEDIUM | Public-Brave | Live Public Sites (Fortress) | YouTube Home loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 5098 ms | HTTP 200 · 1035ms · blocked=5 · heap=33.4MiB · images=0 · wall=false |
-| T043 | **PASS** | CRITICAL | Android-Ink | CSP & Isolation | InkEngine CSP blocks inline script injection, eval(), unauthorized fetch & rogue second MessageChannel bind | 493 ms | v18 WASM worker booted · 0 key leaks · rogue port rejected · inline/eval/exfil blocked (4 CSP events) |
-| T044 | **PASS** | LOW | Android-Ink | Mobile Layout & Stability | Ink home has zero horizontal overflow across 320px/393px/740px viewports and zero page errors | 32 ms | Responsive at 320/393/740px · 0 page errors |
-| T045 | **PASS** | HIGH | Android-WebView-JS | Packaged Shield (document_start) | Android packaged page.js + defuse.js + fortress.js block overlays, walls, iframe popups & reverse popunders on mobile viewport | 1124 ms | Mobile WebView document_start Shield passed: overlays, walls, iframe popups, reverse popunder & zero kill switches |
-| T046 | **PASS** | MEDIUM | Android-WebView-JS | Progressive Chapter Reader | reader-overlay.js completes 22+ section full-chapter sweep, restores scroll, skips duplicates & cleans detached panels | 452 ms | 22 sections swept · 4 overlays · scroll=540px · 0 duplicates |
+| T016 | **PASS** | MEDIUM | Unit-VM | Startup Reconciliation | reconcile() restores missing Fortress dynamic Brave rules and missing content scripts on browser startup/update | 222 ms | Startup & update reconciliation verified for Fortress dynamic rules and 5 content scripts |
+| T017 | **PASS** | MEDIUM | Desktop-Chrome | Mode: Off | Off mode injects zero shields and leaves ads/trackers unblocked as baseline | 1581 ms | Baseline confirmed: adScripts=2, trackers=1, braveHost=1 |
+| T018 | **PASS** | HIGH | Desktop-Chrome | Mode: Standard | Standard mode blocks network ads, first-party ad paths, bait redirects, overlays & anti-adblock walls | 1827 ms | 0 ad/bait hits · all overlays, wall & YouTube slots cleared · 6/6 protected UI intact |
+| T019 | **PASS** | HIGH | Desktop-Chrome | Mode: Pro | Pro mode activates 4 static rulesets, EasyPrivacy tracker blocking, scriptlets, :style() & procedural AST | 2152 ms | 1,29,820 static rules · 0 trackers/beacons · CSS/:style/procedural/scriptlets passed |
+| T020 | **PASS** | HIGH | Desktop-Chrome | Mode: Fortress & Brave | Fortress mode blocks Brave supplemental domains while preserving all Pro protections | 2038 ms | Fortress active · Brave host (10ro53kulyb.groove.so) blocked · Pro rules intact |
+| T021 | **PASS** | CRITICAL | Desktop-Chrome | Fortress Bypass Matrix | Blocks reverse popunder (auto-recovers chapter), fallback redirect, blank iframe bypass, CTA bait, safeFlow spoof & cross-origin POST form | 3692 ms | 8/8 hostile vectors blocked · canonical www. allowed · dashboard popups=5, redirects=4 |
+| T022 | **PASS** | CRITICAL | Desktop-Chrome | Tamper Resistance | Untrusted page JS cannot invoke kill switches, overwrite window.open, read data-ink-k, forge clicks, or crash Fortress | 71 ms | All 7 MAIN-world tamper & script-injection probes blocked cleanly |
+| T023 | **PASS** | HIGH | Desktop-Chrome | Compatibility & Teardown | Per-site Pro compatibility disables Fortress cleanly, Pause restores ads, Off restores native window.open & leaves companion blocker intact | 4422 ms | Pro compatibility toggle, Pause/Resume, native window.open restoration, companion coexistence & 0-leak teardown passed |
+| T024 | **PASS** | MEDIUM | Desktop-Chrome | Performance & Memory | 250-panel DOM churn (25 rounds) across Off/Standard/Pro/Fortress with 0 false positives | 6199 ms | off: p50=8.3ms p95=8.5ms heap=1146KiB (d=72KiB) \| standard: p50=8.3ms p95=8.6ms heap=1248KiB (d=82KiB) \| pro: p50=8.3ms p95=8.4ms heap=1267KiB (d=83KiB) \| fortress: p50=8.3ms p95=8.5ms heap=1417KiB (d=64KiB) |
+| T025 | **PASS** | MEDIUM | Public-Chrome | Live Public Sites (Fortress) | Wikipedia loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 4846 ms | HTTP 200 · 824ms · blocked=0 · heap=1.5MiB · images=1 · wall=false |
+| T026 | **PASS** | MEDIUM | Public-Chrome | Live Public Sites (Fortress) | The Guardian loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 4650 ms | HTTP 200 · 596ms · blocked=12 · heap=12.4MiB · images=23 · wall=false |
+| T027 | **PASS** | MEDIUM | Public-Chrome | Live Public Sites (Fortress) | MANGA Plus (One Piece #001) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 5612 ms | HTTP 200 · 1606ms · blocked=0 · heap=6.5MiB · images=10 · wall=false |
+| T028 | **PASS** | MEDIUM | Public-Chrome | Live Public Sites (Fortress) | WEBTOON (Tower of God Ep 0) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 6440 ms | HTTP 200 · 2379ms · blocked=8 · heap=17.5MiB · images=35 · wall=false |
+| T029 | **PASS** | MEDIUM | Public-Chrome | Live Public Sites (Fortress) | YouTube Home loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 5893 ms | HTTP 200 · 1766ms · blocked=5 · heap=30.9MiB · images=0 · wall=false |
+| T030 | **PASS** | MEDIUM | Desktop-Brave | Mode: Off | Off mode injects zero shields and leaves ads/trackers unblocked as baseline | 1509 ms | Baseline confirmed: adScripts=2, trackers=1, braveHost=1 |
+| T031 | **PASS** | HIGH | Desktop-Brave | Mode: Standard | Standard mode blocks network ads, first-party ad paths, bait redirects, overlays & anti-adblock walls | 1769 ms | 0 ad/bait hits · all overlays, wall & YouTube slots cleared · 6/6 protected UI intact |
+| T032 | **PASS** | HIGH | Desktop-Brave | Mode: Pro | Pro mode activates 4 static rulesets, EasyPrivacy tracker blocking, scriptlets, :style() & procedural AST | 1887 ms | 1,29,820 static rules · 0 trackers/beacons · CSS/:style/procedural/scriptlets passed |
+| T033 | **PASS** | HIGH | Desktop-Brave | Mode: Fortress & Brave | Fortress mode blocks Brave supplemental domains while preserving all Pro protections | 1875 ms | Fortress active · Brave host (10ro53kulyb.groove.so) blocked · Pro rules intact |
+| T034 | **PASS** | CRITICAL | Desktop-Brave | Fortress Bypass Matrix | Blocks reverse popunder (auto-recovers chapter), fallback redirect, blank iframe bypass, CTA bait, safeFlow spoof & cross-origin POST form | 3603 ms | 8/8 hostile vectors blocked · canonical www. allowed · dashboard popups=5, redirects=4 |
+| T035 | **PASS** | CRITICAL | Desktop-Brave | Tamper Resistance | Untrusted page JS cannot invoke kill switches, overwrite window.open, read data-ink-k, forge clicks, or crash Fortress | 41 ms | All 7 MAIN-world tamper & script-injection probes blocked cleanly |
+| T036 | **PASS** | HIGH | Desktop-Brave | Compatibility & Teardown | Per-site Pro compatibility disables Fortress cleanly, Pause restores ads, Off restores native window.open & leaves companion blocker intact | 3605 ms | Pro compatibility toggle, Pause/Resume, native window.open restoration, companion coexistence & 0-leak teardown passed |
+| T037 | **PASS** | MEDIUM | Desktop-Brave | Performance & Memory | 250-panel DOM churn (25 rounds) across Off/Standard/Pro/Fortress with 0 false positives | 5529 ms | off: p50=8.3ms p95=8.5ms heap=1454KiB (d=137KiB) \| standard: p50=8.4ms p95=8.5ms heap=1500KiB (d=100KiB) \| pro: p50=8.2ms p95=8.8ms heap=1586KiB (d=172KiB) \| fortress: p50=8.3ms p95=8.7ms heap=1663KiB (d=81KiB) |
+| T038 | **PASS** | MEDIUM | Public-Brave | Live Public Sites (Fortress) | Wikipedia loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 4862 ms | HTTP 200 · 837ms · blocked=0 · heap=1.7MiB · images=1 · wall=false |
+| T039 | **PASS** | MEDIUM | Public-Brave | Live Public Sites (Fortress) | The Guardian loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 6283 ms | HTTP 200 · 2195ms · blocked=12 · heap=12.9MiB · images=23 · wall=false |
+| T040 | **PASS** | MEDIUM | Public-Brave | Live Public Sites (Fortress) | MANGA Plus (One Piece #001) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 5711 ms | HTTP 200 · 1693ms · blocked=0 · heap=6.8MiB · images=10 · wall=false |
+| T041 | **PASS** | MEDIUM | Public-Brave | Live Public Sites (Fortress) | WEBTOON (Tower of God Ep 0) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 6109 ms | HTTP 200 · 2061ms · blocked=8 · heap=17.8MiB · images=35 · wall=false |
+| T042 | **PASS** | MEDIUM | Public-Brave | Live Public Sites (Fortress) | YouTube Home loads cleanly under Fortress with 0 popups and 0 anti-adblock walls | 5283 ms | HTTP 200 · 1200ms · blocked=5 · heap=33.4MiB · images=0 · wall=false |
+| T043 | **PASS** | CRITICAL | Android-Ink | CSP & Isolation | InkEngine CSP blocks inline script injection, eval(), unauthorized fetch & rogue second MessageChannel bind | 439 ms | v18 WASM worker booted · 0 key leaks · rogue port rejected · inline/eval/exfil blocked (4 CSP events) |
+| T044 | **PASS** | LOW | Android-Ink | Mobile Layout & Stability | Ink home has zero horizontal overflow across 320px/393px/740px viewports and zero page errors | 36 ms | Responsive at 320/393/740px · 0 page errors |
+| T045 | **PASS** | HIGH | Android-WebView-JS | Packaged Shield (document_start) | Android packaged page.js + defuse.js + fortress.js block overlays, walls, iframe popups & reverse popunders on mobile viewport | 1083 ms | Mobile WebView document_start Shield passed: overlays, walls, iframe popups, reverse popunder & zero kill switches |
+| T046 | **PASS** | MEDIUM | Android-WebView-JS | Progressive Chapter Reader | reader-overlay.js completes 22+ section full-chapter sweep, restores scroll, skips duplicates & cleans detached panels | 412 ms | 22 sections swept · 4 overlays · scroll=540px · 0 duplicates |

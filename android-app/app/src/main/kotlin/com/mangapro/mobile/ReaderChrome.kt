@@ -21,7 +21,7 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
         "mono" -> shade("#F7F7F7","#151515")
         else -> shade("#FCFAF6","#141820")
     }
-    val card = shade("#FFFFFF","#222935")
+    val card = androidx.core.graphics.ColorUtils.blendARGB(paper,shade("#5A4035","#CCD9FF"),if(dark).09f else .052f)
     val accent = when(scene){
         "midnight" -> shade("#354BAB","#A6BDFF")
         "sakura" -> shade("#AE345F","#FFA3C5")
@@ -32,7 +32,7 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
     val tint = androidx.core.graphics.ColorUtils.blendARGB(paper,accent,.12f)
     val ink = shade("#222329","#F7F3ED")
     val muted = shade("#696861","#B1B6C0")
-    val border = shade("#E7E2DA","#353D49")
+    val border = androidx.core.graphics.ColorUtils.blendARGB(paper,ink,.13f)
     fun tile(fill: Int, radius: Int, edge: Int = Color.TRANSPARENT) = GradientDrawable().apply {
         setColor(fill)
         cornerRadius = dp(radius).toFloat()
@@ -42,6 +42,7 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
         tile(fill,radius),tile(Color.WHITE,radius))
 
     enum class Glyph(val path: String) {
+        SEARCH("M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10M16 16L22 22"),
         BACK("M15 5 L8 12 L15 19"), NEXT("M9 5 L16 12 L9 19"),
         HISTORY("M3 12 A9 9 0 1 0 6 5 L3 8 M3 3V8H8 M12 7V12L16 14"),
         SHARE("M12 15V3M7 8L12 3L17 8M5 12V21H19V12"),
@@ -112,6 +113,7 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14),dp(12),dp(14),dp(14))
         }
+        body.addView(View(ctx).apply{background=tile(border,3)},LinearLayout.LayoutParams(dp(38),dp(4)).apply{gravity=Gravity.CENTER_HORIZONTAL;bottomMargin=dp(12)})
         val top = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
         val headings = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -129,7 +131,7 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
                 text = title
                 setTextColor(ink)
                 typeface = InkFonts.heading(ctx)
-                textSize = 23f
+                textSize = 28f
             })
         }
         top.addView(headings,LinearLayout.LayoutParams(0,-2,1f))
@@ -152,36 +154,37 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
             val quick=LinearLayout(ctx)
             for((i,name) in listOf(17 to "Shield",3 to "Save",15 to "Share",4 to "Reload")){
                 quick.addView(TextView(ctx).apply{
-                    text=name;typeface=InkFonts.ui(ctx);textSize=12f;gravity=Gravity.CENTER;setTextColor(ink)
+                    text=name;typeface=InkFonts.strong(ctx);textSize=13f;gravity=Gravity.CENTER;setTextColor(ink);setPadding(0,dp(14),0,dp(12))
                     setCompoundDrawables(null,icon(rows[i].second,accent,21),null,null)
-                    compoundDrawablePadding=dp(5);background=touch(tint,14);minHeight=dp(64)
-                    setOnClickListener{performHapticFeedback(3);leave(i)}
+                    compoundDrawablePadding=dp(9);background=touch(Color.TRANSPARENT,16);minHeight=dp(72)
+                    setOnClickListener{haptic(HapticKind.TAP); leave(i)}
                 },LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(2),dp(5),dp(2),dp(8))})
             }
-            list.addView(quick)
+            quick.background=tile(card,22)
+            list.addView(quick,LinearLayout.LayoutParams(-1,-2).apply{setMargins(dp(6),dp(8),dp(6),dp(12))})
         }
         val order=if(title=="Reader")listOf(18,19,6,2,7,11,12,20,13,21,14,0,1,8,9,10,5,16) else rows.indices.toList()
         for(i in order){
             val (label,glyph)=rows[i]
             val warning = glyph==Glyph.CLEAR || glyph==Glyph.CLOSE
-            if(i>0 && glyph in setOf(Glyph.PAGES,Glyph.SLEEP,Glyph.CLOSE)){
+            if(if(title=="Reader")i in setOf(11,0,5) else i>0 && glyph in setOf(Glyph.PAGES,Glyph.SLEEP,Glyph.CLOSE)){
                 list.addView(View(ctx).apply {setBackgroundColor(border)},LinearLayout.LayoutParams(-1,dp(1)).apply {
                     setMargins(dp(10),dp(4),dp(10),dp(4))
                 })
             }
             list.addView(TextView(ctx).apply {
                 text = label
-                textSize = 15f
+                textSize = 16f
                 typeface = InkFonts.ui(ctx)
                 setTextColor(if(warning) accent else ink)
-                setCompoundDrawables(icon(glyph,if(warning) accent else muted,20),null,null,null)
+                setCompoundDrawables(icon(glyph,if(warning) accent else ink,21),null,null,null)
                 compoundDrawablePadding = dp(15)
                 setPadding(dp(12),dp(8),dp(8),dp(8))
                 background = touch(if(i==0 && glyph==Glyph.TRANSLATE) tint else Color.TRANSPARENT,12)
-                minHeight = dp(48)
+                minHeight = dp(54)
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true
-                setOnClickListener {performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);leave(i)}
+                setOnClickListener {haptic(HapticKind.SHEET_ITEM); leave(i)}
             })
         }
         body.addView(ScrollView(ctx).apply {addView(list)}, LinearLayout.LayoutParams(-1,-2))
@@ -215,6 +218,11 @@ internal object InkFonts {
     private val fonts=mutableMapOf<String,Typeface>()
     private fun font(ctx:Context,n:String)=fonts.getOrPut(n){Typeface.createFromAsset(ctx.assets,"type/"+n+".ttf")}
     fun meta(ctx:Context)=font(ctx,"ibmplexmono")
-    fun ui(ctx:Context)=font(ctx,"inter")
-    fun heading(ctx:Context)=font(ctx,"newsreader")
+    fun ui(ctx:Context)=fonts.getOrPut("body"){
+        Typeface.Builder(ctx.assets,"type/nunito.ttf").setFontVariationSettings("'wght' 550").setWeight(550).build()?:font(ctx,"nunito")
+    }
+    fun strong(ctx:Context)=fonts.getOrPut("strong"){
+        Typeface.Builder(ctx.assets,"type/nunito.ttf").setFontVariationSettings("'wght' 750").setWeight(750).build()?:ui(ctx)
+    }
+    fun heading(ctx:Context)=font(ctx,"comicneue")
 }

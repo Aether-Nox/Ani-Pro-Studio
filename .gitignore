@@ -1,3 +1,4 @@
+```gitignore
 # ==========================================
 # Secrets, Keys & Signing (NEVER COMMIT)
 # ==========================================
@@ -56,7 +57,7 @@ _metadata/
 
 # ==========================================
 # Large Vendored AI / ONNX Models
-# (Keeps vendor/jszip.min.js & LICENSE tracked)
+# Keep vendor/jszip.min.js and LICENSE tracked
 # ==========================================
 vendor/ai18/
 vendor/gpu18/
@@ -64,7 +65,8 @@ vendor/gpu18/
 
 # ==========================================
 # Release Binaries & Archives
-# (Keeps SHA256SUMS, previews, launchers & benchmarks)
+# Preserve checksums, previews, launchers
+# and benchmarks
 # ==========================================
 release/**/*.apk
 release/**/*.apk.sha256
@@ -72,14 +74,22 @@ release/**/*.crx
 release/**/*.zip
 
 # ==========================================
-# Scratch Dumps, Temp Files & Local Reports
+# Scratch Dumps, Temporary Files & Reports
 # ==========================================
 *-files.txt
 repo-audit.txt
 text.txt
-reports/ink-next/
-# Uncomment the line below if you want to ignore ALL future reports:
-# reports/
+reports/
+
+# ==========================================
+# Generated Build Outputs
+# Already-tracked files remain tracked
+# ==========================================
+dist/
+build/
+out/
+coverage/
+.nyc_output/
 
 # ==========================================
 # OS & Editor Junk
@@ -91,5 +101,5 @@ desktop.ini
 *.swp
 *.swo
 *.tmp
-# Generated build outputs (already-tracked files in dist/ stay tracked)
-dist/
+*.temp
+*.bak

@@ -18,28 +18,39 @@ internal class FilterIndex(private val bytes: ByteArray, private val json: Boole
         offsets = if (n == count) index else index.copyOf(n)
     }
 
-    private fun compare(i: Int, key: String): Int {
+    private fun compare(i: Int, key: String, offset:Int=0): Int {
         val start = offsets[i]
         var k = 0
         while (start + k < bytes.size) {
             val c = bytes[start + k].toInt() and 255
             if (c <= 32 || (json && c == 34)) break
-            if (k >= key.length) return 1
-            val diff = c - key[k].code
+            if (offset+k >= key.length) return 1
+            val diff = c - key[offset+k].code
             if (diff != 0) return diff
             k++
         }
-        return k - key.length
+        return k + offset - key.length
     }
 
-    private fun first(key: String): Int {
+    private fun first(key: String, offset:Int=0): Int {
         var low = 0
         var high = size
         while (low < high) {
             val mid = (low + high) ushr 1
-            if (compare(mid,key) < 0) low = mid + 1 else high = mid
+            if (compare(mid,key,offset) < 0) low = mid + 1 else high = mid
         }
         return low
+    }
+
+    fun matchesSuffix(host:String):Boolean {
+        var start=0
+        while(true){
+            val dot=host.indexOf('.',start)
+            if(dot<0)return false
+            val i=first(host,start)
+            if(i<size && compare(i,host,start)==0)return true
+            start=dot+1
+        }
     }
 
     operator fun contains(key: String): Boolean {

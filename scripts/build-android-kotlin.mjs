@@ -60,7 +60,7 @@ const assets = {
   'version.txt':json('pro/meta.json').version
 };
 if (domains.size < 50000 || standard.size < 20000) throw Error('Incomplete filter lists');
-for (const file of ['noop.js','sites.js','fortress31.js','navigation.js','fortress.js','BRAVE-LICENSE.txt','defuse.js','page.js','pro/scriptlets.js','NOTICE.txt']) {
+for (const file of ['player-shield.js','noop.js','sites.js','fortress31.js','navigation.js','fortress.js','BRAVE-LICENSE.txt','defuse.js','page.js','pro/scriptlets.js','NOTICE.txt']) {
   assets[file.split('/').pop()] = readFileSync('shield/'+file,'utf8').replaceAll('\r\n','\n');
 }
 // Package the unchanged functions separately from the per-host argument map.
@@ -69,6 +69,19 @@ const mapLine=/  const MAP = (\{[^\n]+\});\n/.exec(scriptlets);
 const table=JSON.parse(mapLine[1]);
 assets['scriptlet-args.json']='{\n'+Object.keys(table).sort().map(h=>JSON.stringify(h)+':'+JSON.stringify(table[h])).join(',\n')+'\n}';
 assets['scriptlets.js']=scriptlets.replace(mapLine[0],'  const MAP = /*host-table*/{};\n');
+// Keep the two canonical JSON inputs for auditing. Ship only independently compressed
+// host buckets. Java String.hashCode and JS UTF-16 code units agree for all hosts.
+for(const name of ['cosmetics','scriptlet-args']){
+  const buckets=Array.from({length:32},()=>[]);
+  for(const line of assets[name+'.json'].split('\n')){
+    if(!line.startsWith('"'))continue;
+    const host=line.slice(1,line.indexOf('"',1));
+    let hash=0;
+    for(let i=0;i<host.length;i++)hash=(Math.imul(31,hash)+host.charCodeAt(i))|0;
+    buckets[hash&31].push(line.replace(/,$/,''));
+  }
+  buckets.forEach((rows,i)=>assets[name+'-'+i+'.idx']=rows.join('\n')+'\n');
+}
 mkdirSync(dir,{recursive:true});
 for (const [name, data] of Object.entries(assets)) {
   const target = join(dir,name);

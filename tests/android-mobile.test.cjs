@@ -116,7 +116,9 @@ test('Android Kotlin project: structure, compact size, and strict zero-malware s
     // Verify every literal URL in Kotlin code is on the explicit allowlist
     for (const match of code.matchAll(/https?:\/\/[^\s"'`$)]+/g)) {
       assert.ok(
-        allowedUrls.some(prefix => match[0].startsWith(prefix)),
+        allowedUrls.some(prefix => match[0].startsWith(prefix)) ||
+          (f.endsWith(path.join('src','test','kotlin','com','mangapro','mobile','LiveSessionTest.kt')) &&
+           /^https?:\/\/(?:user@)?(?:site\.test|reader\.test|a\.test|ink\.mangapro\.invalid\.?)(?:[:/\\]|$)/i.test(match[0])),
         `Unexpected hardcoded URL in ${path.basename(f)}: ${match[0]}`
       );
     }
@@ -149,6 +151,21 @@ test('Shield 3 APK assets match source, with no bridge or debug signing fallback
   }
   const dir=path.join(root,'src/main/assets/shield');
   for(const name of fs.readdirSync(dir)){
+    if(['cosmetics.json','scriptlet-args.json'].includes(name)){
+      assert.equal(zip.file('assets/shield/'+name),null);
+      const combined={};
+      for(let i=0;i<32;i++){
+        const raw=await zip.file('assets/shield/'+name.split('.')[0]+'-'+i+'.idx').async('string');
+        const rows=JSON.parse('{'+raw.trim().split('\n').join(',')+'}');
+        for(const host in rows){
+          let hash=0;for(const ch of host)hash=(Math.imul(hash,31)+ch.charCodeAt(0))|0;
+          assert.equal(hash&31,i);
+        }
+        Object.assign(combined,rows);
+      }
+      assert.deepEqual(combined,JSON.parse(fs.readFileSync(path.join(dir,name),'utf8')));
+      continue;
+    }
     const actual=await zip.file('assets/shield/'+name).async('nodebuffer');
     assert(actual.equals(fs.readFileSync(path.join(dir,name))),name);
   }

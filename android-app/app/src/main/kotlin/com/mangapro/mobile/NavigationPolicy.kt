@@ -2,6 +2,18 @@ package com.mangapro.mobile
 
 /** Only main-frame GET navigations enter this policy. No browsing history is stored. */
 internal class NavigationPolicy(private val suffix: (String) -> Boolean) {
+    companion object {
+        fun externalUrl(raw:String?):String? {
+            val s=raw?.trim()?:return null
+            if(s.length !in 1..4096 || s.any { it.isISOControl() || it=='\\' })return null
+            val uri=runCatching { java.net.URI(s) }.getOrNull()?:return null
+            if(uri.scheme?.lowercase() !in setOf("http","https") || uri.isOpaque ||
+                uri.rawUserInfo!=null || uri.host.isNullOrBlank() || uri.port>65535 || uri.port==0 ||
+                uri.host.trimEnd('.').equals("ink.mangapro.invalid",true))return null
+            return s
+        }
+    }
+
     private var windowStart = -10000L
     private var hops = 0
     private var childAt = -10000L

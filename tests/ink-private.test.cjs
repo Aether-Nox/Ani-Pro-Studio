@@ -37,7 +37,7 @@ test('Desktop incognito storage suppresses engine writes for each database',asyn
  }
 });
 test('Font coverage includes bundled type licenses and the lightweight preview cache is bounded',()=>{
- for(const name of ['ibmplexmono','newsreader','inter']){
+ for(const name of ['ibmplexmono','newsreader','inter','comicneue','nunito']){
    for(const suffix of ['.ttf','-license.txt']){
      const file=name+suffix;
      assert.deepEqual(fs.readFileSync('icons/type/'+file),fs.readFileSync('android-app/app/src/main/assets/type/'+file));

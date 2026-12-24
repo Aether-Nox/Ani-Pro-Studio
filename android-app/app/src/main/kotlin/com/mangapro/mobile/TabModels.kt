@@ -83,6 +83,7 @@ internal class TabSession(
     var captureAllowed: Boolean = false
 
     var webView: WebView? = null
+    var faviconHost:String? = null
     var earlyHost: String? = null
     var earlyHandler: ScriptHandler? = null
     val docStartHandlers: MutableList<ScriptHandler> = mutableListOf()

@@ -69,3 +69,73 @@ body[data-ink-page] .i-hero>span,.room small,.ink .ink-context{font-family:TypeI
 .room #themes button[aria-pressed=true]::after{content:"✓";float:right;margin-inline:4px}
 .room button:focus-visible,.room a:focus-visible,.room input:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
 .room[data-reduced] button{transition:none;transform:none}
+
+/* Ink · lettered titles, rounded UI, one surface per view */
+@font-face{font-family:LetterInk;src:url('/icons/type/comicneue.ttf');font-weight:700;font-display:swap}
+@font-face{font-family:RoundInk;src:url('/icons/type/nunito.ttf');font-weight:200 1000;font-display:swap}
+body:is(.ink,.room,[data-ink-page]),body:is(.ink,.room,[data-ink-page]) :is(button,a,input,textarea,select,label,p,summary){font-family:RoundInk,"Comic Sans MS",system-ui,sans-serif}
+body[data-ink-page] .i-hero h1,.ink .mast strong,.room :is(h1,h2),body[data-ink-page] h2{font-family:LetterInk,"Comic Sans MS",cursive;letter-spacing:-.024em;font-weight:700}
+body[data-ink-page] .i-hero h1{font-size:clamp(32px,4.2vw,49px)}
+body[data-ink-page] :is(p,label,summary){line-height:1.55}
+html:has(body.ink){scrollbar-width:none;overflow-x:hidden}
+body.ink{background:var(--bg,#fcfaf6);width:420px;min-width:0;max-width:none;overflow-x:hidden}
+body.ink[data-ink-scheme=light][data-ink-scene=classic],body.ink[data-ink-scheme=light]:not([data-ink-scene]){--bg:#fcfaf6;--soft:#f1ece6;--muted:#625f5e;--hot:#ae321d}
+.ink .ink-banner{height:140px;background:#19191e}
+.ink .ink-banner:before{background:linear-gradient(92deg,#18141ddb 0%,#19141f99 35%,transparent 76%),linear-gradient(#14131a59,transparent 62%)}
+.ink .cover{content:url('icons/ink-day.webp');object-position:62% 32%;width:100%}
+.ink[data-ink-scheme=dark] .cover{content:url('icons/ink-night.webp')}
+.ink .mast{padding:20px 20px 8px}
+.ink .mast strong{font-size:25px}
+.ink .ink-context{font:650 14px/1.4 RoundInk;letter-spacing:.01em;margin-left:22px}
+.ink .workspace{background:none;border-radius:0;border-bottom:1px solid var(--line);padding:0;gap:18px}
+.ink .workspace button,.ink .workspace button[aria-pressed=true]{background:transparent;box-shadow:none;border-radius:0;padding:12px 0 14px;font-size:16px;font-weight:750;border-bottom:2px solid transparent}
+.ink .workspace button[aria-pressed=true]{border-color:currentColor;color:var(--hot)}
+.ink .ink-content{padding:3px 20px 12px}
+.ink #launch-now{font-size:16px;font-weight:750;border-radius:26px;margin:16px 0 6px}
+.ink #launch-now:disabled{background:var(--soft);color:var(--muted);opacity:1}
+.ink #book-meta:not([hidden]){margin:17px 0 12px}
+.ink #book-name{font-size:17px}
+.ink #direct select,.ink #direct button{font:650 14px RoundInk;min-height:39px;padding:8px 10px}
+.ink #direct select{background:var(--soft);border:0}
+.ink #engine-options{font-size:14px;margin:auto;gap:9px}
+.ink #ink-status{font-size:13px;font-weight:520;line-height:1.45;max-width:40ch;margin:4px auto;color:var(--muted)}
+.ink #shield-options{display:flex;justify-content:flex-start;gap:5px;font-size:14px;font-weight:700;padding:16px 0}
+.ink .shortcuts{background:transparent;border-top:1px solid var(--line);padding:10px 8px}
+.ink .shortcuts a{font-size:12px;font-weight:700}
+.ink .shortcuts a svg{width:18px;height:18px}
+.room main{max-width:830px}
+.room header{margin:28px 0 36px;font-size:18px}
+.room header a{font-size:15px}
+.room h1{font-size:clamp(40px,6vw,56px)}
+.room h2{font-size:28px;margin-bottom:12px}
+.room nav{gap:clamp(8px,2vw,26px);border-bottom:1px solid var(--line)}
+.room nav button,.room nav button[aria-pressed=true]{font-size:clamp(13px,2.8vw,17px);font-weight:750;border:0;border-radius:0;border-bottom:3px solid transparent;background:none;color:var(--muted);padding:12px 1px}
+.room nav button[aria-pressed=true]{color:var(--brand);border-color:currentColor}
+.room section{background:none;border:0;border-radius:0;padding:6px 0 0;margin-top:24px}
+.room #dataPane{max-width:630px}
+.room #dataPane h2:not(:first-child){border-top:1px solid var(--line);margin-top:32px;padding-top:28px}
+.room label{font-size:16px;font-weight:620}
+.room label:has([type=checkbox]){display:flex;gap:12px;align-items:center;min-height:38px}
+.room input[type=checkbox]{width:19px;height:19px;flex:none;margin:0}
+.room input:not([type=checkbox]),.room select{background:color-mix(in srgb,var(--fg) 4%,var(--paper));font-size:16px;min-height:46px}
+.room button{font-weight:700;font-size:15px}
+.room #clearReader,.room #private{background:var(--brand);color:var(--on)}
+.room #themes button{padding:12px;font-size:16px}
+.room #themes button:before{height:78px}
+.room p{font-size:15px;max-width:62ch}
+@media(prefers-reduced-motion:no-preference){
+ .ink:not([data-ink-still]) :is(button,a):active{transform:scale(.97)}
+ .room:not([data-reduced]) section{animation:ink-enter .18s ease-out}
+ @keyframes ink-enter{from{opacity:.3;transform:translateY(5px)}}
+}
+
+body.ink #ink-home .mast .ink-find,body.ink #ink-home .mast .ink-appearance{position:absolute;left:20px;top:90px!important;margin:0;right:auto!important}
+body.ink #ink-home .mast .ink-appearance{left:63px}
+.ink .ink-context{width:52%;overflow:hidden;white-space:nowrap}
+.ink #ink-domain{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ink #direct #chapter-go,.ink #launch-now:enabled{background:var(--hot);color:var(--on-red,#fff);border-color:transparent}
+.ink[data-ink-scheme=dark] #direct #chapter-go,.ink[data-ink-scheme=dark] #launch-now:enabled{color:#241815}
+.ink #direct:not([hidden])~#launch-now:enabled{background:var(--soft);color:inherit}
+.ink #shield-options{padding-block:12px}
+.ink .ink-content{padding-bottom:8px}
+.ink .shortcuts{padding-block:6px}

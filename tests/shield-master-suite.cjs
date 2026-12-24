@@ -605,10 +605,15 @@ async function runDesktopStaticAudit(report) {
     const mf = JSON.parse(readText('manifest.json'));
     report.artifacts.extensionVersion = mf.version;
     Assert.equal(mf.manifest_version, 3, 'Must be Manifest V3');
-    Assert.ok(!mf.content_scripts, 'Extension must not declare persistent global content_scripts');
+    Assert.deepEqual(mf.content_scripts.map(s=>s.js),[['shield/player-shield.js'],['shield/player-bridge.js']]);
+    Assert.deepEqual(mf.content_scripts.map(s=>s.world),['MAIN','ISOLATED']);
+    for(const s of mf.content_scripts){
+      Assert.deepEqual(s.matches,['http://*/*','https://*/*']);
+      Assert.ok(s.all_frames && s.match_about_blank && s.match_origin_as_fallback && s.run_at==='document_start');
+    }
 
     const allowedPerms = new Set([
-      'activeTab', 'scripting', 'storage', 'tabCapture', 'offscreen',
+      'activeTab', 'tabs', 'webNavigation', 'scripting', 'storage', 'tabCapture', 'offscreen',
       'declarativeNetRequestWithHostAccess'
     ]);
     for (const p of mf.permissions || []) {
@@ -633,10 +638,11 @@ async function runDesktopStaticAudit(report) {
       Assert.ok(fileExists(r.path), `Missing declared ruleset file: ${r.path}`);
     }
 
-    const war = mf.web_accessible_resources?.[0]?.resources || [];
+    const war = mf.web_accessible_resources.flatMap(e=>e.resources);
+    for(const stub of ['shield/stubs/noop.js','shield/stubs/vast.xml'])Assert.ok(war.includes(stub)&&fs.existsSync(path.join(ROOT,stub)));
     for (const item of war) {
       Assert.ok(
-        ['dist/pcm.js', 'dist/v17-pcm.js', 'shield/noop.js', 'shield/pro/redirects/*'].includes(item),
+        ['dist/pcm.js', 'dist/v17-pcm.js', 'shield/noop.js', 'shield/pro/redirects/*','shield/stubs/noop.js','shield/stubs/vast.xml'].includes(item),
         `Unexpected web_accessible_resource exposed to websites: ${item}`
       );
     }
@@ -913,7 +919,10 @@ async function runAndroidStaticAudit(report, env, opts) {
     Assert.deepEqual(perms, ['android.permission.INTERNET','android.permission.USE_BIOMETRIC'], 'Unexpected Android browser permissions');
     Assert.match(xml, /android:allowBackup="false"/, 'allowBackup must be false');
     Assert.match(xml, /android:usesCleartextTraffic="false"/, 'usesCleartextTraffic must be false');
-    Assert.notMatch(xml, /<service\b|<receiver\b|<provider\b/i, 'Manifest must not declare background services, receivers, or exported providers');
+    Assert.notMatch(xml, /<service\b|<receiver\b/i);
+    const providers=xml.match(/<provider\b[^>]+>/gi)||[];
+    Assert.equal(providers.length,1);
+    for(const attr of ['name="androidx.webkit.DropDataContentProvider"','authorities="${applicationId}.DropDataProvider"','exported="false"','grantUriPermissions="true"'])Assert.ok(providers[0].includes('android:'+attr));
     Assert.notMatch(xml, /RECEIVE_BOOT_COMPLETED|REQUEST_INSTALL_PACKAGES|SYSTEM_ALERT_WINDOW|BIND_ACCESSIBILITY_SERVICE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|CAMERA|RECORD_AUDIO|ACCESS_FINE_LOCATION/i,
       'Forbidden dangerous permission found');
     return 'INTERNET + USE_BIOMETRIC · allowBackup=false · usesCleartextTraffic=false · 0 background components';
@@ -1025,7 +1034,7 @@ async function runAndroidStaticAudit(report, env, opts) {
     Assert.ok(totalBytes < 25 * 1048576, `Uncompressed Android shield assets too large: ${formatBytes(totalBytes)}`);
 
     // Check parity for shared JS files
-    for (const sharedFile of ['defuse.js', 'sites.js', 'fortress.js', 'page.js', 'noop.js']) {
+    for (const sharedFile of ['defuse.js', 'sites.js', 'fortress.js', 'page.js', 'noop.js','player-shield.js']) {
       const srcNorm = readText(`shield/${sharedFile}`).replaceAll('\r\n', '\n');
       const apkNorm = fs.readFileSync(path.join(dir, sharedFile), 'utf8').replaceAll('\r\n', '\n');
       Assert.equal(apkNorm, srcNorm, `Android asset ${sharedFile} is out of sync with shield/${sharedFile}`);
@@ -1087,7 +1096,7 @@ async function runAndroidStaticAudit(report, env, opts) {
     Assert.ok(!names.some(n => /\.onnx$/i.test(n)), 'APK must not bundle ONNX models');
     const pins = require('../scripts/shield-native.json');
     const libraries = names.filter(n => n.endsWith('.so'));
-    Assert.equal(libraries.length, Object.keys(pins).length, 'Expected one pinned index for each ABI');
+    Assert.equal(libraries.length,0,'Production APK must not contain JNI benchmark libraries');
     for (const lib of libraries) {
       const expected=pins[lib.replace(/^lib\//,'android-app/app/src/main/jniLibs/')];
       Assert.equal(sha256Hex(await zip.file(lib).async('nodebuffer')),expected,'Unexpected library bytes '+lib);
@@ -1100,6 +1109,11 @@ async function runAndroidStaticAudit(report, env, opts) {
       for (const f of walkFiles(srcDir)) {
         const rel = path.relative(srcDir, f).split(path.sep).join('/');
         const entry = zip.file(`assets/${sub}/${rel}`);
+        if(sub==='shield' && ['scriptlet-args.json','cosmetics.json'].includes(rel)){
+          Assert.ok(!entry,'Monolithic asset still bundled: '+rel);
+          for(let i=0;i<32;i++)Assert.ok(zip.file('assets/shield/'+rel.split('.')[0]+'-'+i+'.idx'));
+          continue;
+        }
         if (!entry) {
           mismatches.push(`MISSING assets/${sub}/${rel}`);
           continue;
@@ -1318,7 +1332,8 @@ async function runIsolatedUnitSuite(report) {
     // Pro
     const sPro = await h.sendPopup({ op: 'mode', mode: 'pro', enable: true });
     Assert.equal(sPro.state.mode, 'pro');
-    Assert.equal(h.dynamicRules.size, 12, 'Pro mode uses 12 first-party path/bait dynamic rules when no site is paused');
+    Assert.equal(h.dynamicRules.size, 17, 'Pro uses 12 existing paths and five player rules');
+    Assert.equal([...h.dynamicRules.values()].filter(r=>r.priority>=10002&&r.priority<=10004).length,5);
     Assert.equal(h.enabledRulesets.size, 4, 'Pro mode enables all 4 static rulesets');
     Assert.equal(h.registeredScripts.size, 4);
 
@@ -1335,7 +1350,7 @@ async function runIsolatedUnitSuite(report) {
     Assert.deepEqual(sCompat.state.compatible, ['reader.example']);
     const fortScript = h.registeredScripts.get('ink-fortress');
     Assert.ok(fortScript.excludeMatches.includes('*://*.reader.example/*'), 'Compatibility host excluded from ink-fortress');
-    const braveRules = [...h.dynamicRules.values()].filter(r => r.action.type==='block' && r.condition.requestDomains?.length);
+    const braveRules = [...h.dynamicRules.values()].filter(r => r.priority===1 && r.action.type==='block' && r.condition.requestDomains?.length);
     Assert.equal(braveRules.reduce((sum,r)=>sum+r.condition.requestDomains.length,0),sFort.state.braveHosts);
     Assert.ok(braveRules.every(r=>r.condition.excludedInitiatorDomains?.includes('reader.example')), 'Compatibility host excluded from every Brave DNR chunk');
 
@@ -2235,7 +2250,7 @@ async function runDesktopBrowserSuite(report, plan, opts, browserLabel, executab
       Assert.equal(cos.adsenseHidden, true);
       Assert.equal(cos.ariaSponsoredHidden, true);
       Assert.ok(cos.baitHeight > 0 && cos.baitOpacity === '0', 'Anti-adblock bait must stay measurable with opacity:0');
-      Assert.equal(row.overlaysCleared, true, 'All 4 clickjack/ad overlay types must be hidden');
+      Assert.equal(row.overlaysCleared, true, `All 4 clickjack/ad overlay types must be hidden ${JSON.stringify(cos)}`);
       Assert.equal(row.wallCleared, true, 'Anti-adblock wall removed, scroll unlocked, blur removed');
       Assert.equal(row.protectedUiIntact, true, 'Login dialog, consent, video, support iframe & HUD must remain visible');
 
@@ -2282,7 +2297,7 @@ async function runDesktopBrowserSuite(report, plan, opts, browserLabel, executab
       const st = await cmd({ op: 'mode', mode: 'pro', enable: true });
       Assert.equal(st.state.mode, 'pro');
       Assert.ok(st.state.count > 100000);
-      Assert.equal((await worker.evaluate(() => chrome.declarativeNetRequest.getDynamicRules())).length, 12);
+      Assert.equal((await worker.evaluate(() => chrome.declarativeNetRequest.getDynamicRules())).length, 17);
 
       const { net, cos, row } = await modeSnapshot('Pro');
       Assert.equal(hits.adScripts, 0);

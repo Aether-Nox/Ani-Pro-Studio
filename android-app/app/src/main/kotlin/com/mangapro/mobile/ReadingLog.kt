@@ -24,7 +24,9 @@ internal class ReadingLog(ctx:Context): SQLiteOpenHelper(ctx.applicationContext,
     }
     @Synchronized fun autoClear(before:Long){
         val keep=prefs.getStringSet("keepSites",emptySet()).orEmpty()
-        if(keep.isEmpty())writableDatabase.delete("visits","stamp<?",arrayOf(before.toString()))
+        if(keep.isEmpty()){
+            if(writableDatabase.delete("visits","stamp<?",arrayOf(before.toString()))>0)index.reset()
+        }
         else erase(0,before-1){it.host !in keep}
     }
     @Synchronized fun erase(start:Long,end:Long,match:(Uri)->Boolean){
@@ -41,6 +43,7 @@ internal class ReadingLog(ctx:Context): SQLiteOpenHelper(ctx.applicationContext,
                         if(match(Uri.parse(JSONArray(vault.unseal(c.getString(2))).getString(0))))keys.add(c.getString(1))
                     }
                 }
+                if(keys.isNotEmpty())index.reset()
                 for(key in keys)db.delete("visits","id=?",arrayOf(key))
                 if(n<64)break
             }
@@ -57,13 +60,13 @@ internal class ReadingLog(ctx:Context): SQLiteOpenHelper(ctx.applicationContext,
         writableDatabase.execSQL("INSERT OR REPLACE INTO visits VALUES(?,?,?)",arrayOf(id(v.url),v.time,data))
         prune()
     }
-    @Synchronized fun clear(since:Long){writableDatabase.delete("visits","stamp>=?",arrayOf(since.toString()))}
-    @Synchronized fun forget(url:String){writableDatabase.delete("visits","id=?",arrayOf(id(url)))}
+    @Synchronized fun clear(since:Long){index.reset();writableDatabase.delete("visits","stamp>=?",arrayOf(since.toString()))}
+    @Synchronized fun forget(url:String){index.reset();writableDatabase.delete("visits","id=?",arrayOf(id(url)))}
     @Synchronized fun load(query:String,offset:Int,limit:Int=25):List<Visit>{
         prune()
         val result=mutableListOf<Visit>()
         var skip=if(query.isEmpty())0 else offset
-        readableDatabase.rawQuery("SELECT stamp,data,rowid FROM visits ORDER BY stamp DESC LIMIT ? OFFSET ?",arrayOf(if(query.isEmpty())limit.toString() else "-1",if(query.isEmpty())offset.toString() else "0")).use{ c->
+        readableDatabase.rawQuery("SELECT stamp,data,rowid FROM visits ORDER BY stamp DESC,rowid DESC LIMIT ? OFFSET ?",arrayOf(if(query.isEmpty())limit.toString() else "-1",if(query.isEmpty())offset.toString() else "0")).use{ c->
             while(result.size<limit&&c.moveToNext()){
                 val id=c.getLong(2)
                 if(!index.candidate(id,query))continue

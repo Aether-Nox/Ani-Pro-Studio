@@ -1,0 +1,1 @@
+allprojects { p -> p.plugins.withId('com.android.application') { p.android.buildTypes.debug.applicationIdSuffix = '.playerqa' } }

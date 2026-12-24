@@ -59,9 +59,10 @@ class InkEngine(context: Context, chrome: WebChromeClient, val handle: (JSONObje
                     "webp" -> "image/webp"
                     "png" -> "image/png"
                     "wasm" -> "application/wasm"
+                    "ttf" -> "font/ttf"
                     else -> return denied()
                 }
-                val input = runCatching { context.assets.open("ink/$name") }.getOrNull() ?: return denied()
+                val input = runCatching { context.assets.open(if(name in setOf("type/comicneue.ttf","type/nunito.ttf"))name else "ink/$name") }.getOrNull() ?: return denied()
                 return WebResourceResponse(type, if (type.startsWith("text/") || name.endsWith(".js")) "UTF-8" else null,
                     200,"OK",mapOf("Content-Security-Policy" to POLICY,"X-Content-Type-Options" to "nosniff",
                         "Referrer-Policy" to "no-referrer","Cache-Control" to "no-store"),input)
@@ -115,12 +116,13 @@ class InkEngine(context: Context, chrome: WebChromeClient, val handle: (JSONObje
         } finally { waiting.remove(id) }
     }
 
-    fun destroy() {
+    fun destroy(dead:Boolean=false) {
+        if(disposed)return
         disposed = true
         runCatching { channel?.close() }
         channel = null
         waiting.values.toList().forEach { it.cancel() }
         waiting.clear()
-        view.destroy()
+        view.disposeBrowser(dead)
     }
 }

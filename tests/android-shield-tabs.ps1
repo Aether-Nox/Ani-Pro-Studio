@@ -19,6 +19,13 @@ function Read-Shield31Ui {
 function Select-TabControl($selector) {
     $item=(Read-Shield31Ui).SelectSingleNode($selector)
     if(!$item -or $item.bounds -notmatch '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$'){throw "Missing $selector"}
+    if($selector -like '*hold to close tab*'){
+        $x=[int](([int]$Matches[1]+[int]$Matches[3])/2)
+        $y=[int](([int]$Matches[2]+[int]$Matches[4])/2)
+        & $adb -s $phone shell input swipe $x $y $x $y 850
+        Start-Sleep -Seconds 2
+        return
+    }
     & $adb -s $phone shell input tap ([int](([int]$Matches[1]+[int]$Matches[3])/2)) ([int](([int]$Matches[2]+[int]$Matches[4])/2))
     Start-Sleep -Seconds 2
 }
@@ -37,6 +44,15 @@ function Assert-TabTitle($expected) {
 Assert-TabTitle 'Wikipedia'
 & $adb -s $phone shell am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT https://mangaplus.shueisha.co.jp/viewer/1000486 -n "$package/.MainActivity"
 Assert-TabTitle 'One Piece'
+Select-TabControl "//node[@content-desc='Reader menu']"
+$menu=Read-Shield31Ui
+foreach($action in 'Save','Share','Reload'){
+    if(!$menu.SelectSingleNode("//node[@text='$action']")){throw "Quick action missing $action"}
+}
+New-Item -ItemType Directory -Path reports/ink2 -Force | Out-Null
+& $adb -s $phone shell screencap -p /sdcard/ink-menu-qa.png
+& $adb -s $phone pull /sdcard/ink-menu-qa.png reports/ink2/android-menu.png
+Select-TabControl "//node[@content-desc='Dismiss']"
 $overview="//node[@content-desc='All tab groups' and @text='2']"
 Select-TabControl $overview
 Select-TabControl "//node[starts-with(@text,'Hibernate background tabs')]"
@@ -46,11 +62,10 @@ Assert-TabTitle 'Wikipedia'
 Select-TabControl $overview
 Select-TabControl "//node[contains(@text,'One Piece')]"
 Assert-TabTitle 'One Piece'
-Select-TabControl "//node[@content-desc='Close tab']"
+Select-TabControl "//node[@content-desc='New tab (hold to close tab)']"
 Assert-TabTitle 'Wikipedia'
 Select-TabControl "//node[@content-desc='Ink home']"
 Start-Sleep -Seconds 5
 $tree=Read-Shield31Ui
 if (!$tree.SelectSingleNode("//node[@class='android.webkit.WebView']") -or $tree.SelectSingleNode("//node[@content-desc='Reader menu']")){throw 'Failed lazy Ink initialization'}
 Write-Output 'Cold launch, sharing, hibernate, restore, close and Ink home passed'
-& $adb -s $phone logcat -d -s ShieldBench:I | Select-Object -Last 2

@@ -25,3 +25,14 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,san
 @media(max-height:500px){.cover{display:none}#home header{padding-top:8px}}
 #home #returnSite{display:block;width:100%;margin:0 0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--red);border-radius:14px;background:var(--paper);border:1px solid var(--line)}
 #home #release{font-size:13px;color:var(--soft)}
+
+@font-face{font-family:InkRounded;src:url('type/nunito.ttf');font-weight:200 1000;font-display:swap}
+@font-face{font-family:InkLetter;src:url('type/comicneue.ttf');font-weight:700;font-display:swap}
+html:not(.dark){--paper:#f6f1ea;--bg:#fcfaf6;--ink:#27232a;--soft:#646068;--line:#e6dfd6}
+body,#home em,#notice,.note,#status,#home input,#home select,#studio button,#shieldCenter{font-family:InkRounded,system-ui,sans-serif}
+#home .brand strong,#home h1,#home h2,#shieldCenter h2{font-family:InkLetter,cursive;letter-spacing:0;font-weight:700}
+#home h2{font-size:21px;margin-block:24px 12px}
+#home header{background-position:50% 34%;min-height:184px}
+#home .tiles button{padding:17px;border:none;background:color-mix(in srgb,var(--red) 5%,var(--bg));font-size:16px}
+#home .preferences,#home #sites{border:none;background:transparent;padding-inline:4px}
+#home .preferences label,#home #sites button{padding-block:14px}

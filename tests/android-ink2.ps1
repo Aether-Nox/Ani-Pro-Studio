@@ -19,6 +19,13 @@ function Read-Shield31Ui {
 function Select-TabControl($selector) {
     $item=(Read-Shield31Ui).SelectSingleNode($selector)
     if(!$item -or $item.bounds -notmatch '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$'){throw "Missing $selector"}
+    if($selector -like '*hold to close tab*'){
+        $x=[int](([int]$Matches[1]+[int]$Matches[3])/2)
+        $y=[int](([int]$Matches[2]+[int]$Matches[4])/2)
+        & $adb -s $phone shell input swipe $x $y $x $y 850
+        Start-Sleep -Seconds 2
+        return
+    }
     & $adb -s $phone shell input tap ([int](([int]$Matches[1]+[int]$Matches[3])/2)) ([int](([int]$Matches[2]+[int]$Matches[4])/2))
     Start-Sleep -Seconds 2
 }
@@ -53,15 +60,20 @@ function Open-WebTest($name) {
     & $adb -s $phone shell input text $name
     & $adb -s $phone shell input keyevent 66
 }
-$close="//node[@content-desc='Close tab']"
+$close="//node[@content-desc='New tab (hold to close tab)']"
 $dismiss="//node[@content-desc='Dismiss']"
 $record="//node[@text='Save reading history']"
 Start-Home
 Save-HomeScreen 'android-home'
+Open-BrowserItem 'Settings'
+$settings=Read-Shield31Ui
+if(!$settings.SelectSingleNode("//node[@text='Save changes']")){throw 'Settings save action missing'}
+Select-TabControl $dismiss
 Open-BrowserItem 'Appearance'
 Select-TabControl "//node[@text='Midnight']"
 Save-HomeScreen 'android-night'
 Open-BrowserItem 'Privacy & data'
+Save-HomeScreen 'android-privacy'
 if((Read-Shield31Ui).SelectSingleNode($record).checked -ne 'true'){Select-TabControl $record}
 Select-TabControl $dismiss
 Open-WebTest 'www.wikipedia.org'
@@ -85,7 +97,10 @@ Write-Output 'Isolated browsing excluded private page from regular history'
 Select-TabControl $dismiss
 Open-BrowserItem 'Privacy & data'
 Select-TabControl $record
-Select-TabControl "//node[@text='Reading history' and @class='android.widget.CheckBox']"
+if(!(Read-Shield31Ui).SelectSingleNode("//node[@text='Clear browsing data']")){& $adb -s $phone shell input swipe 480 1840 480 670 350}
+Select-TabControl "//node[@text='Clear browsing data']"
+Save-HomeScreen 'android-clear'
+Select-TabControl "//node[@text='Reading history' and @checkable='true']"
 if(!(Read-Shield31Ui).SelectSingleNode("//node[@text='Clear selected data']")){& $adb -s $phone shell input swipe 480 1880 480 600 350}
 Select-TabControl "//node[@text='Clear selected data']"
 Select-TabControl "//node[@text='Clear' or @text='CLEAR']"
@@ -93,5 +108,8 @@ Open-BrowserItem 'History'
 if(!(Read-Shield31Ui).SelectSingleNode("//node[@text='No saved visits']")){throw 'Clear history failed'}
 Write-Output 'History cleared'
 Select-TabControl $dismiss
+Open-BrowserItem 'Appearance'
+Select-TabControl "//node[@text='Seasons']"
+Save-HomeScreen 'android-season'
 Open-BrowserItem 'Appearance'
 Select-TabControl "//node[@text='Paper']"

@@ -88,7 +88,7 @@ try {
 & $adb -s $phone shell am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT ReaderDraft721 -n "$package/.MainActivity"
 Start-Sleep -Seconds 2
 Resume-Reader
-Select-TabControl "//node[@content-desc='Close tab']"
+Select-TabControl "//node[@content-desc='New tab (hold to close tab)']"
 Start-Sleep -Seconds 3
 $tree = Read-Shield31Ui
 if (!$tree.SelectSingleNode("//node[@text='ReaderDraft721']")) { throw 'Unsent reader address was lost' }

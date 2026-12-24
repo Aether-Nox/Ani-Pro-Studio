@@ -231,6 +231,21 @@
         });
       }
 
+      // Dynamic IDs follow the existing single ownership/rollback range. A paused
+      // main frame inherits the higher-priority allowAllRequests rule below.
+      const playerExclusions=[...new Set([...paused,...state.compatible,...off('network')])];
+      function playerRule(priority,condition,extensionPath){
+        const action=extensionPath?{type:'redirect',redirect:{extensionPath}}:{type:'block'};
+        addRule({priority,action,condition:{...condition,...(playerExclusions.length?{excludedInitiatorDomains:playerExclusions}:{})}});
+      }
+      const xml='/shield/stubs/vast.xml';
+      const videoTypes=['media','xmlhttprequest','script','sub_frame'];
+      playerRule(10003,{regexFilter:'[/?&._=-](vast[0-9]*|vmap|adtag|preroll|midroll|adfox)([/?&._=-]|$)',resourceTypes:['xmlhttprequest']},xml);
+      playerRule(10003,{requestDomains:['adfox.ru','adfox.net','doubleclick.net','an.yandex.ru','yandex.ru'],regexFilter:'(/ads([/?]|$)|[.]xml([?]|$))',resourceTypes:['xmlhttprequest']},xml);
+      playerRule(10004,{requestDomains:['imasdk.googleapis.com'],resourceTypes:['script','xmlhttprequest']},'/shield/stubs/noop.js');
+      playerRule(10002,{requestDomains:['proxy.cdn.yandex.net','an.yandex.ru','mc.yandex.ru','adfox.ru','adfox.net'],resourceTypes:videoTypes});
+      playerRule(10002,{requestDomains:['yastatic.net','yandex.ru'],regexFilter:'/(ads|adfox|adserver|pagead)([./_-]|$)',resourceTypes:videoTypes});
+
       // Per-site pause works identically in Standard, Pro & Fortress modes
       if (paused.length) {
         addRules.push({
@@ -320,6 +335,7 @@
     async function refresh(t) {
       const host = hostOf(t.url);
       const skip = !state.on || !host || excluded(host, paused);
+      if(host)await chrome.tabs.sendMessage(t.id,{action:'inkPlayerRefresh'}).catch(()=>{});
 
       const switching =
         prior.prefs.legacy!==state.prefs.legacy || prior.prefs.classic!==state.prefs.classic || prior.prefs.memory!==state.prefs.memory ||
@@ -389,6 +405,29 @@
     if (!recent(g) || !g.childMatch || !g.swap || g.swap === g.site) return;
     remember(recoveries, id, { site: g.site, other: g.swap, hops: g.hops || 1 });
   }
+  chrome.webNavigation?.onCreatedNavigationTarget?.addListener(async details=>{
+    if(!(details.sourceFrameId>0)||details.tabId<0||details.tabId===details.sourceTabId)return;
+    const ad=url=>{
+      try{
+        const u=new URL(url);
+        return /(?:^|\.)(?:proxy\.cdn\.yandex\.net|an\.yandex\.ru|mc\.yandex\.ru|doubleclick\.net|googlesyndication\.com|popads\.net|popcash\.net|adfox\.ru|adsterra\.com)$/i.test(u.hostname)||
+          /(?:^|[./_-])(?:popunder|adclick|clickunder|adredirect|adsterra|popads|go2offer)(?:[./_-]|$)/i.test(u.hostname+u.pathname);
+      }catch{return false}
+    };
+    const blank=details.url==='about:blank';
+    if(!blank&&!ad(details.url))return;
+    try{
+      // Allow blank targets used by sign-in to commit their real destination first.
+      if(blank)await new Promise(resolve=>setTimeout(resolve,350));
+      const [state,source,target]=await Promise.all([read(),chrome.tabs.get(details.sourceTabId),chrome.tabs.get(details.tabId)]);
+      const host=hostOf(source.url);
+      if(!state.on||!host||temporaryTabs.has(details.sourceTabId)||excluded(host,[...state.paused,...state.compatible,...disabled(state,'popup'),...disabled(state,'navigation')]))return;
+      if(!await hasAccess())return;
+      const actual=target.pendingUrl||target.url||details.url;
+      if(ad(actual)||(blank&&actual==='about:blank'&&!target.active))await chrome.tabs.remove(details.tabId);
+    }catch{/* Tab closed or host permission revoked. */}
+  });
+
   chrome.tabs.onCreated?.addListener(tab => {
     const id = tab.openerTabId;
     if (!id) return;
@@ -460,6 +499,17 @@
   chrome.runtime.onMessage.addListener((m, s, reply) => {
     if (s.id !== chrome.runtime.id) return;
 
+    // Only a Boolean leaves the worker. Local and session storage stay TRUSTED_CONTEXTS.
+    if(m?.action==='inkPlayerStatus' && s.tab?.id){
+      const host=hostOf(s.tab.url)||hostOf(s.tab.pendingUrl)||hostOf(s.origin);
+      const frame=hostOf(s.url)||hostOf(s.origin);
+      if(!host){reply(false);return}
+      Promise.all([read(),hasAccess()]).then(([state,access])=>{
+        const muted=[...state.paused,...state.compatible,...disabled(state,'popup'),...disabled(state,'navigation'),...disabled(state,'network')];
+        reply(Boolean(state.on&&access&&!temporaryTabs.has(s.tab.id)&&!excluded(host,muted)&&!excluded(frame,muted)));
+      }).catch(()=>reply(false));
+      return true;
+    }
     if(m?.action==='shieldPageConfig' && s.tab?.id && s.frameId===0){
       const h=hostOf(s.url);
       Promise.all([read(),dnr.getSessionRules()]).then(([st,rules])=>{

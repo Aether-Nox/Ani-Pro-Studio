@@ -7,8 +7,14 @@ val releasePassword = System.getenv("MP_RELEASE_PASSWORD")
 android {
     namespace = "com.mangapro.mobile"
     compileSdk = 35
+    // Optional JNI comparison builds only. The release hot path is Kotlin.
+    val benchmarkJni = providers.gradleProperty("benchmarkShieldJni").orNull == "true"
+    buildFeatures { buildConfig = true }
+    if (!benchmarkJni) packaging.jniLibs.excludes.add("**/libshieldindex.so")
+    androidResources.ignoreAssetsPattern = "cosmetics.json:scriptlet-args.json"
     defaultConfig {
         applicationId = "com.mangapro.mobile"
+        buildConfigField("boolean", "BENCHMARK_SHIELD_JNI", benchmarkJni.toString())
         minSdk = 26
         targetSdk = 35
         versionCode = System.getenv("MP_VERSION_CODE")?.toIntOrNull() ?: 2

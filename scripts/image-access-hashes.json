@@ -1,8 +1,8 @@
 {
   "dist/background.js": "fe7b633262e6bb93da979bbc96e1cb7e3b92ca1466a9acdd1f6b5046fedc80e9",
-  "dist/content.js": "21b6292d5c4b39549efe5789a38b825faed44daf16d68ea38f9c12a95f51905b",
+  "dist/content.js": "4265cce68737e002c71884a846afd4cbf5067cf370dec69b259a90d189f2011e",
   "dist/v17-worker.js": "7a8103d03672ffdd964fd039520fe05e42cf4fe0749b8a323291b01f912674f4",
-  "dist/v17-content.js": "42fa36041d03cd00f9a63ead93d4f26282bb30bf9946678b06545b7b353f5e3a",
+  "dist/v17-content.js": "cce18445b68c755c1e77c42613b9926fafd7bb490c240425f55789b0d1dca2f4",
   "dist/v18-worker.js": "f57e4ae77f5f8338d1280c2680e8325c66a8780a6f58aa9e1a3993ba7f189455",
-  "dist/v18-content.js": "13b376c5772090154623ac34c5212d88c623d36f9cfdf68b66c1c54f46456ecd"
+  "dist/v18-content.js": "c1adb038b30b45db83574abbf8857ce5136ace6ae1a739ae242ad6f8e1011bb9"
 }

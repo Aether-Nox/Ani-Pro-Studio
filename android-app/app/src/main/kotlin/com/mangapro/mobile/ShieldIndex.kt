@@ -78,12 +78,7 @@ internal object ShieldIndex {
     }
 
     fun fallback(index: FilterIndex, host: String): Boolean {
-        var part=host
-        while (part.contains('.')) {
-            if(part in index)return true
-            part=part.substringAfter('.')
-        }
-        return false
+        return index.matchesSuffix(host)
     }
     fun matches(table: ByteBuffer, host: String): Boolean? {
         if (!available() || host.length !in 1..253 || host.any { it.code >= 128 }) return null

@@ -21,6 +21,8 @@ const {chromium}=require('playwright-core');
   await popup.goto('chrome-extension://'+id+'/popup.html');
   await popup.waitForSelector('#chapter-go:enabled');
   await popup.selectOption('#quick-lang','French');
+  await popup.setViewportSize({width:400,height:600});
+  await popup.screenshot({path:'reports/ink-next/active-launcher.png',fullPage:true});
   await popup.click('#chapter-go');
   const hud=reader.locator('#gemini-manga-hud');
   await hud.locator('.ink-root').waitFor();

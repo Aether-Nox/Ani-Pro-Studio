@@ -5,6 +5,10 @@ function inkReader(hud){
   const header=find('hud-header'),main=find('hud-main-panel'),live=find('mp-live-controls');
   const advanced=find('hud-tools-panel'),prefs=find('hud-settings-panel');
   const history=[],life=new AbortController();
+  function nextPaint(fn){
+    let queued=false;
+    return ()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;if(!life.signal.aborted)fn()})}};
+  }
   const on=(el,event,fn)=>el.addEventListener(event,fn,{signal:life.signal});
   const create=(tag,cls,parent,text)=>{
     const el=document.createElement(tag);
@@ -84,7 +88,7 @@ function inkReader(hud){
       selectPanel();
     }
     // The engines replace the entire list as translation progresses.
-    const observer=new MutationObserver(refresh);
+    const observer=new MutationObserver(nextPaint(refresh));
     observer.observe(list,{childList:true});
     on(list,'click',selectPanel);
     on(resume,'input',selectPanel);
@@ -181,7 +185,7 @@ function inkReader(hud){
         bar.setAttribute('aria-valuenow',String(Math.min(100,Math.round(100*match[1]/match[2]))));
         bar.setAttribute('aria-valuetext',text);
       };
-      const monitor=new MutationObserver(syncProgress);
+      const monitor=new MutationObserver(nextPaint(syncProgress));
       monitor.observe(label,{childList:true,characterData:true,subtree:true});syncProgress();
       history.push(()=>{monitor.disconnect();attrs.forEach((k,i)=>saved[i]===null?bar.removeAttribute(k):bar.setAttribute(k,saved[i]));});
     }
@@ -206,7 +210,7 @@ function inkReader(hud){
     }
     on(mini,'click',()=>compact(true));on(shrink,'click',()=>compact(true));on(pill,'click',()=>compact(false));
     on(pill,'pointerenter',e=>{if(e.pointerType==='mouse')compact(false)});
-    const updatePill=new MutationObserver(()=>{if(hud.dataset.ink==='comics')pill.textContent=label.textContent.trim()||'Reading progress'});
+    const updatePill=new MutationObserver(nextPaint(()=>{if(hud.dataset.ink==='comics')pill.textContent=label.textContent.trim()||'Reading progress'}));
     if(label)updatePill.observe(label,{subtree:true,childList:true,characterData:true});
     let dragging=false,placed=false;
     function place(edge,y,remember){
@@ -255,7 +259,7 @@ function inkReader(hud){
       if(steps&&+steps[2])latest.textContent='Translating chapter · '+steps[1]+' of '+steps[2]+' panels';
       latest.hidden=!text || /Tip:|Queue controls ready/.test(text);
     };
-    const changes=new MutationObserver(update);changes.observe(log,{childList:true});
+    const changes=new MutationObserver(nextPaint(update));changes.observe(log,{childList:true});
     history.push(()=>changes.disconnect());update();
     const gpu=find('mp18-adapter')?.closest('details');
     if(gpu)put(gpu,sub);

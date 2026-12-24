@@ -1,9 +1,5 @@
 // Shared top-level navigation guard. No credentials, history, storage, or remote policy.
 (() => {
-  function reportGuard(detail) {
-    // Diagnostics must never interrupt a blocked navigation.
-    try { window.dispatchEvent(new CustomEvent('ink-guard-activity', {detail})); } catch {}
-  }
   const siteOf = window.__inkSiteOf;
   delete window.__inkSiteOf;
   if (window.__inkFortress) return;
@@ -61,13 +57,13 @@
     click = { at: now, element, dest, flow, used: false, modified: e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button === 1 };
     opened = null;
     if (dest && trap(dest) && !click.modified) {
-      e.preventDefault(); e.stopImmediatePropagation(); stats.redirects++;reportGuard('Redirect');
+      e.preventDefault(); e.stopImmediatePropagation(); stats.redirects++;
     }
   }
   for (const name of ['click','auxclick']) addEventListener(name, track, opts);
 
   const blocked = () => {
-    if(perfNow()-lastBlocked>=200){stats.popups++;reportGuard('Popup');lastBlocked=perfNow()}
+    if(perfNow()-lastBlocked>=200){stats.popups++;lastBlocked=perfNow()}
     return { closed: false, close() { }, focus() { }, blur() { }, document: { write() { }, close() { } } };
   };
 
@@ -192,7 +188,7 @@
     const mismatch = fresh && click.dest && !sameSite(click.dest.hostname, dest.hostname);
     const outside = !sameSite(dest.hostname, selfHost) && !e.userInitiated && !(fresh && click.flow && safeFlow(dest));
     if (!trap(dest) && !swap && !mismatch && !outside) return;
-    e.preventDefault(); stats.redirects++;reportGuard('Redirect');
+    e.preventDefault(); stats.redirects++;
     if (swap && opened.blocked && fresh && click.dest?.origin === self && !trap(click.dest)) {
       const intended = click.dest.href;
       opened = null;

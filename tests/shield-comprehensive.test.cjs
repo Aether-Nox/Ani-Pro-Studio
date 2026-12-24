@@ -139,7 +139,10 @@ test('Shield worker: Standard mode loads dynamic rules, bait redirects, pause/re
   // Verify bait redirects have higher priority than block rules
   const redirects = [...h.dynamicRules.values()].filter(r => r.action.type === 'redirect');
   assert.ok(redirects.length >= 10);
-  assert.ok(redirects.every(r => r.priority === 2 && r.action.redirect.extensionPath === '/shield/noop.js'));
+  assert.ok(redirects.filter(r=>r.priority===2&&r.action.redirect.extensionPath==='/shield/noop.js').length>=10);
+  assert.deepEqual(redirects.filter(r=>r.priority!==2).map(r=>[r.priority,r.action.redirect.extensionPath]),[
+    [10003,'/shield/stubs/vast.xml'],[10003,'/shield/stubs/vast.xml'],[10004,'/shield/stubs/noop.js']
+  ]);
 
   // Verify both MAIN and ISOLATED scripts registered only on top-level pages
   assert.deepEqual([...h.registeredScripts.keys()].sort(), ['ink-main-shield', 'ink-page-shield']);
@@ -175,7 +178,7 @@ test('Shield worker: Pro mode activates all 4 static rulesets, shared dynamic ru
     [...h.enabledRulesets].sort(),
     ['pro_annoyances', 'pro_easylist', 'pro_easyprivacy', 'pro_ublock']
   );
-  assert.equal(h.dynamicRules.size, 12, 'Pro mode should use only the 12 first-party path/bait dynamic rules when no site is paused');
+  assert.equal(h.dynamicRules.size, 17, 'Pro must keep 12 path rules plus five dedicated player rules');
   assert.deepEqual(
     [...h.registeredScripts.keys()].sort(),
     ['ink-main-shield', 'ink-page-shield', 'ink-pro-cosmetics', 'ink-pro-scriptlets']

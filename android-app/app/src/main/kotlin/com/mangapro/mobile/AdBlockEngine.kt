@@ -16,12 +16,19 @@ class AdBlockEngine(private val context: Context) {
     val paths = java.util.concurrent.atomic.AtomicLong()
     val substitutions = java.util.concurrent.atomic.AtomicLong()
     // Drop the owner, never mutate data that interceptors are still reading.
+    private inner class HostBuckets(private val name:String) {
+        // At most two recently used shards per category. Parsed rows stay local to a page.
+        private val cache=object:android.util.LruCache<Int,FilterIndex>(2){
+            override fun create(key:Int)=FilterIndex(readAssetBytes("shield/$name-$key.idx"),true)
+        }
+        fun values(host:String)=cache.get(host.hashCode() and 31).values(host)
+    }
     private inner class PageData {
         val trackerIndex by lazy { FilterIndex(readAssetBytes("shield/trackers.txt")) }
         val scoped by lazy { NetworkFilters(FilterIndex(byteArrayOf()), FilterIndex(readAssetBytes("shield/scoped.tsv"))) }
         val scriptletTemplate by lazy { readAssetText("shield/scriptlets.js") }
-        val scriptletArgs by lazy { FilterIndex(readAssetBytes("shield/scriptlet-args.json"), true) }
-        val cosmeticIndex by lazy { FilterIndex(readAssetBytes("shield/cosmetics.json"), true) }
+        val scriptletArgs by lazy { HostBuckets("scriptlet-args") }
+        val cosmeticIndex by lazy { HostBuckets("cosmetics") }
         val proceduralByDomain by lazy { FilterIndex(readAssetBytes("shield/procedural.json"), true) }
     }
     @Volatile private var pageData = PageData()
@@ -113,6 +120,7 @@ class AdBlockEngine(private val context: Context) {
     }
 
     private val noopBytes: ByteArray by lazy { readAssetBytes("shield/noop.js") }
+    val playerJs by lazy {readAssetText("shield/player-shield.js")}
     val defuseJs: String by lazy { readAssetText("shield/defuse.js") }
     val pageJs: String by lazy { readAssetText("shield/page.js") }
     private val scriptletTemplate get() = pageData.scriptletTemplate
@@ -167,6 +175,20 @@ class AdBlockEngine(private val context: Context) {
         }
     }
 
+    // Worker requests have no reliable tab ID. Prefer their own initiator, never a
+    // different foreground tab. A missing initiator still permits host-based rules.
+    fun workerRequest(request:android.webkit.WebResourceRequest):WebResourceResponse? {
+        if(!ready || !enabled || request.isForMainFrame)return null
+        val headers=request.requestHeaders
+        val origin=headers.entries.firstOrNull { it.key.equals("Origin",true)||it.key.equals("Referer",true) }?.value
+        val page=origin?.let{Uri.parse(it).host}?.lowercase()
+        if(page==InkEngine.HOST)return null
+        val dest=headers.entries.firstOrNull{it.key.equals("Sec-Fetch-Dest",true)}?.value.orEmpty()
+        return interceptForTab(request.url.toString(),page?:"worker.invalid",dest,
+            hostMatches(page,pausedHost)||workerPaused.any{hostMatches(page,it)},
+            fortress && !compatible,hostMatches(page,temporary),request.method)
+    }
+    @Volatile var workerPaused:Set<String> = emptySet()
     fun intercept(url: String, pageHost: String?, destination: String): WebResourceResponse? =
         interceptForTab(
             url = url,
@@ -184,7 +206,8 @@ class AdBlockEngine(private val context: Context) {
         destination: String,
         isPaused: Boolean,
         isStrict: Boolean,
-        isTempAllow: Boolean
+        isTempAllow: Boolean,
+        method:String="GET"
     ): WebResourceResponse? {
         if (!ready || !enabled || pageHost.isNullOrBlank() || isPaused || isTempAllow) return null
         val cfg = config
@@ -202,6 +225,19 @@ class AdBlockEngine(private val context: Context) {
         }
         val firstParty = host == page || host.endsWith(".$page") || page.endsWith(".$host")
 
+        if(!cfg.off(page,"network") && cfg.decision(host)>=0){
+            val mime=PlayerNetwork.mime(host,path,uri.encodedQuery,type)
+            if(mime!=null){
+                val data=if(mime=="application/xml")PlayerNetwork.VAST.toByteArray() else byteArrayOf()
+                substitutions.incrementAndGet()
+                lastRule="Player · $host"
+                record(host,page,firstParty)
+                val headers=mapOf("Access-Control-Allow-Origin" to "*","Cache-Control" to "no-store",
+                    "Access-Control-Allow-Methods" to "GET, POST, HEAD, OPTIONS","Access-Control-Allow-Headers" to "*")
+                return WebResourceResponse(mime,"utf-8",200,"OK",headers,ByteArrayInputStream(data))
+            }
+        }
+        if(method!="GET")return null
         val action = if (firstParty) 0 else match(host, cfg)
         if (action < 0) return null
 
@@ -261,7 +297,7 @@ class AdBlockEngine(private val context: Context) {
         val cfg = config
         val action = match(host, cfg)
         if (action < 0) return false
-        if (action > 0) {
+        if (action > 0 || (!cfg.off(page,"navigation") && PlayerNetwork.isAdHost(host,uri.path.orEmpty().lowercase()))) {
             record(host,page)
             return true
         }

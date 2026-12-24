@@ -6,6 +6,8 @@
   "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",
+    "tabs",
+    "webNavigation",
     "scripting",
     "storage",
     "tabCapture",
@@ -20,6 +22,20 @@
   "optional_host_permissions": [
     "http://*/*",
     "https://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["shield/player-shield.js"],
+      "run_at": "document_start", "world": "MAIN", "all_frames": true,
+      "match_about_blank": true, "match_origin_as_fallback": true
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["shield/player-bridge.js"],
+      "run_at": "document_start", "world": "ISOLATED", "all_frames": true,
+      "match_about_blank": true, "match_origin_as_fallback": true
+    }
   ],
   "background": {
     "service_worker": "dist/tri.js"
@@ -43,6 +59,7 @@
     ]
   },
   "web_accessible_resources": [
+    {"resources":["shield/stubs/vast.xml","shield/stubs/noop.js"],"matches":["<all_urls>"]},
     {
       "resources": [
         "dist/pcm.js",

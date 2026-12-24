@@ -10,7 +10,7 @@ internal class ShieldConfig(val data: JSONObject) {
     val prefs = data.optJSONObject("prefs") ?: JSONObject("""{"legacy":false,"memory":"balanced","native":true,"sites":{},"custom":"","feed":"","pin":"","region":"","auto":false}""")
     val legacy = prefs.optBoolean("legacy")
     val memory = if (legacy) "performance" else prefs.optString("memory","balanced")
-    val native = !legacy && prefs.optBoolean("native",true)
+    val native = BuildConfig.BENCHMARK_SHIELD_JNI && !legacy && prefs.optBoolean("native",true)
     val pack = data.optJSONObject("pack") ?: JSONObject("""{"version":0,"hosts":[]}""")
     private fun set(arr: JSONArray?) = (0 until (arr?.length() ?: 0)).map { arr!!.getString(it) }.toSet()
     private val allow = set(data.optJSONArray("allow"))

@@ -61,7 +61,7 @@
     }
     if(type==='options'){
       const nav=q('#studio-tabs');
-      const labels={dashboard:['list','Overview'],appearance:['color','Appearance'],credentials:['key','API keys'],library:['book','Library'],resume:['tag','Checkpoints'],history:['clock','Translation history'],vocabulary:['layers','Glossary'],storage:['lock','Data & privacy']};
+      const labels={dashboard:['list','Overview'],appearance:['color','Appearance'],credentials:['key','API keys'],library:['book','Library'],resume:['tag','Checkpoints'],history:['clock','Translation history'],vocabulary:['layers','Glossary'],storage:['settings','Advanced']};
       for(const btn of nav.querySelectorAll('button')){
         const [glyph,label]=labels[btn.dataset.tab]||['book',btn.textContent];
         const original=btn.textContent;
@@ -71,14 +71,63 @@
       }
       const label=add('span',nav,'i-label','Control center');nav.prepend(label);
       moves.push(inkStorageView(nav));
-      const room=add('a',nav,'i-gpu','Reading room');
-      room.href='browser.html';icon(room,'clock');
-      const privacy=add('a',nav,'i-gpu','Browser privacy');
+      // The launcher owns its preferences. Keep engine and vault settings in their existing tabs.
+      for(const [workspace,title,glyph,description,links] of [
+        ['comics','Translation','book','Choose the language for the chapter and visible area shortcuts. Confirm in the reader before sending artwork to Gemini.',[['resume','Chapter checkpoints'],['vocabulary','Names and glossary'],['history','Translation history']]],
+        ['subtitles','Subtitles','pulse','Open Manga Pro on the video tab to choose a caption track or live input. Use Sync for recorded video on ARC 3.0. Audio capture requires your permission.',[['ink-storage','Manage saved captions'],['credentials','API keys']]]
+      ]){
+        const tab=add('button',nav,'',title);
+        tab.type='button';tab.dataset.tab='ink-'+workspace;icon(tab,glyph);
+        nav.querySelector('[data-tab=appearance]').before(tab);
+        const view=add('section',q('main'),'section i-workspace');
+        view.id=tab.dataset.tab;
+        hero(view,'Launcher',title);
+        const group=add('div',view,'panel');
+        add('h2',group,'',workspace==='comics'?'Chapter shortcuts':'Video captions');
+        add('p',group,'',description);
+        let language;
+        if(workspace==='comics'){
+          const label=add('label',group,'','Target language');
+          language=add('select',label);
+          language.add(new Option('Reader language',''));
+          for(const name of 'English Spanish French Portuguese Indonesian German Italian Hindi Korean Chinese Japanese'.split(' '))language.add(new Option(name,name));
+        }
+        const choose=add('button',group,'primary',workspace==='comics'?'Use Comics in launcher':'Use Subtitles in launcher');
+        const status=add('span',group);status.setAttribute('role','status');
+        const actions=add('div',view,'i-work-links');
+        for(const [key,title] of links){
+          const target=nav.querySelector('[data-tab="'+key+'"]');
+          if(target)add('button',actions,'',title).onclick=()=>target.click();
+        }
+        choose.onclick=async()=>{
+          choose.disabled=true;
+          try{
+            await chrome.storage.local.set({mpWorkspace:workspace,...(language?{inkTarget:language.value}:{})});
+            status.textContent='Saved for the next time you open Manga Pro.';
+          }catch{status.textContent='Unable to save launcher preferences.'}
+          finally{choose.disabled=false;}
+        };
+        tab.onclick=async()=>{
+          for(const b of nav.querySelectorAll('button[data-tab]'))b.setAttribute('aria-selected',String(b===tab));
+          for(const p of document.querySelectorAll('main .section'))p.classList.toggle('active',p===view);
+          window.scrollTo(0,0);
+          choose.disabled=true;if(language)language.disabled=true;
+          try{
+            const prefs=await chrome.storage.local.get(['mpWorkspace','inkTarget']);
+            if(language)language.value=prefs.inkTarget||'';
+            status.textContent=(prefs.mpWorkspace||'comics')===workspace?'Current launcher workspace':'';
+            choose.disabled=false;if(language)language.disabled=false;
+          }catch{status.textContent='Unable to read launcher preferences.'}
+        };
+      }
+      const section=add('span',nav,'i-label i-reader-group','Reading tools');
+      const room=add('a',nav,'i-gpu','Local reader');
+      room.href='reader'+pageSuffix+'.html';icon(room,'book');
+      const privacy=add('a',nav,'i-gpu','Privacy');
       privacy.href='browser.html#privacy';icon(privacy,'lock');
-      const appearance=add('a',nav,'i-gpu','Appearance');appearance.href='browser.html#appearance';icon(appearance,'color');
-      const historyLink=add('a',nav,'i-gpu','History');historyLink.href='browser.html#history';icon(historyLink,'clock');
-      room.textContent='Library';room.href='reader'+pageSuffix+'.html';icon(room,'book');
-      moves.push(()=>{room.remove();privacy.remove();historyLink.remove();appearance.remove()});
+      const appearance=add('a',nav,'i-gpu','Color themes');appearance.href='browser.html#appearance';icon(appearance,'color');
+      const historyLink=add('a',nav,'i-gpu','Reading history');historyLink.href='browser.html#history';icon(historyLink,'clock');
+      moves.push(()=>{section.remove();room.remove();privacy.remove();historyLink.remove();appearance.remove()});
       const grant=q('#grant');
       if(grant){
         // Query only running reader scripts. The user reviews exact hosts before
@@ -169,7 +218,7 @@
         const gpu=add('a',nav,'i-gpu','GPU settings');gpu.href='gpu.html';icon(gpu,'chip');
       }
       if(code==='18'){
-        const shieldTab=add('button',nav,'','Ad blocker');
+        const shieldTab=add('button',nav,'','Shield');
         shieldTab.type='button';shieldTab.dataset.tab='ink-shield';icon(shieldTab,'shield');
         const pane=add('section',q('main'),'section');
         pane.id='ink-shield';
@@ -271,7 +320,7 @@
         appearance:'font theme settings colors',credentials:'api vault unlock password session keys',
         library:'bookmark chapter series',resume:'progress resume chapter',history:'panels translations recent',
         vocabulary:'dictionary names terms',storage:'privacy data cleanup delete',
-        'ink-trial':'experimentation','ink-storage':'records database backups delete export encrypted captions subtitle storage'};
+        'ink-comics':'language chapter shortcuts','ink-subtitles':'video captions live sync','ink-shield':'ad blocker filtering protection diagnostics','ink-trial':'experimentation','ink-storage':'records database backups delete export encrypted captions subtitle storage'};
       moves.push(inkCommands(body,controls,()=>[
         ...[...nav.querySelectorAll('button[data-tab],a.i-gpu')].map(target=>{
           const key=target.dataset.tab;

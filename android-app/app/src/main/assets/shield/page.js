@@ -193,7 +193,9 @@
     if (!muted && !timer && !document.hidden) timer = setTimeout(scan, adaptive?Math.min(800,pace*(1+quiet)):pace);
   }
 
+  let paint=0;
   const observer = new MutationObserver((records) => {
+    if(muted||document.hidden||abort.signal.aborted)return;
     if (!style.isConnected && document.documentElement) document.documentElement.append(style);
     for (const r of records) {
       if (pending.size >= 128) break;
@@ -206,7 +208,7 @@
         if (pending.size >= 128) break;
       }
     }
-    schedule();
+    if(!paint)paint=requestAnimationFrame(()=>{paint=0;if(!abort.signal.aborted)schedule()});
   });
 
   if (document.documentElement) document.documentElement.append(style);
