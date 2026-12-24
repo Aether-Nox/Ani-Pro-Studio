@@ -22,6 +22,7 @@
       changed.fire(updates,'local');
     }
   };
+  let privateSession=false;
   let worker,serial=0,connection,ready,booted=false,chapter=location.href;
   const pending=new Map(),ports=new Map();
   const send=data=>connection?.postMessage(JSON.stringify(data));
@@ -57,7 +58,7 @@
       Promise.all(['manga_core','strip_scan'].map(async name=>{
         const path='/dist/'+name+'.wasm';
         return [path,await (await fetch(path)).arrayBuffer()];
-      })).then(parts=>{if(instance===worker)instance.postMessage({boot:true,keys,prefs,wasm:Object.fromEntries(parts)},parts.map(p=>p[1]))},reject);
+      })).then(parts=>{if(instance===worker)instance.postMessage({boot:true,keys,prefs,privateSession,wasm:Object.fromEntries(parts)},parts.map(p=>p[1]))},reject);
     });
     ready.then(()=>{booted=true;send({action:'ready'});report(keys.length?'v18 ready · '+keys.length+' saved keys':'Add a Gemini key in Settings to translate.')},e=>{
       send({action:'failed'});report(e.message);
@@ -143,6 +144,7 @@
       try{
         m=JSON.parse(data);
         if(m.action==='boot'){
+          privateSession=m.privateSession===true;
           booted=false;
           window.shieldClassic=!!m.classic;window.shieldLegacy=!!m.legacy;
           prefs.shieldMemory=m.memory||'balanced';

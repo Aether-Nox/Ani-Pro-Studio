@@ -302,3 +302,10 @@
 @HUD[data-ink-cinema]{display:none!important}
 @HUD .ink-progress{font-variant-numeric:tabular-nums}
 @HUD .ink-brand b{font-family:Georgia,serif!important;font-size:18px!important;letter-spacing:-.45px}
+
+@HUD:not([data-ink-pill]) .ink-pill{display:none!important}
+@HUD[data-ink-pill]{width:fit-content!important;height:auto!important;min-height:0!important;border-radius:30px!important;overflow:hidden!important}
+@HUD[data-ink-pill]>:not(.ink-pill){display:none!important}
+@HUD[data-ink-pill] .ink-pill{display:block!important;min-height:42px!important;border:0!important;padding:8px 20px!important;font-variant-numeric:tabular-nums!important;color:var(--ink)!important;background:var(--paper)!important}
+@HUD :is(.ink-progress,.ink-latest,#mp-checkpoint-list){font-variant-numeric:tabular-nums!important;line-height:1.45!important}
+@media(prefers-reduced-motion:no-preference){@HUD:not([data-ink-still]) button:active{transform:scale(.97)}}

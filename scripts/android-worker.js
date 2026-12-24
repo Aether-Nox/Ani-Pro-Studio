@@ -10,6 +10,15 @@ const eventHub=()=>{
   }};
 };
 const incoming=eventHub(),connections=eventHub(),ports=new Map();
+// The Android adapter owns the private-session policy. Never persist media or dialogue.
+function disablePrivateWrites(core){
+  for(const name of ['cachePut','checkpointPut','studioPut','studioMetric','cacheDelete','studioDelete','checkpointDeletePrefix']){
+    core[name]=async()=>undefined;
+  }
+  for(const name of ['cacheGet','checkpointGet','studioGet','cacheRecoveryLookup'])core[name]=async()=>null;
+  core.checkpointHasPrefix=async()=>false;
+  core.studioList=async()=>[];
+}
 let configured=false;
 const prefs=Object.create(null);
 const store={
@@ -58,7 +67,7 @@ onmessage=({data:m})=>{
       configured=true;
       Object.assign(prefs,m.prefs,{imported_api_keys:{gemini:m.keys},concurrency_limit:m.prefs?.shieldMemory==='eco'?1:2});
       wasm=m.wasm||{};
-      loadV18();
+      loadV18(m.privateSession===true);
       if(!self.mp18Ready)throw Error('v18 worker unavailable');
       postMessage({ready:true});
       return;

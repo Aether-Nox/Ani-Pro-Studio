@@ -1,0 +1,40 @@
+Performing Streamed Install
+Success
+Starting: Intent { act=android.intent.action.MAIN cmp=com.mangapro.mobile/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.mangapro.mobile/.MainActivity
+TotalTime: 953
+WaitTime: 962
+Complete
+Home
+
+           TOTAL PSS:   116015            TOTAL RSS:   250148       TOTAL SWAP PSS:      692
+Starting: Intent { act=android.intent.action.SEND typ=text/plain cmp=com.mangapro.mobile/.MainActivity (has extras) }
+Warning: Activity not started, intent has been delivered to currently running top-most instance.
+Status: ok
+LaunchState: UNKNOWN (0)
+Activity: com.mangapro.mobile/.MainActivity
+TotalTime: 0
+WaitTime: 14
+Complete
+https://mangaplus.shueisha.co.jp/viewer/1000486
+           TOTAL PSS:   253661            TOTAL RSS:   405396       TOTAL SWAP PSS:      298
+Verified Reader menu
+Verified Translate full chapter
+Verified All tab groups
+Starting: Intent { act=android.intent.action.SEND typ=text/plain cmp=com.mangapro.mobile/.MainActivity (has extras) }
+Warning: Activity not started, intent has been delivered to currently running top-most instance.
+Status: ok
+LaunchState: UNKNOWN (0)
+Activity: com.mangapro.mobile/.MainActivity
+TotalTime: 0
+WaitTime: 14
+Complete
+https://www.webtoons.com/en/fantasy/tower-of-god/season-1-ep-0/viewer?title_no=95\&episode_no=1
+           TOTAL PSS:   311780            TOTAL RSS:   461400       TOTAL SWAP PSS:     2197
+Verified Reader menu
+Verified Translate full chapter
+Verified All tab groups
+    versionCode=30 minSdk=26 targetSdk=35
+

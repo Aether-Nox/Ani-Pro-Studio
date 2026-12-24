@@ -74,7 +74,8 @@ internal class TabSession(
     @Volatile var popupDialogOpen: Boolean = false
 
     var pinned=false
-    var preview:android.graphics.Bitmap?=null
+    var preview:ByteArray?=null
+    var previewEpoch=0
     var savedState: Bundle? = null
     var pendingRestoreScrollY: Int = 0
     var lastUsedAt: Long = SystemClock.elapsedRealtime()

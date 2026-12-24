@@ -86,6 +86,7 @@ Select-TabControl $dismiss
 Open-BrowserItem 'Privacy & data'
 Select-TabControl $record
 Select-TabControl "//node[@text='Reading history' and @class='android.widget.CheckBox']"
+if(!(Read-Shield31Ui).SelectSingleNode("//node[@text='Clear selected data']")){& $adb -s $phone shell input swipe 480 1880 480 600 350}
 Select-TabControl "//node[@text='Clear selected data']"
 Select-TabControl "//node[@text='Clear' or @text='CLEAR']"
 Open-BrowserItem 'History'

@@ -93,7 +93,7 @@ test('Android Kotlin project: structure, compact size, and strict zero-malware s
   // 3. Strict AndroidManifest.xml security audit (zero spyware permissions)
   const manifestXml = fs.readFileSync(path.join(androidDir, 'app/src/main/AndroidManifest.xml'), 'utf8');
   const perms = [...manifestXml.matchAll(/uses-permission\s+android:name="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(perms, ['android.permission.INTERNET'], 'Android app must ONLY request INTERNET permission');
+  assert.deepEqual(perms, ['android.permission.INTERNET','android.permission.USE_BIOMETRIC'], 'Only network and private-session authentication are allowed');
   assert.match(manifestXml, /android:allowBackup="false"/);
   assert.doesNotMatch(manifestXml, /<service\b|<receiver\b|RECEIVE_BOOT_COMPLETED|REQUEST_INSTALL_PACKAGES|SYSTEM_ALERT_WINDOW|BIND_ACCESSIBILITY_SERVICE/i);
 

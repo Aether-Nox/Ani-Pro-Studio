@@ -48,6 +48,7 @@ function launchText(){
 let removeAppearance;
 function reflect(){
   launchText();
+  document.querySelector('#direct').hidden=workspace!=='comics'||!domain.title;
   inkHome.hidden=ui!=='ink';oldHome.hidden=!inkHome.hidden;
   document.body.classList.toggle('ink',!inkHome.hidden);
   if(ui==='ink'&&!removeAppearance){
@@ -92,7 +93,7 @@ function reflect(){
     button.querySelector('span').textContent=choices[i][1]+(active===i?' · Open':'');
   });
 }
-function busy(value){launcher.disabled=value;for(const button of [...buttons,...inkButtons,arcStart])button.disabled=value;}
+function busy(value){for(const b of document.querySelectorAll('#direct button'))b.disabled=value;launcher.disabled=value;for(const button of [...buttons,...inkButtons,arcStart])button.disabled=value;}
 function message(text,error=true){notice.textContent=statusLine.textContent=text;statusLine.classList.toggle('issue',error);}
 let sessionChanged=false;
 function switchLayout(reverted){
@@ -134,6 +135,14 @@ async function run(){
   if(!tab?.id || !/^https?:/.test(tab.url||''))throw Error('Open a web page with a comic or video first.');
   domain.textContent=new URL(tab.url).hostname;
   domain.title=domain.textContent;
+  const title=tab.title||domain.textContent,chapter=title.match(/(?:chapter|ch\.?|ep(?:isode)?\.?|#|第)\s*\d+(?:\.\d+)?[話章화]?/i);
+  document.querySelector('#book-meta').hidden=false;
+  document.querySelector('#book-name').textContent=title.replace(chapter?.[0]||'','').replace(/^[\s|:\-\[\]]+|[\s|:\-\[\]]+$/g,'')||title;
+  document.querySelector('#book-chapter').textContent=chapter?.[0]||'';
+  const language=document.querySelector('#quick-lang');
+  for(const name of 'English Spanish French Portuguese Indonesian German Italian Hindi Korean Chinese Japanese'.split(' '))language.add(new Option(name,name));
+  language.value=(await chrome.storage.local.get('inkTarget')).inkTarget||'';
+  language.onchange=()=>chrome.storage.local.set({inkTarget:language.value});
   const request=async version=>{
     const r=await chrome.runtime.sendMessage({action:'chooseEngine',tabId:tab.id,version});
     if(r?.error || !r?.success)throw Error(r?.error||'Could not start this version.');
@@ -142,16 +151,33 @@ async function run(){
   const {current}=await request(0);
   currentVersion=current;reflect();
   notice.textContent=current?(current==='arc3'?'ARC 3.0':current==='arc'?'ARC 2.0':'MANA v'+current)+' is open. Switching reloads the tab and stops current work. Save edits and exports first.':'Shared keys. v18 and v18.gpu share series and settings.';
-  statusLine.textContent=current?'Switching engines reloads this tab. Save your edits first.':'Cloud translation uses your Gemini key and may incur charges.';
-  const open=choice=>async()=>{
+  statusLine.textContent=current?'Switching engines reloads this tab. Save your edits first.':'Confirm in the reader to send artwork to Gemini. Charges may apply.';
+  const open=(choice,target)=>async()=>{
     busy(true);
 
     message(current && current!==choice?'Reloading and switching…':'Opening Manga Pro…',false);
-    try{await chrome.storage.local.set({mpWorkspace:workspace,mpEngine:family});if(versions.includes(choice))await chrome.storage.local.set({inkLastMana:versions.indexOf(choice)});await request(choice);await InkLibrary.remember(tab).catch(()=>{});window.close();}
+    try{await chrome.storage.local.set({mpWorkspace:workspace,mpEngine:family});if(versions.includes(choice))await chrome.storage.local.set({inkLastMana:versions.indexOf(choice)});await request(choice);
+      if(target){
+        const [{result}]=await chrome.scripting.executeScript({target:{tabId:tab.id},args:[target,language.value],func:(id,lang)=>{
+          const root=document.getElementById('gemini-manga-hud'),button=root?.querySelector('#'+id);
+          if(!button||button.disabled)return false;
+          const select=root.querySelector('#target-lang-selector');
+          if(lang&&select&&Array.from(select.options).some(o=>o.value===lang)){
+            select.value=lang;select.dispatchEvent(new Event('change',{bubbles:true}));
+          }
+          for(let e=button.parentElement;e&&e!==root;e=e.parentElement)if(e.tagName==='DETAILS')e.open=true;
+          button.scrollIntoView({block:'nearest'});button.focus({preventScroll:true});
+          if(!matchMedia('(prefers-reduced-motion: reduce)').matches)button.animate([{outline:'3px solid #ee7952'},{outline:'3px solid transparent'}],{duration:950,iterations:2});
+          return true;
+        }});
+        if(!result)throw Error('Open the reader and finish any active translation first.');
+      }
+      await InkLibrary.remember(tab).catch(()=>{});window.close();}
     catch(e){message(e.message);busy(false);}
   };
   buttons.forEach((button,i)=>inkButtons[i].onclick=button.onclick=open(versions[i]));
   arcStart.onclick=()=>open(family)();
+  for(const [id,target] of [["chapter-go","ctrl-start-btn"],["area-go","ctrl-viewport-btn"]])document.getElementById(id).onclick=()=>open(family==="mana"?versions[selected]:family,target)();
   launcher.onclick=()=>open(family==='mana'?versions[selected]:family)();
   busy(false);
 }

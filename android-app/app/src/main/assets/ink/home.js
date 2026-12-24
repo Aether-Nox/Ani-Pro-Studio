@@ -40,6 +40,7 @@
       if(u.protocol!=='https:'||u.username||u.password||!u.hostname.includes('.'))throw Error();
       sites.splice(0,sites.length,...[u.href,...sites.filter(s=>s!==u.href)].slice(0,24));
       localStorage.inkSites=JSON.stringify(sites);draw();$('address').value='';
+      if(!matchMedia('(prefers-reduced-motion: reduce)').matches)$('sites').firstElementChild?.animate([{transform:'scale(.92)'},{transform:'scale(1.02)'},{transform:'none'}],260);
     }catch{api.report('Enter an HTTPS address to add a shortcut.')}
   }
   draw();
@@ -195,6 +196,26 @@
     if(m.mode)$('shieldState').textContent='Shield '+(window.shieldLegacy?'3.0':window.shieldClassic?'3.1':'3.2')+' · '+m.mode;
     if(m.action==='address')$('address').value=m.text;
     if(m.action==='home')home();
+    if(m.action==='clearLocal'){
+      const categories=new Set(m.categories);
+      try{
+        if(categories.has('sites')){sites.splice(0);localStorage.inkSites='[]';draw()}
+        if((await indexedDB.databases()).some(d=>d.name==='manga-pro-v18')){
+          const db=await new Promise((ok,bad)=>{
+            const r=indexedDB.open('manga-pro-v18');r.onsuccess=()=>ok(r.result);r.onerror=()=>bad(r.error);
+          });
+          try{
+            if(categories.has('checkpoints'))categories.add('resume');
+            const stores=['cache','captions','checkpoints','resume'].filter(k=>categories.has(k)&&db.objectStoreNames.contains(k));
+            if(stores.length)await new Promise((ok,bad)=>{
+              const t=db.transaction(stores,'readwrite');t.oncomplete=ok;t.onabort=()=>bad(t.error);
+              for(const k of stores)t.objectStore(k).clear();
+            });
+          }finally{db.close()}
+        }
+        api.send({action:'cleanupResult',ok:true});
+      }catch{api.send({action:'cleanupResult',ok:false})}
+    }
     if(m.action==='collection'){
       home();requestAnimationFrame(()=>$('sites').scrollIntoView({block:'start'}));
     }

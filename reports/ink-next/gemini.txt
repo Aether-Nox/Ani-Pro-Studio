@@ -1,0 +1,22 @@
+{
+  site: 'mangaplus.shueisha.co.jp',
+  wallMs: 34141,
+  calls: 4,
+  denied: 2,
+  statuses: [ 200, 503, 503, 200 ],
+  partial: [ false ],
+  painted: [ false ],
+  boxes: [ 0 ],
+  limited: false
+}
+{
+  site: 'www.webtoons.com',
+  wallMs: 25308,
+  calls: 4,
+  denied: 0,
+  statuses: [ 200, 200, 503, 503 ],
+  partial: [ true ],
+  painted: [ true ],
+  boxes: [ 3 ],
+  limited: false
+}

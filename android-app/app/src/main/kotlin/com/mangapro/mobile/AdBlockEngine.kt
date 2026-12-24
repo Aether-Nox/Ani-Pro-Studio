@@ -33,6 +33,7 @@ class AdBlockEngine(private val context: Context) {
     private val trackerIndex get() = pageData.trackerIndex
     private val recentSites = LinkedHashMap<String, Long>(32,0.75f,true)
     fun siteBlocks(site:String?) = synchronized(recentSites) { recentSites[site] ?: 0L }
+    @Volatile var lastRule=""
     private fun record(host: String, page: String, firstParty: Boolean = false) {
         synchronized(recentSites) {
             recentSites[page] = (recentSites[page] ?: 0L) + 1
@@ -224,17 +225,20 @@ class AdBlockEngine(private val context: Context) {
             firstPartyAdPaths.any { path.contains(it) }
         if (firstPartyAd) {
             paths.incrementAndGet()
+            lastRule="First-party path · "+firstPartyAdPaths.first{path.contains(it)}
             record(host,page,true)
             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
         }
 
         // 3. Third-party domain/scoped lists + Fortress Brave supplemental hosts
         val target = path + (uri.encodedQuery?.let { "?" + it.lowercase() } ?: "")
-        if (action == 0 && !(proMode && scoped.matches(host, page, target, type)) &&
+        val scopedHit=action==0 && proMode && scoped.matches(host,page,target,type)
+        if (action == 0 && !scopedHit &&
             !(isStrict && !cfg.off(page, "brave") &&
                 (type == "script" || type == "xmlhttprequest" || type == "ping") &&
                 brave.matches(host, cfg.native))
         ) return null
+        lastRule=(if(scopedHit)"Scoped · $type" else if(action==0)"Brave" else if(cfg.decision(host)>0)"Custom" else if(proMode)"Pro" else "Standard")+" · "+host.take(100)
         record(host,page)
         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
     }

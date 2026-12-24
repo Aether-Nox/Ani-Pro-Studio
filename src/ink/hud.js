@@ -195,6 +195,39 @@ function inkReader(hud){
       const r=hud.getBoundingClientRect();
       hud.style.left=(r.left+r.width/2<innerWidth/2?10:Math.max(0,innerWidth-r.width-10))+'px';hud.style.right='auto';
     });
+    const pill=create('button','ink-pill',hud,'Reading progress');
+    pill.type='button';pill.title='Expand Manga Pro';
+    const shrink=create('button','',glass,'Collapse to progress pill');
+    const mini=create('button','',sub,'Minimal subtitles');
+    function compact(value){
+      hud.toggleAttribute('data-ink-pill',value);
+      pill.textContent=hud.dataset.ink==='subtitles'?'CC · Subtitles':(label?.textContent.trim()||'Open reader');
+      if(value)pill.focus({preventScroll:true});
+    }
+    on(mini,'click',()=>compact(true));on(shrink,'click',()=>compact(true));on(pill,'click',()=>compact(false));
+    on(pill,'pointerenter',e=>{if(e.pointerType==='mouse')compact(false)});
+    const updatePill=new MutationObserver(()=>{if(hud.dataset.ink==='comics')pill.textContent=label.textContent.trim()||'Reading progress'});
+    if(label)updatePill.observe(label,{subtree:true,childList:true,characterData:true});
+    let dragging=false,placed=false;
+    function place(edge,y,remember){
+      if(!['left','right'].includes(edge)||life.signal.aborted)return;
+      const width=hud.offsetWidth||362;
+      hud.style.left=(edge==='left'?10:Math.max(0,innerWidth-width-10))+'px';
+      hud.style.right='auto';hud.style.bottom='auto';
+      hud.style.top=Math.max(0,Math.min(innerHeight-68,Math.round(innerHeight*y)))+'px';
+      if(remember)chrome.runtime.sendMessage({action:'inkDock',edge,y}).catch(()=>{});
+    }
+    function magnet(){
+      placed=true;
+      const r=hud.getBoundingClientRect();
+      place(r.left+r.width/2<innerWidth/2?'left':'right',r.top/Math.max(1,innerHeight),true);
+    }
+    on(dock,'click',magnet);
+    on(header,'pointerdown',e=>{dragging=!e.target.closest('button,input,select,a')});
+    on(window,'pointerup',()=>{if(dragging){dragging=false;magnet()}});
+    on(window,'pointercancel',()=>{dragging=false});
+    chrome.runtime.sendMessage({action:'inkDock'}).then(v=>{if(v&&!placed&&!dragging)place(v.edge,v.y,false)}).catch(()=>{});
+    history.push(()=>{updatePill.disconnect();mini.remove();pill.remove();delete hud.dataset.inkPill});
     const cinema=create('button','',glass,'Hide HUD during fullscreen');
     on(cinema,'click',()=>cinema.setAttribute('aria-pressed',String(cinema.getAttribute('aria-pressed')!=='true')));
     on(document,'fullscreenchange',()=>hud.toggleAttribute('data-ink-cinema',!!document.fullscreenElement&&cinema.getAttribute('aria-pressed')==='true'));
@@ -218,6 +251,8 @@ function inkReader(hud){
     const update=()=>{
       const text=log.lastElementChild?.innerText||log.lastElementChild?.textContent||'';
       latest.textContent=text.replace(/^\[[\d:]+\]\s*/,'').replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u,'');
+      const steps=/Processing Panel (\d+)\s*\/\s*(\d+)/i.exec(text);
+      if(steps&&+steps[2])latest.textContent='Translating chapter · '+steps[1]+' of '+steps[2]+' panels';
       latest.hidden=!text || /Tip:|Queue controls ready/.test(text);
     };
     const changes=new MutationObserver(update);changes.observe(log,{childList:true});

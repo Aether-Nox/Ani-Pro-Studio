@@ -1,0 +1,226 @@
+✔ Mobile extension archive: zero AI models, low-RAM limits, Pro shield included & valid CRX3 (44.0737ms)
+✔ Android Kotlin project: structure, compact size, and strict zero-malware security audit (27.1749ms)
+✔ Shield 3 APK assets match source, with no bridge or debug signing fallback (159.8389ms)
+✔ Android Ink keeps the website out of the trusted v18 message channel (2.115ms)
+✔ ARC cloud audio stays off runtime ports, drops stale frames and bounds backpressure (3.1154ms)
+✔ ARC seek invalidates queued sound, stale socket callbacks and duplicate reconnect errors (1.0824ms)
+✔ ARC abort during authorization discards the grant before connecting (1.7586ms)
+✔ ARC classifies provider throttling separately and redacts provider account details (16.6075ms)
+✔ ARC 503 rotates to another lease and bounds slow fallback (2.2764ms)
+✔ ARC does not immediately retry a daily limit or a long provider wait (1.6548ms)
+✔ ARC requires matching evidence before assigning an extra speaker (0.6822ms)
+✔ ARC honors a minute-long Retry-After once and Stop cancels the wait (2.6129ms)
+✔ ARC 3. Two different audio windows may finish in reverse order (2.0698ms)
+✔ ARC 3. Seek aborts both windows and discards late success and failure (1.4624ms)
+✔ ARC 3. Reject duplicate window or overflow and cancel the queue (1.4465ms)
+✔ ARC 3. Deduplicate only simultaneous exact matches and clone the reply (1.0472ms)
+✔ ARC 3. Shared panel failure retains rate feedback and releases the slot (0.6892ms)
+✔ ARC 3. Pair repairs preserve order, keep successful crops, stop on quota (32.1601ms)
+✔ ARC 3. A slow first window survives later failure, safety blocks end immediately (1.4739ms)
+✔ ARC 3. Quiet lead-in correction ignores a click and never seeks through a whole cue (2.1336ms)
+✔ ARC 3 alternates models after consecutive 503s without racing or dropping a key (1.413ms)
+✔ ARC 3. Sync can split at sustained background noise without cutting voiced frames (7.9232ms)
+✔ ARC 3. An ambiguous repair and alternate-model limits leave other panels running (1.7637ms)
+✔ strict box validation (0.7313ms)
+✔ invalid translations discarded, text bounded, editing fields preserved (0.2484ms)
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+✔ content digest differentiates equal-length images (8.0219ms)
+✔ flat gutter nearest target; textured row avoided (0.4485ms)
+✔ invalid dimensions handled without reading out of bounds (0.092ms)
+✔ manifest on-demand only, tab audio and no broad mandatory access (0.8277ms)
+✔ PDF export writes correct header, xref offset and object count (1.9355ms)
+✔ worker script registers listeners and rejects untrusted key writes (6.7195ms)
+✔ overlap metric and high-detail tile coverage (0.5033ms)
+✔ bubble geometry covers all original lines and remains inside image (0.4728ms)
+[Manga Pro] Processing core: TypeScript fallback
+✔ parallel jobs isolate cancellation and enforce decoded memory budget (102.7137ms)
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+✔ image scheduler actually allows three overlapping tasks (60.0045ms)
+✔ uniform color perimeter accepted, artwork and alpha rejected (3.0164ms)
+✔ smart rendering preserves artwork and uses actual sampled color (0.7305ms)
+✔ tight geometry no default expansion, padding bounded, styles persist (1.5172ms)
+✔ all manifest icon files exist and PNG dimensions match declarations (4.1467ms)
+✔ only complete or independently confirmed empty slices are reusable (8.3654ms)
+✔ successful tile is checkpointed before all keys fail and reused on subsequent run (19.4312ms)
+✔ new artwork modes never force white coverage over textured art (0.1098ms)
+✔ plain text and sectioned key imports preserve all unique Gemini keys (7.9693ms)
+✔ cache-only reconstruction restores saved slices without making generation calls (9.4802ms)
+✔ cache backup rejects arbitrary keys, malformed geometry and partial completed panels (2.5711ms)
+✔ AQ and AIza mixed imports accept new authentication format and reject malformed tokens (4.6893ms)
+✔ live setup retains only recent audio, stops at congestion and ignores late ports (12.9073ms)
+✔ seek discards buffered audio before reconnect, old capture epoch cannot leak (3.1952ms)
+✔ one targeted repair recovers a dropped line and a copied line without altering good cues (5.4218ms)
+✔ failed first key stays eligible and successful key starts the next clip (3.594ms)
+✔ slow catalog lookup has a 450 ms budget and cannot hold the first translation for 12 seconds (2.212ms)
+✔ two empty local windows produce a visible hint without silently switching mode (1.5728ms)
+✔ cloud audio retries a timed-out model and requests a transcript without forwarding old dialogue (3.719ms)
+✔ cloud speaker labels do not invoke Whisper or hold the translation open (3.0079ms)
+✔ speaker matching abstains on ambiguous new voices and uses separation for moderate matches (2.1966ms)
+✔ look-ahead removes a complete shared prefix only inside the overlap (2.3791ms)
+✔ voice windows use the earlier source time and reject conflicting transitions (2.6116ms)
+✔ local voice aliases and name fixes respect complete words, punctuation and literal replacements (4.9828ms)
+✔ speaker memory is bounded and session-local (4.2525ms)
+✔ bubble recovery always uses a bounded crop request, including on otherwise empty pages (0.7105ms)
+✔ one blended speaker vector cannot label two short replies as the same person (1.9129ms)
+✔ temporary Look ahead outage tries advertised Lite fallback before full Flash and keeps spoken names (2.2483ms)
+✔ GPU release preserves original v18 rollback, pins models and isolates profile (230.7036ms)
+✔ GPU strip packing preserves full coverage and overlap, verified gutters still win (7.392ms)
+✔ coalescing does not mix settings, languages, runs, owners or mutable results (2.9129ms)
+✔ empty, rejected or unsafe inputs are never cached as successful translations (2.1559ms)
+✔ speaker matching rejects uncertainty, never merges overlapping speakers, keeps voices session-local (5.1383ms)
+✔ GPU failure falls back locally once, abort never starts a CPU job (2.0982ms)
+✔ visual clues are optional and invalid speaker IDs stay unknown (1.6391ms)
+✔ Successful image retry is scoped to a reader document and CDN and can revert (4.1882ms)
+✔ Denied, aborted and timed out image jobs leave no rules or false successes (1.5284ms)
+✔ Android private worker storage ignores image, resume, subtitle, checkpoint and stats writes (2.2697ms)
+✔ Desktop incognito storage suppresses engine writes for each database (3.3695ms)
+✔ Font coverage includes bundled type licenses and the lightweight preview cache is bounded (2.8051ms)
+✔ Shield worker: rejects untrusted senders and unknown actions (3.6862ms)
+✔ Shield worker: Standard mode loads dynamic rules, bait redirects, pause/resume & full teardown (35.6531ms)
+✔ Shield worker: Pro mode activates all 4 static rulesets, shared dynamic rules, 4 scripts & cosmetics (131.2111ms)
+✔ Shield defuse.js & noop.js: spoof anti-adblock globals and block popunders safely (5.1497ms)
+✔ Pro compiled artifacts: valid MV3 DNR rulesets, redirects, procedural AST & zero-malware audit (187.4289ms)
+✔ Shield 2 capacity-aware fallback, limited lists, recovery and state rollback (58.8664ms)
+✔ Fortress links opener, child and redirect chain, without lingering recovery on disable (40.3221ms)
+✔ Android and Fortress agree on public suffixes, private tenants, exceptions and IPs (7.9322ms)
+✔ Fortress repairs a lost supplemental rule and removes orphaned rules when off (98.0307ms)
+✔ Android scriptlet arguments match every compiled hostname (49.0947ms)
+✔ Shield refreshes 100 simulated tabs and serializes rapid concurrent switches (129.5943ms)
+✔ Shield 3.1 signed full and delta updates fail closed on malformed, stale, empty or substituted data (12.0063ms)
+✔ Shield 3.1 policy limits and exception precedence (0.5108ms)
+✔ Rust WASM agrees with every compiled cosmetic, style and procedural record (215.9739ms)
+✔ Rust index remains bounded across 1000 distinct hosts and resets cleanly (243.0621ms)
+✔ APK and desktop share dashboard controls and all site flags (3.6496ms)
+✔ Start ignores stale hard quota, skips probes and scans normally (2.703ms)
+✔ Start with no eligible credentials does not silently restore (0.6458ms)
+✔ Explicit Restore exits early when the entire database is empty (0.5797ms)
+✔ Explicit Restore still scans when any stored records exist (0.7168ms)
+✔ Start with available quota reaches normal panel discovery (0.5824ms)
+✔ Start explains a locked vault (0.4853ms)
+✔ Explicit cache-only restore never runs generation preflight (1.2572ms)
+✔ full chapter starts at 1 even when viewport is at 11 and later panel is partial (1.3935ms)
+✔ explicit resume starts at chosen original panel, skipping completed panels (0.6492ms)
+✔ viewport mode preserves chapter numbering and only schedules nearby panels (0.816ms)
+✔ cache restore ignores resume selection, does not reprioritize by viewport (0.5835ms)
+✔ restore cannot resume or replace a paused translation (0.7715ms)
+✔ Start cannot race with asynchronous cache deletion (0.7683ms)
+✔ automatic refresh only continues after successful natural restore (0.693ms)
+✔ cancelled automatic restore cannot silently start generation (0.5691ms)
+✔ late refresh-policy response cannot replace manual operation (0.4616ms)
+✔ all sixteen distinct themes and six layouts; reject out of range preferences (1.1102ms)
+✔ vault encrypts, decrypts, rejects wrong passphrase, tampering and malformed KDF parameters (326.589ms)
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+✔ vault randomizes salt and IV (155.7594ms)
+✔ perceptual candidate distance; no collision guarantee (0.5271ms)
+✔ sparse glyph mask, boundary clipping, polygon path; uniform/complex areas fail closed (8.5672ms)
+✔ glyph mask survives cache cleaning; oversized mask rejected (0.3007ms)
+✔ batch mapping rejects missing, duplicate and foreign IDs (0.327ms)
+✔ worker actually combines 3 images in one request and maps reordered response (4.9224ms)
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+✔ vault worker migrates plaintext and locks without leaving session keys; page cannot unlock (173.4751ms)
+✔ production package source allowlist excludes source, tests, local keys and development files (1.2344ms)
+✔ V16.4 preference presets, boundary cache, bounded checkpoints and partial-first scheduling (0.6307ms)
+✔ saved credentials take priority and public status exposes real counts without secrets (1.8124ms)
+[Manga Pro] Processing core: TypeScript fallback
+✔ resume policy requires optional host permission, exact chapter and trusted options to disable (3.6418ms)
+[Manga Pro] Processing core: TypeScript fallback
+✔ restore recovery matches exact content and target language across old processing profiles only (7.021ms)
+[Manga Pro] Processing core: TypeScript fallback
+✔ recovery distinguishes partial records, saved tile layouts and database errors (5.224ms)
+✔ chapter translation preferences survive checkpoint validation (0.1988ms)
+[Manga Pro] Processing core: TypeScript fallback
+✔ AQ credentials survive worker import, encrypted vault, lock and unlock (160.0201ms)
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+✔ six mixed keys persist; invalid or mismatched import does not replace saved list (323.7658ms)
+✔ old settings removed without changing imported keys, all ten generation keys tried despite metadata 429 (22.1333ms)
+✔ all failures summarized without secrets, immediate retry starts afresh and stops at first success (2.6287ms)
+✔ malformed output fails over, explicit provider block and cancellation stop immediately (2.1382ms)
+✔ batched panels retry with the next key after HTTP 429 (1.8294ms)
+[Manga Pro] Processing core: TypeScript fallback
+✔ live captions use single-use tokens, relay only translated text, discard stale sockets and release capture (3.9989ms)
+[Manga Pro] Processing core: TypeScript fallback
+✔ live session tries all keys on connection errors and stops without a reconnect loop (5.6734ms)
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+✔ an iframe cannot start subtitle capture (1.3951ms)
+✔ audio worklet downmixes stereo at 48 kHz to a 100ms frame of 16 kHz PCM (2.5384ms)
+✔ six connection failures report a network issue, without disabling the next slice (1.9492ms)
+✔ Gemini 503 retries a distinct Flash model without rotating to another credential (2.16ms)
+✔ a rate-limited fallback cannot turn a primary model outage into an all-keys stop (1.6329ms)
+✔ a mixed six-key failure on one slice does not strand the rest of a 17-slice strip (6.917ms)
+[Manga Pro] Processing core: TypeScript fallback
+✔ Japanese source hint guides Korean live output, without echoing target language (2.9614ms)
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+✔ timed subtitles accept reordered lines, validate times, suppress stale seek responses and avoid tab capture (2.1153ms)
+✔ long manhwa strips take fewer slices while retaining full overlapping coverage (1.3905ms)
+✔ standard manhwa run previews complete slices, skips cold checkpoint reads and shares discovery (3.0082ms)
+✔ older unfinished strips retain the old slice layout for resume (1.8624ms)
+✔ artwork strips require exactly two independent empty results per slice (2.2977ms)
+[Manga Pro] Processing core: TypeScript fallback
+✔ six independent slices use six keys simultaneously with the original quality settings (45.8668ms)
+[Manga Pro] Processing core: TypeScript fallback
+✔ a rejected slice waits for a free untried key while five others run (2.653ms)
+[Manga Pro] Processing core: TypeScript fallback
+[Manga Pro] Processing core: TypeScript fallback
+✔ stopping a retry waiting for a key releases its listener and cancels promptly (2.1439ms)
+✔ capacity follows imports and saved overrides, and only options can change the request limit (1.3347ms)
+✔ concurrent provider refusals try each saved key once per tile, then the session fallback (6.6392ms)
+✔ v16.8 rollback and runtime match with pinned image access and shared UI changes (10.8842ms)
+✔ solid tiles skip OCR, a single tiny contrast change in any block is preserved (6.8611ms)
+✔ ambiguous boundaries and unavailable readback fall back to ordinary OCR (1.4879ms)
+✔ bubble crop rectangles stay within native image bounds even at corners (0.7822ms)
+✔ a failed bubble retry preserves valid dialogue, leaves the panel incomplete and releases the API slot (1.5181ms)
+✔ adaptive playback uses hysteresis, retains a fixed 2× option and preserves exact PCM frame lengths (5.2381ms)
+✔ cache ranges join adjacent clips and preserve untranslated gaps (1.8085ms)
+✔ SRT, VTT and ASS exports preserve Unicode, escape markup and round time across hours (1.1672ms)
+✔ concurrent series learning is isolated by name and target and cannot overwrite corrections (2.7326ms)
+✔ subtitle requests use saved terms, with evidence required for new terms (1.2674ms)
+✔ caption data is scoped to a URL, validates time ranges, and can be cleared (1.8321ms)
+✔ real Rust SIMD and JS agree for sparse, faint and transparent RGBA strips in both directions (18.0491ms)
+✔ a preview never certifies a cut without native RGBA verification (5.1361ms)
+✔ a verified blank seam eliminates overlap without skipping rows or reducing resolution (1.0611ms)
+✔ mapping from tiny native lettering to a 24k strip retains sub-unit coordinates (1.209ms)
+✔ image transfer preserves binary data and rejects invalid or excessive input (3.0608ms)
+✔ first subtitle batch keeps overlapping lines and includes following context without translating it twice (1.093ms)
+✔ clear untranslated JP/KO sentences fail caption validation without rejecting names or same-language subtitles (2.1492ms)
+✔ first audio window needs a sustained pause after sound, never a short hesitation or leading silence (13.2159ms)
+✔ subtitle cursor handles late starts, long overlapping cues, seeks and timeline replacement (2.8061ms)
+✔ a crop gets only nearby dialogue and mixed inline names trigger correction (2.1204ms)
+✔ bubble retries run in pairs, preserve order, and join all reads before releasing the bitmap (29.3283ms)
+✔ reading order distinguishes short successive lines and respects Japanese right-to-left pairs (1.5579ms)
+✔ v17.1 archive matches with pinned image access and shared UI changes (24.557ms)
+✔ all pinned models and runtimes verify, no remote model loading (320.0535ms)
+✔ compact schema has a smaller payload, keeps OCR, coordinates, type and translation (7.7925ms)
+✔ series profiles validate length, prevent duplicate names and remain language-scoped (4.723ms)
+✔ continuous strips keep every original row, resolution, overlap and verified gutters (34.6288ms)
+✔ review preserves numbers and names and accepts only improved, matching source crops (5.6102ms)
+✔ missed text detector ignores duplicates and weak regions, respects cancellation and safety (3.4727ms)
+✔ timed subtitle review has one retry, never changes timing identifiers or good lines (9.3156ms)
+✔ Whisper never falls through to audio upload, cross-language sends text and preserves timing (6.605ms)
+✔ native track matching respects explicit language, subtitle kind, selected track and exact cue text (3.0767ms)
+✔ cancel only the stale model job, keep simultaneous jobs and other model workers alive (2.3167ms)
+✔ late speech after seek is discarded and cannot overwrite the new timeline (2.3424ms)
+ℹ tests 182
+ℹ suites 0
+ℹ pass 182
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14410.6689

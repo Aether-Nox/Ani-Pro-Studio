@@ -445,7 +445,7 @@
       out.matches = matches.rulesMatchedInfo.length;
       out.ads=matches.rulesMatchedInfo.filter(r=>r.rule?.rulesetId==='pro_easylist').length;
       out.trackers=matches.rulesMatchedInfo.filter(r=>r.rule?.rulesetId==='pro_easyprivacy').length;
-      out.reasons=[...new Set(matches.rulesMatchedInfo.map(x=>x.rule?.rulesetId).filter(Boolean))].slice(0,6);
+      out.reasons=[...new Set(matches.rulesMatchedInfo.map(x=>x.rule?.rulesetId&&x.rule.rulesetId+' #'+x.rule.ruleId).filter(Boolean))].slice(0,6);
     } catch { }
     return out;
   }

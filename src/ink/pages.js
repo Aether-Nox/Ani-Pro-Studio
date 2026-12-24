@@ -75,7 +75,10 @@
       room.href='browser.html';icon(room,'clock');
       const privacy=add('a',nav,'i-gpu','Browser privacy');
       privacy.href='browser.html#privacy';icon(privacy,'lock');
-      moves.push(()=>{room.remove();privacy.remove()});
+      const appearance=add('a',nav,'i-gpu','Appearance');appearance.href='browser.html#appearance';icon(appearance,'color');
+      const historyLink=add('a',nav,'i-gpu','History');historyLink.href='browser.html#history';icon(historyLink,'clock');
+      room.textContent='Library';room.href='reader'+pageSuffix+'.html';icon(room,'book');
+      moves.push(()=>{room.remove();privacy.remove();historyLink.remove();appearance.remove()});
       const grant=q('#grant');
       if(grant){
         // Query only running reader scripts. The user reviews exact hosts before

@@ -6,9 +6,10 @@ const {chromium,sites,open}=require('./android-hybrid-sites.cjs');
 const root=path.resolve('android-app/app/src/main/assets/ink');
 const origin='https://ink.mangapro.invalid';
 (async()=>{
-  if(process.env.MANGA_REAL_TEST!=='yes')throw Error('Opt in to paid samples');
-  const keys=[...new Set(fs.readFileSync('.env','utf8').match(/(?:AIza|AQ\.)[a-zA-Z0-9_.-]{16,}/g)||[])].slice(0,2);
-  assert(keys.length===2);
+  const dry=process.argv.includes('--fixture-only');
+  if(!dry&&process.env.MANGA_REAL_TEST!=='yes')throw Error('Opt in to paid samples');
+  const keys=dry?[]:[...new Set(fs.readFileSync('.env','utf8').match(/(?:AIza|AQ\.)[a-zA-Z0-9_.-]{16,}/g)||[])].slice(0,2);
+  assert(dry||keys.length===2,'No test keys');
   const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
   try{
     const p=await b.newPage();
@@ -28,6 +29,7 @@ const origin='https://ink.mangapro.invalid';
       }
       return r.abort();
     });
+    if(!dry){
     await p.goto(origin+'/index.html');
     await p.evaluate(keys=>{
       const c=new MessageChannel();
@@ -36,10 +38,12 @@ const origin='https://ink.mangapro.invalid';
       window.postMessage('ink-private',location.origin,[c.port2]);
     },keys);
     await p.waitForFunction(()=>window.inkAndroid?.ready);
+    }
     for(const url of (process.argv.includes('--manga-only')?[sites[0]]:[sites[0],sites[2]])){
       calls=denied=statuses.length=0;
       const reader=await open(b,url);
-      assert.match(await reader.title(),/One Piece|Tower of God/);
+      await reader.waitForFunction(()=>/One Piece|Tower of God/i.test(document.title),null,{timeout:14000});
+      assert.match(await reader.title(),/One Piece|Tower of God/i,'Unexpected chapter');
       await reader.evaluate(fs.readFileSync('android-app/app/src/main/assets/shield/reader-overlay.js','utf8'));
       const pair=await reader.evaluate(async()=>{
         const r=window.__mpReader;
@@ -48,8 +52,8 @@ const origin='https://ink.mangapro.invalid';
         for(let n=0;n<200;n++){
           const size=r.hybridNext(2);
           if(size===0){await pause();continue}
-          if(size!==2)return [];
-          if(n===0||!window.skippedPair){window.skippedPair=true;continue}
+          if(size<1)return [];
+          if(size===2&&!window.skippedPair){window.skippedPair=true;continue}
           return Promise.all([0].map(async index=>{
             for(let i=0;i<160;i++){
               const data=r.hybridTile(index);
@@ -60,7 +64,8 @@ const origin='https://ink.mangapro.invalid';
         }
         return [];
       });
-      assert(pair.length===1&&pair.every(v=>typeof v==='string'&&v.startsWith('/9j/')&&v.length<=4194304));
+      assert(pair.length===1&&pair.every(v=>typeof v==='string'&&v.startsWith('/9j/')&&v.length<=4194304),'No valid chapter tile');
+      if(dry){console.log('Fixture ready',new URL(url).hostname);await reader.close();continue}
       const start=Date.now(),before=calls;
       const send=()=>p.evaluate(async({pair,url})=>Promise.all(pair.map(async image=>{
         const v=await inkAndroid.request({action:'mp18',data:{action:'translateImage',targetLang:'English',api:'cascade',imageUrl:'',base64Data:image,series:new URL(url).hostname,enableSlicing:true,boost:true}},url);
@@ -77,4 +82,4 @@ const origin='https://ink.mangapro.invalid';
       await reader.close();
     }
   }finally{await b.close()}
-})().catch(e=>{console.error('Gemini smoke failed',e.name);process.exitCode=1});
+})().catch(e=>{console.error('Gemini smoke failed',e.name,e.stack?.match(/android-hybrid-gemini\.cjs:\d+/)?.[0]);process.exitCode=1});

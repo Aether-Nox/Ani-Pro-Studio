@@ -276,7 +276,7 @@ open class MainActivity : AppCompatActivity() {
         wv.setOnScrollChangeListener { _, _, y, _, old ->
             if(tab.webView===wv)tab.scrollY=y
             if(tab===activeTab&&!inkShown&&!immersive&&prefs.getBoolean("autoHide",false)&&batch?.isActive!=true){
-                if(y<=0||y<old)bottomStrip.visibility=View.VISIBLE else if(y>old+6)bottomStrip.visibility=View.GONE
+                if(y<=0||y<old)chromeVisible(true) else if(y>old+6&&!urlBar.hasFocus())chromeVisible(false)
             }
         }
         contentFrame.addView(wv)
@@ -284,7 +284,19 @@ open class MainActivity : AppCompatActivity() {
         return wv
     }
 
+    private var hiddenBars=false
+    private fun chromeVisible(show:Boolean){
+        if(hiddenBars==!show)return
+        hiddenBars=!show
+        for(v in listOf(bar,bottomStrip)){
+            v.animate().cancel()
+            if(show)v.visibility=View.VISIBLE
+            v.animate().translationY(if(show)0f else v.height.toFloat()*(if(v===bar)-1 else 1)).alpha(if(show)1f else 0f)
+                .setDuration(165).withEndAction{if(!show&&hiddenBars)v.visibility=View.GONE}.start()
+        }
+    }
     private fun selectTab(tab: TabSession, focusUrlIfBlank: Boolean = false) {
+        if(!immersive)chromeVisible(true)
         val prev = activeTab
         if (prev !== tab) {
             remember(prev);thumbnail(prev);scrollJob?.cancel()
@@ -324,6 +336,10 @@ open class MainActivity : AppCompatActivity() {
             val wasHibernated = tab.webView == null
             val wv = ensureTabWebView(tab)
             wv.visibility = View.VISIBLE
+            if(prev!=null&&prev!==tab){
+                wv.translationX=palette.dp(22).toFloat()*(if(allTabs().indexOf(tab)>allTabs().indexOf(prev))1 else -1)
+                wv.alpha=.68f;wv.animate().alpha(1f).translationX(0f).setDuration(150).start()
+            }
             wv.onResume()
             if (wasHibernated) {
                 tab.pendingRestoreScrollY = tab.scrollY
@@ -444,7 +460,7 @@ open class MainActivity : AppCompatActivity() {
     private fun closeTab(tab: TabSession, autoNavigate: Boolean = true) {
         if (autoNavigate && allTabs().size == 1) releaseReaderMemory()
         remember(tab)
-        if(!privateMode&&tab.url.startsWith("https://")&&prefs.getBoolean("history",false)){closed.addLast(Visit(tab.url,tab.title,tab.scrollY));if(closed.size>10)closed.removeFirst()}
+        if(tab.url.startsWith("https://")&&tab.url.length<4096){closed.addLast(Visit(tab.url,tab.title,tab.scrollY));if(closed.size>10)closed.removeFirst()}
         val wasActive = tab === activeTab
         if (wasActive) {
             epoch++
@@ -539,7 +555,7 @@ open class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         activityCount++
-        if(privateMode)window.addFlags(8192)
+        if(privateMode){window.addFlags(8192);window.decorView.importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS}
         cleanProfiles()
         shield = AdBlockEngine(this)
         shield.config = ShieldConfig.read(prefs)
@@ -557,7 +573,7 @@ open class MainActivity : AppCompatActivity() {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
-        val style = ReaderChrome(this, false)
+        val style = ReaderChrome(this, prefs.getBoolean("readerDark",false))
         bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -582,7 +598,7 @@ open class MainActivity : AppCompatActivity() {
             setSingleLine(true)
             background = null
             setPadding(style.dp(12),0,style.dp(4),0)
-            imeOptions = EditorInfo.IME_ACTION_GO
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             layoutParams = LinearLayout.LayoutParams(0,-1,1f)
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO) { loadInput(text.toString()); true } else false
@@ -592,7 +608,7 @@ open class MainActivity : AppCompatActivity() {
             text = modeName()
             setSingleLine(true)
             isAllCaps = false
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            typeface = InkFonts.meta(context)
             textSize = 11f
             minWidth = 0
             minimumWidth = 0
@@ -637,6 +653,7 @@ open class MainActivity : AppCompatActivity() {
         row.addView(translateBtn)
         row.addView(settingsBtn)
         urlBar.setOnFocusChangeListener { _, focused ->
+            android.transition.TransitionManager.beginDelayedTransition(addressFrame.parent as android.view.ViewGroup,android.transition.AutoTransition().apply{duration=160})
             shieldBtn.visibility = if(focused) View.GONE else View.VISIBLE
             if (focused) {
                 showingProgress=false
@@ -683,7 +700,7 @@ open class MainActivity : AppCompatActivity() {
         bottomStrip.layoutDirection=if(prefs.getBoolean("leftHand",false))View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         root.addView(bar)
         root.addView(contentFrame)
-        root.addView(bottomStrip)
+        root.addView(bottomStrip,LinearLayout.LayoutParams(-1,-2).apply{setMargins(style.dp(8),style.dp(4),style.dp(8),style.dp(6))})
         layout = root
         setContentView(root)
         updateAppearance(prefs.getBoolean("readerDark",false))
@@ -906,7 +923,7 @@ open class MainActivity : AppCompatActivity() {
                     3 -> {
                         val cm = getSystemService(ClipboardManager::class.java)
                         cm?.setPrimaryClip(ClipData.newPlainText("Link", url))
-                        toast("Link copied")
+                        toast("✓  Link copied")
                     }
                 }
             }
@@ -930,6 +947,21 @@ open class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun createBrowserWebView(tab: TabSession): WebView = WebView(this).apply {
         profile?.let{WebViewCompat.setProfile(this,it)}
+        if(privateMode)importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        setDownloadListener{url,_,_,_,_->
+            val dest=Uri.parse(url)
+            if(privateMode||dest.scheme!="https"||dest.host==null||dest.userInfo!=null)toast("Only regular HTTPS downloads are supported")
+            else AlertDialog.Builder(this@MainActivity).setTitle("Download from "+dest.host+"?").setMessage("The system will save this file to Downloads.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Save"){_,_->
+                    runCatching{
+                        val name=dest.lastPathSegment.orEmpty().replace(Regex("[^a-zA-Z0-9_.-]"),"_").takeLast(96).trim('.').ifBlank{"download"}
+                        val req=android.app.DownloadManager.Request(dest).setTitle(name).setAllowedOverMetered(true)
+                            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS,name)
+                        getSystemService(android.app.DownloadManager::class.java).enqueue(req)
+                        toast("Download queued")
+                    }.onFailure{toast("Download unavailable")}
+                }.show()
+        }
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -1425,6 +1457,7 @@ open class MainActivity : AppCompatActivity() {
         val id = epoch
         if (!wv.isShown) return
         batch = scope.launch {
+            chromeVisible(true)
             translationIcon(true)
             try {
                 if (!engine.ready) { toast("v18 is starting. Try again shortly."); return@launch }
@@ -1557,7 +1590,14 @@ open class MainActivity : AppCompatActivity() {
                                         val rows = obj.getJSONArray("translations")
                                         val complete = !obj.optBoolean("partial") && !obj.optBoolean("rateLimited") && !obj.optBoolean("keysFailed")
                                         if (js("window.__mpReader?.render($index,$rows,$complete)") == "true") {
-                                            if (complete) success++
+                                            if (complete){
+                                                success++
+                                                if(!urlBar.hasFocus()&&epoch==id){
+                                                    showingProgress=true
+                                                    urlBar.setText(if(full)"Translated · $success sections" else "$success of $total · "+(success*100/maxOf(1,total))+"%")
+                                                    loading.progress=success*100/maxOf(1,total)
+                                                }
+                                            }
                                         } else failure = "Panel changed. Resume to retry."
                                     } catch (e: CancellationException) {
                                         throw e
@@ -1570,6 +1610,14 @@ open class MainActivity : AppCompatActivity() {
                     }
                 } while (full && !halt)
                 if (epoch == id && browser === wv && wv.url == url) {
+                    if(success>0&&success==total&&failure.isEmpty()){
+                        val tick=label("✓  "+success+" complete",14f).apply{
+                            background=palette.tile(palette.tint,20);scaleX=.7f;scaleY=.7f;alpha=.2f
+                        }
+                        contentFrame.addView(tick,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+                        tick.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start()
+                        tick.postDelayed({tick.animate().alpha(0f).setDuration(160).withEndAction{contentFrame.removeView(tick)}.start()},1050)
+                    }
                     if (chapter && success > 0) {
                         showInk(true)
                         engine.send(ink("showTools").put("message", "$success/$count sections imported. $failure"))
@@ -1583,7 +1631,7 @@ open class MainActivity : AppCompatActivity() {
                 toast("Translation unavailable. Check the reader and key settings.")
             } finally {
                 val ownsSession = batch == coroutineContext[Job] || batch?.isActive != true
-                if (!isDestroyed && ownsSession) translationIcon(false)
+                if (!isDestroyed && ownsSession){loading.progress=0;translationIcon(false)}
                 if (!isDestroyed && ownsSession && epoch == id && browser === wv) {
                     if (full && !urlBar.hasFocus()) showAddress(wv.url)
                     wv.evaluateJavascript("window.__mpReader?.finish()", null)
@@ -1607,6 +1655,9 @@ open class MainActivity : AppCompatActivity() {
         val style=ReaderChrome(this,darkReader)
         val label=if(shield.enabled && activeTab?.tempAllowHost!=null) "Allow" else modeName()
         val ink=if(label in listOf("Off","Paused","Allow")) style.muted else style.accent
+        if(shieldBtn.text.toString()!=label&&label!="Off"){
+            shieldBtn.scaleX=.86f;shieldBtn.scaleY=.86f;shieldBtn.animate().scaleX(1f).scaleY(1f).setDuration(220).start()
+        }
         shieldBtn.text = label
         shieldBtn.setTextColor(ink)
         shieldBtn.setCompoundDrawables(style.icon(Glyph.SHIELD,ink,14),null,null,null)
@@ -1640,7 +1691,7 @@ open class MainActivity : AppCompatActivity() {
                 ""
             }.lines().map { it.trim() }.filter(translator::validKey).distinct().take(32)
             keyCount = keys.size
-            engine.send(ink("boot").put("readerDark",prefs.getBoolean("readerDark",false)).put("classic",shield.config.prefs.optBoolean("classic")).put("legacy", shield.config.legacy).put("memory", shield.config.memory).put("keys", JSONArray(keys)).put("language", language()).put("mode", modeName()))
+            engine.send(ink("boot").put("privateSession",privateMode).put("readerDark",prefs.getBoolean("readerDark",false)).put("classic",shield.config.prefs.optBoolean("classic")).put("legacy", shield.config.legacy).put("memory", shield.config.memory).put("keys", JSONArray(keys)).put("language", language()).put("mode", modeName()))
         }
     }
 
@@ -1648,6 +1699,7 @@ open class MainActivity : AppCompatActivity() {
 
     private fun showInk(show: Boolean, home: Boolean = false) {
         startPage?.visibility=View.GONE
+        chromeVisible(true)
         if (show) {
             ensureInk()
             if (home) batch?.cancel()
@@ -1682,6 +1734,7 @@ open class MainActivity : AppCompatActivity() {
         controller.isAppearanceLightNavigationBars = !dark
         val chrome = ReaderChrome(this,dark)
         layout.setBackgroundColor(chrome.paper)
+        if(layout.isShown){bar.alpha=.55f;bar.animate().alpha(1f).setDuration(200).start()}
         bar.setBackgroundColor(chrome.paper)
         chrome.command(homeBtn,Glyph.BOOK)
         chrome.command(settingsBtn,Glyph.MENU)
@@ -1702,6 +1755,7 @@ open class MainActivity : AppCompatActivity() {
 
     private fun onInkRequest(data: JSONObject) {
         when (data.optString("action")) {
+            "cleanupResult" -> toast(if(data.optBoolean("ok"))"Cleared selected Ink stores" else "Some Ink records could not be removed")
             "shieldCenter" -> shieldControl(data)
             "ready" -> {
                 if (inkShown && activeTab != null && !centerOpen && pendingInk == null) engine.send(ink("mode").put("mode", modeName()))
@@ -1855,10 +1909,10 @@ open class MainActivity : AppCompatActivity() {
             "Hibernate background tabs",
             "Close current tab",
             if(allTabs().size > 1) "Close all tabs and free memory" else "Close site and free memory",
-            "Reading tools","History","New private session","Privacy & data","Share page","Browser preferences"
+            "Reading tools","History","New private session","Privacy & data","Share page","Browser preferences","Shield","Translate full chapter","Translate visible panels","Bookmarks","Downloads"
         )
         val glyphs = listOf(Glyph.PLUS,Glyph.TABS,Glyph.PAGES,Glyph.MARK,Glyph.RELOAD,Glyph.SETTINGS,
-            Glyph.CAPTIONS,Glyph.AREA,Glyph.SLEEP,Glyph.CLOSE,Glyph.CLEAR,Glyph.BOOK,Glyph.HISTORY,Glyph.SLEEP,Glyph.SHIELD,Glyph.SHARE,Glyph.SETTINGS)
+            Glyph.CAPTIONS,Glyph.AREA,Glyph.SLEEP,Glyph.CLOSE,Glyph.CLEAR,Glyph.BOOK,Glyph.HISTORY,Glyph.SLEEP,Glyph.SHIELD,Glyph.SHARE,Glyph.SETTINGS,Glyph.SHIELD,Glyph.TRANSLATE,Glyph.AREA,Glyph.MARK,Glyph.PAGES)
         ReaderChrome(this,darkReader).sheet("Reader",currentHost ?: "INK   /   V18",items.zip(glyphs)){ index ->
             when (index) {
                 0 -> {
@@ -1885,6 +1939,11 @@ open class MainActivity : AppCompatActivity() {
                 14 -> privacy()
                 15 -> activeTab?.url?.let{startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,it),"Share page"))}
                 16 -> browserSettings()
+                17 -> chooseShield()
+                18 -> if(batch?.isActive!=true)confirmFull() else toast("Translation in progress")
+                19 -> if(batch?.isActive!=true)startBatch() else toast("Translation in progress")
+                20 -> openCollection()
+                21 -> downloads()
             }
         }
     }
@@ -2117,7 +2176,7 @@ open class MainActivity : AppCompatActivity() {
         val trackers = shield.trackers.get().coerceAtMost(total)
         val stats = JSONObject().put("ads", total-trackers).put("trackers",trackers).put("matches", total).put("redirects", totalHeld)
             .put("events",counters?.optJSONArray(3)).put("overlays", counters?.optInt(0)).put("popups", counters?.optInt(1)).put("recovered", counters?.optInt(2))
-            .put("reasons", JSONArray().put("This site $pageCount · first-party paths ${shield.paths.get()} · bait substitutions ${shield.substitutions.get()} · EasyPrivacy hosts $trackers · other blocks counted as ads"))
+            .put("reasons", JSONArray().put(shield.lastRule.ifEmpty{"No network match recorded"}).put("This site $pageCount · first-party paths ${shield.paths.get()} · bait substitutions ${shield.substitutions.get()} · EasyPrivacy hosts $trackers · other blocks counted as ads"))
         val core = if (cfg.native && ShieldIndex.approved()) "Rust + Kotlin" else "Kotlin"
         val liveCount = allTabs().count { it.isLive }
         val info = JSONObject().put("prefs", cfg.prefs).put("pack", cfg.pack).put("previous", data.optJSONObject("previous"))
@@ -2256,7 +2315,7 @@ open class MainActivity : AppCompatActivity() {
                 visibility = if (host == null) View.GONE else View.VISIBLE
             }
             box.addView(compatible)
-            AlertDialog.Builder(this@MainActivity).setTitle(if (shield.config.legacy) "Shield 3.0" else "Shield 3.1")
+            AlertDialog.Builder(this@MainActivity).setTitle(if (shield.config.legacy) "Shield 3.0" else if(shield.config.prefs.optBoolean("classic"))"Shield 3.1" else "Shield 3.2")
                 .setNeutralButton("Dashboard") { _, _ -> showInk(true, true); shieldControl(JSONObject().put("op", "status")) }
                 .setView(ScrollView(this@MainActivity).apply { addView(box) })
                 .setNegativeButton("Cancel", null)
@@ -2372,14 +2431,24 @@ open class MainActivity : AppCompatActivity() {
         canvas.scale(160f/v.width,160f/v.width)
         canvas.translate(-v.scrollX.toFloat(),-v.scrollY.toFloat())
         v.draw(canvas)
-        t.preview=b
-        allTabs().sortedByDescending{it.lastUsedAt}.drop(10).forEach{it.preview=null}
+        val id=++t.previewEpoch
+        scope.launch{
+            val data=withContext(Dispatchers.Default){
+                val stream=ByteArrayOutputStream()
+                b.compress(Bitmap.CompressFormat.JPEG,72,stream)
+                b.recycle()
+                stream.toByteArray()
+            }
+            if(t.previewEpoch==id && t in allTabs().sortedByDescending{it.lastUsedAt}.take(10))t.preview=data
+            allTabs().sortedByDescending{it.lastUsedAt}.drop(10).forEach{it.preview=null}
+        }
     }
     private fun col()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
     private fun label(value:String,size:Float=15f,sub:Boolean=false)=TextView(this).apply{
         val c=palette
         text=value;textSize=size;setTextColor(if(sub)c.muted else c.ink)
-        typeface=if(size>=23) InkFonts.heading(context) else InkFonts.ui(context)
+        typeface=if(size>=23) InkFonts.heading(context) else if(size<=12) InkFonts.meta(context) else InkFonts.ui(context)
+        fontFeatureSettings="tnum";setLineSpacing(0f,1.08f)
         setPadding(c.dp(14),c.dp(8),c.dp(14),c.dp(8))
         if(sub)letterSpacing=.035f
     }
@@ -2407,6 +2476,14 @@ open class MainActivity : AppCompatActivity() {
         d.show()
         d.window?.setLayout(minOf(resources.displayMetrics.widthPixels,c.dp(840)),(resources.displayMetrics.heightPixels*.87).toInt())
         if(!android.animation.ValueAnimator.areAnimatorsEnabled())return
+        var startY=0f
+        header.setOnTouchListener{_,e->
+            when(e.actionMasked){
+                0->startY=e.rawY
+                2->box.translationY=maxOf(0f,e.rawY-startY)
+                else->if(box.translationY>c.dp(55))box.animate().translationY(box.height.toFloat()).setDuration(160).withEndAction{d.dismiss()}.start() else box.animate().translationY(0f).setDuration(120).start()
+            };true
+        }
         box.alpha=.2f;box.translationY=c.dp(20).toFloat()
         box.animate().alpha(1f).translationY(0f).setDuration(180).start()
     }
@@ -2428,7 +2505,7 @@ open class MainActivity : AppCompatActivity() {
         fun draw(){
             grid.removeAllViews()
             val list=prefs.getBoolean("listTabs",false)
-            val cols=if(list)1 else (resources.configuration.screenWidthDp/174).coerceIn(2,4)
+            val cols=if(list)1 else (resources.configuration.screenWidthDp/174).coerceIn(2,5)
             grid.columnCount=cols
             val data=allTabs().filter{(group==null||it.groupId==group)&&(it.title+" "+it.url).contains(filter,true)}
                 .sortedWith(compareByDescending<TabSession>{!recent&&it.pinned}.thenByDescending{it.lastUsedAt})
@@ -2439,7 +2516,26 @@ open class MainActivity : AppCompatActivity() {
                 if(!list){
                     val preview=t.preview
                     card.addView(ImageView(this).apply{
-                        if(preview!=null){setImageBitmap(preview);scaleType=ImageView.ScaleType.CENTER_CROP}
+                        if(preview!=null){
+                            scaleType=ImageView.ScaleType.CENTER_CROP
+                            var decoding:Job?=null
+                            fun visible(){
+                                if(!isAttachedToWindow)return
+                                if(!getGlobalVisibleRect(android.graphics.Rect())){
+                                    decoding?.cancel();decoding=null;setImageDrawable(null)
+                                }else if(drawable==null&&decoding==null)decoding=scope.launch{
+                                    val pic=withContext(Dispatchers.Default){
+                                        android.graphics.BitmapFactory.decodeByteArray(preview,0,preview.size,android.graphics.BitmapFactory.Options().apply{inPreferredConfig=Bitmap.Config.RGB_565})
+                                    }
+                                    if(isAttachedToWindow)setImageBitmap(pic)
+                                }
+                            }
+                            val listener=android.view.ViewTreeObserver.OnScrollChangedListener{visible()}
+                            addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener{
+                                override fun onViewAttachedToWindow(v:View){viewTreeObserver.addOnScrollChangedListener(listener);post{visible()}}
+                                override fun onViewDetachedFromWindow(v:View){viewTreeObserver.removeOnScrollChangedListener(listener);decoding?.cancel()}
+                            })
+                        }
                         else setImageDrawable(c.icon(if(t.isLive)Glyph.BOOK else Glyph.SLEEP,c.accent,30))
                         background=c.tile(if(current)c.tint else c.card,16,c.border)
                     },LinearLayout.LayoutParams(-1,c.dp(96)))
@@ -2459,7 +2555,7 @@ open class MainActivity : AppCompatActivity() {
                     override fun onTouch(v:View,e:MotionEvent):Boolean{
                         if(e.actionMasked==0)x=e.x
                         if(e.actionMasked==1&&kotlin.math.abs(e.x-x)>v.width*.56f&&!t.pinned){
-                            v.cancelLongPress();d.dismiss();closeTab(t);return true
+                            v.cancelLongPress();v.isEnabled=false;v.animate().alpha(0f).scaleY(.18f).translationX(e.x-x).setDuration(155).withEndAction{if(d.isShowing){d.dismiss();closeTab(t);if(activeTab!=null)overview()}}.start();return true
                         }
                         return false
                     }
@@ -2489,6 +2585,11 @@ open class MainActivity : AppCompatActivity() {
         action("New tab"){selectTab(createTab(),true)}
         action("Manage groups"){openGroupManagerDialog()}
         if(closed.isNotEmpty())action("Undo close · "+closed.last().title.take(36)){restoreVisit(closed.removeLast())}
+        if(closed.size>1)action("Recently closed · "+closed.size){
+            panel("Recently closed"){body,dialog->
+                for(v in closed.reversed())body.addView(link(v.title+"\n"+Uri.parse(v.url).host){dialog.dismiss();closed.remove(v);restoreVisit(v)})
+            }
+        }
         action("Hibernate background tabs"){hibernateBackgroundTabs();toast("Background tabs hibernated")}
         action("Close duplicate tabs"){bulkClose(true)}
         action("Close others"){bulkClose(false)}
@@ -2509,11 +2610,28 @@ open class MainActivity : AppCompatActivity() {
         activeTab?.pendingRestoreScrollY=v.scroll
     }
 
-    private fun historyPanel()=panel("Reading history"){ box,d->
+    private fun historyPanel():Unit=panel("Reading history"){ box,d->
         val list=col()
         var job:Job?=null
         var offset=0
         var query=""
+        val selected=mutableSetOf<String>()
+        fun remove(sites:Boolean){
+            if(selected.isEmpty()){toast("Select visits first");return}
+            val targets=selected.toSet()
+            val hosts=targets.map{Uri.parse(it).host}.toSet()
+            fun matches(uri:Uri)=if(sites)uri.host in hosts else uri.toString() in targets
+            AlertDialog.Builder(this).setTitle(if(sites)"Delete all visits to "+hosts.size+" sites?" else "Delete "+targets.size+" visits?")
+                .setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->
+                    allTabs().filter{matches(Uri.parse(it.url))}.forEach{it.noRecord=true}
+                    closed.removeAll{matches(Uri.parse(it.url))}
+                    d.dismiss()
+                    scope.launch{
+                        try{withContext(Dispatchers.IO){logDb.erase(0,Long.MAX_VALUE,::matches)};refreshHome();historyPanel()}
+                        catch(_:Exception){toast("History unavailable")}
+                    }
+                }.show()
+        }
         fun refresh(){
             job?.cancel()
             job=scope.launch{
@@ -2527,7 +2645,14 @@ open class MainActivity : AppCompatActivity() {
                 for(v in rows.take(25)){
                     val day=android.text.format.DateUtils.getRelativeTimeSpanString(v.time,System.currentTimeMillis(),86400000L).toString()
                     if(group!=day){group=day;list.addView(label(group,12f,true))}
-                    list.addView(link(v.title+"\n"+Uri.parse(v.url).host){d.dismiss();restoreVisit(v)}.apply{
+                    val entry=LinearLayout(this@MainActivity).apply{gravity=Gravity.CENTER_VERTICAL}
+                    list.addView(entry)
+                    entry.addView(CheckBox(this@MainActivity).apply{
+                        contentDescription="Select "+v.title
+                        isChecked=v.url in selected
+                        setOnCheckedChangeListener{_,yes->if(yes)selected.add(v.url) else selected.remove(v.url)}
+                    })
+                    entry.addView(link(v.title+"\n"+Uri.parse(v.url).host){d.dismiss();restoreVisit(v)}.apply{
                         setOnLongClickListener{
                             AlertDialog.Builder(this@MainActivity).setTitle("Delete this entry?").setPositiveButton("Delete"){_,_->
                                 allTabs().filter{it.url==v.url}.forEach{it.noRecord=true}
@@ -2543,9 +2668,13 @@ open class MainActivity : AppCompatActivity() {
             }
         }
         box.addView(search("Search titles or sites"){query=it;offset=0;refresh()})
+        box.addView(LinearLayout(this).apply{
+            addView(link("Delete selected"){remove(false)},LinearLayout.LayoutParams(0,-2,1f))
+            addView(link("Delete sites"){remove(true)},LinearLayout.LayoutParams(0,-2,1f))
+        })
         box.addView(label("Hold a visit to delete it",12f,true))
         box.addView(list)
-        d.setOnDismissListener{job?.cancel()}
+        d.setOnDismissListener{job?.cancel();scope.launch(Dispatchers.IO){logDb.releaseIndex()}}
         refresh()
     }
     private fun privacy():Unit=panel("Privacy & data"){ box,d->
@@ -2558,6 +2687,10 @@ open class MainActivity : AppCompatActivity() {
         }
         toggle("Save reading history","history")
         toggle("Clear history on normal exit","exitHistory")
+        toggle("Clear cookies on normal exit · all sites","exitCookies")
+        toggle("Clear cached files on normal exit · all sites","exitFiles")
+        box.addView(link("Private browsing"){d.dismiss();startPrivate()})
+        box.addView(link("Downloads"){d.dismiss();downloads()})
         toggle("Require device unlock for private tabs","privateLock")
         box.addView(link("Browsing history"){d.dismiss();historyPanel()})
         box.addView(link("Keep history · "+prefs.getInt("retainDays",30)+" days"){
@@ -2567,6 +2700,17 @@ open class MainActivity : AppCompatActivity() {
             }.show()
         })
         currentHost?.let{host->
+            val keep=prefs.getStringSet("keepSites",emptySet())!!.toMutableSet()
+            box.addView(link((if(host in keep)"Stop protecting history for " else "Keep history during automatic cleanup · ")+host){
+                if(!keep.remove(host))keep.add(host)
+                prefs.edit().putStringSet("keepSites",keep).apply();d.dismiss();privacy()
+            })
+            if(WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)&&!host.endsWith(".invalid"))box.addView(link("Clear cookies and site storage · "+host){
+                AlertDialog.Builder(this).setTitle("Remove site data?").setMessage("This signs you out of "+host+" and may affect related subdomains.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->
+                        runCatching{androidx.webkit.WebStorageCompat.deleteBrowsingDataForSite(WebStorage.getInstance(),"https://"+host){toast("Site data cleared")}}.onFailure{toast("Unable to remove site data")}
+                    }.show()
+            })
             val exclude=prefs.getStringSet("excluded",emptySet())!!.toMutableSet()
             box.addView(link((if(host in exclude)"Allow history for " else "Exclude ")+host){
                 if(!exclude.remove(host))exclude.add(host)
@@ -2574,20 +2718,32 @@ open class MainActivity : AppCompatActivity() {
             })
         }
         box.addView(label("Clear browsing data",23f))
-        val check=listOf("Reading history","All website cookies","Cached website files","Website location permissions").map{title->
+        val check=listOf("Reading history","All website cookies","Cached website files","Website permissions and temporary grants","Translation history","Subtitle history","Chapter checkpoints","Saved websites").map{title->
             CheckBox(this).apply{text=title;setTextColor(palette.ink);box.addView(this)}
         }
         val range=Spinner(this).apply{adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,listOf("History · All time","History · Last hour","History · Last day","History · Last week"))}
         box.addView(range)
+        val dates=EditText(this).apply{hint="Optional history dates · YYYY-MM-DD to YYYY-MM-DD";setTextColor(palette.ink);setHintTextColor(palette.muted);textSize=14f}
+        box.addView(dates)
         box.addView(label("Cookies, cache and permissions apply to all regular sites. Saved keys and translations stay intact.",13f,true))
         box.addView(link("Clear selected data"){
-            if(check.any{it.isChecked})AlertDialog.Builder(this).setTitle("Clear selected data?").setMessage("Removing cookies may sign you out. Active pages can recreate data.")
+            val datespan=runCatching{
+                val parts=dates.text.toString().trim().split(" to ")
+                require(parts.size==2)
+                val zone=java.time.ZoneId.systemDefault()
+                val a=java.time.LocalDate.parse(parts[0]).atStartOfDay(zone).toInstant().toEpochMilli()
+                val b=java.time.LocalDate.parse(parts[1]).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()-1
+                require(a<=b);a to b
+            }.getOrNull()
+            if(dates.text.isNotBlank()&&datespan==null)toast("Enter a valid date range")
+            else if(check.drop(4).any{it.isChecked}&&(batch?.isActive==true||captionJob?.isActive==true))toast("Finish translation before clearing saved work")
+            else if(check.any{it.isChecked})AlertDialog.Builder(this).setTitle("Clear selected data?").setMessage("Removing cookies may sign you out. Active pages can recreate data.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->
                     val since=when(range.selectedItemPosition){0->0L;else->System.currentTimeMillis()-listOf(0,1,24,168)[range.selectedItemPosition]*3600000L}
                     if(check[0].isChecked){
                         closed.clear()
                         allTabs().forEach{it.noRecord=true}
-                        scope.launch{withContext(Dispatchers.IO){logDb.clear(since)};refreshHome()}
+                        scope.launch{withContext(Dispatchers.IO){if(datespan==null)logDb.clear(since) else logDb.erase(datespan.first,datespan.second){true}};refreshHome()}
                     }
                     if(check[1].isChecked)CookieManager.getInstance().removeAllCookies{CookieManager.getInstance().flush()}
                     if(check[2].isChecked){
@@ -2595,7 +2751,15 @@ open class MainActivity : AppCompatActivity() {
                         view.clearCache(true)
                         if(view!==browser)view.destroy()
                     }
-                    if(check[3].isChecked)GeolocationPermissions.getInstance().clearAll()
+                    if(check[3].isChecked){
+                        GeolocationPermissions.getInstance().clearAll()
+                        allTabs().forEach{it.webView?.clearSslPreferences();it.captureAllowed=false;it.tempAllowHost=null}
+                    }
+                    val categories=listOf("cache","captions","checkpoints","sites").filterIndexed{i,_->check[4+i].isChecked}
+                    if(categories.isNotEmpty()){
+                        val sendClear={engine.send(ink("clearLocal").put("categories",JSONArray(categories)))}
+                        if(!deferInk(sendClear))sendClear()
+                    }
                     d.dismiss();toast("Clearing selected data")
                 }.show()
         })
@@ -2607,7 +2771,15 @@ open class MainActivity : AppCompatActivity() {
         if(!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)){
             toast("Update Android System WebView for isolated profiles");return
         }
-        if(prefs.getBoolean("privateLock",false)){
+        if(prefs.getBoolean("privateLock",false)&&android.os.Build.VERSION.SDK_INT>=30){
+            val auth=android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Private reading").setAllowedAuthenticators(auth).build()
+                .authenticate(android.os.CancellationSignal(),mainExecutor,object:android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
+                    override fun onAuthenticationSucceeded(result:android.hardware.biometrics.BiometricPrompt.AuthenticationResult){
+                        if(!isFinishing&&!isDestroyed)startActivity(Intent(this@MainActivity,PrivateReader::class.java))
+                    }
+                })
+        }else if(prefs.getBoolean("privateLock",false)){
             val prompt=getSystemService(android.app.KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Private tabs","Unlock Manga Pro")
             if(prompt==null)toast("Set a device screen lock first") else unlock.launch(prompt)
         }else startActivity(Intent(this,PrivateReader::class.java))
@@ -2659,6 +2831,29 @@ open class MainActivity : AppCompatActivity() {
         }
         return super.onKeyDown(keyCode,event)
     }
+    private fun openCollection(){
+        showInk(true,true)
+        val open={engine.send(ink("collection"))}
+        if(!deferInk(open))open()
+    }
+    private fun downloads()=panel("Downloads"){box,d->
+        box.addView(link("Open system downloads"){d.dismiss();runCatching{startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))}.onFailure{toast("No download manager available")}})
+        val dm=getSystemService(android.app.DownloadManager::class.java)
+        scope.launch{
+            val rows=withContext(Dispatchers.IO){
+                val items=mutableListOf<Triple<Long,String,Int>>()
+                dm.query(android.app.DownloadManager.Query())?.use{c->
+                    while(items.size<100&&c.moveToNext())items.add(Triple(c.getLong(c.getColumnIndexOrThrow("_id")),c.getString(c.getColumnIndexOrThrow("title")).orEmpty(),c.getInt(c.getColumnIndexOrThrow("status"))))
+                }
+                items
+            }
+            if(rows.isEmpty())box.addView(label("Files downloaded in Manga Pro will appear here.",14f,true))
+            for((id,title,status) in rows)box.addView(link(title+" · "+when(status){8->"Open";16->"Failed";4->"Paused";else->"Downloading"}){
+                val uri=dm.getUriForDownloadedFile(id)
+                if(uri!=null)runCatching{startActivity(Intent(Intent.ACTION_VIEW,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}.onFailure{toast("No compatible app")}
+            })
+        }
+    }
     private fun nativeHome(){
         val c=palette
         val box=col()
@@ -2682,7 +2877,7 @@ open class MainActivity : AppCompatActivity() {
         }
         box.addView(label(if(privateMode)"Private reading" else "Your reading room",31f))
         val field=search("Search or enter a website"){}
-        field.imeOptions=EditorInfo.IME_ACTION_GO
+        field.imeOptions=EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         field.setOnEditorActionListener{_,_,_->loadInput(field.text.toString());true}
         box.addView(field)
         box.addView(label(if(privateMode)"Separate site data. Close private reading to discard the session. Cloud requests still reach Gemini." else "LIBRARY",12f,true))
@@ -2790,6 +2985,13 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if(!privateMode&&isFinishing){
+            if(prefs.getBoolean("exitCookies",false))CookieManager.getInstance().removeAllCookies(null)
+            if(prefs.getBoolean("exitFiles",false)){
+                val target=browser?:WebView(this)
+                target.clearCache(true);if(target!==browser)target.destroy()
+            }
+        }
         epoch++
         scope.cancel()
         chooser?.onReceiveValue(null)
@@ -2799,7 +3001,7 @@ open class MainActivity : AppCompatActivity() {
         if (::engine.isInitialized && !inkRetired) engine.destroy()
         spareBitmap?.recycle()
         if(privateMode)profile?.let{runCatching{androidx.webkit.ProfileStore.getInstance().deleteProfile(it)}}
-        if(!privateMode&&isFinishing&&prefs.getBoolean("exitHistory",false))runCatching{logDb.clear(0L)}
+        if(!privateMode&&isFinishing&&prefs.getBoolean("exitHistory",false))runCatching{logDb.autoClear(Long.MAX_VALUE)}
         if(!privateMode)runCatching{logDb.close()}
         activityCount--
         super.onDestroy()

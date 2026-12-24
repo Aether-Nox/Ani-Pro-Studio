@@ -59,6 +59,36 @@ const zip=require('../vendor/jszip.min.js');
   await p.click('#clear');assert.match(await p.textContent('#notice'),/hostname/);
   await p.fill('#origin','');await p.click('#clear');await p.waitForSelector('#notice:text("completed")');
   await p.click('#recent');await p.waitForSelector('#entries:text("No visits")');
+  await p.evaluate(async()=>{
+    for(const [url,title] of [['https://series.test/1','First'],['https://series.test/2','Second'],['https://other.test/a','Unrelated']])await InkLibrary.remember({url,title});
+  });
+  await p.fill('#search','First');await p.waitForSelector('#entries a:text("First")');
+  await p.check('#entries input');await p.click('#removeSites');await p.waitForSelector('#entries:text("No visits")');
+  await p.fill('#search','');await p.waitForSelector('#entries a:text("Unrelated")');await p.waitForSelector('#entries a:text("Unrelated"):only-of-type');
+  assert.equal(await p.locator('#entries a').count(),1);
+  await p.click('#privacy');
+  await p.fill('#from','2024-06-01');await p.fill('#until','2024-01-01');await p.click('#clear');
+  assert.match(await p.textContent('#notice'),/valid start/);
+  await p.evaluate(()=>new Promise((ok,bad)=>{
+    const q=indexedDB.open('manga-pro-v17',4);
+    q.onupgradeneeded=()=>{for(const name of ['cache','captions','resume','checkpoints','library','glossary'])q.result.createObjectStore(name)};
+    q.onsuccess=()=>{
+      const db=q.result,t=db.transaction([...db.objectStoreNames],'readwrite');
+      for(const name of db.objectStoreNames)t.objectStore(name).put('fixture',1);
+      t.oncomplete=()=>{db.close();ok()};t.onabort=bad;
+    };q.onerror=bad;
+  }));
+  await p.check('#points');await p.check('#subs');await p.click('#clearReader');await p.waitForSelector('#notice:text("Selected reader data cleared")');
+  const counts=await p.evaluate(()=>new Promise(ok=>{
+    const q=indexedDB.open('manga-pro-v17');
+    q.onsuccess=()=>{
+      const db=q.result,t=db.transaction([...db.objectStoreNames]),out={};
+      for(const name of db.objectStoreNames)t.objectStore(name).count().onsuccess=e=>out[name]=e.target.result;
+      t.oncomplete=()=>{db.close();ok(out)};
+    };
+  }));
+  assert.deepEqual(counts,{cache:1,captions:0,checkpoints:0,resume:0,glossary:1,library:1});
+  console.log('PASS · host deletion across pages, invalid range, selective caption and checkpoint deletion, unrelated records retained');
   await p.goto(base+'options18.html');await p.waitForSelector('a[href*="browser.html"]');await snap('desktop-settings');
   for(const adaptive of [true,false]){
     const page=await ctx.newPage();

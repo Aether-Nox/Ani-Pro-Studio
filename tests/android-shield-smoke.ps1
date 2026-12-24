@@ -92,7 +92,9 @@ foreach ($label in 'Translate full chapter','Translate visible panels','Import l
 Invoke-ShieldAdb shell input keyevent 4
 Start-Sleep -Milliseconds 500
 Select-ShieldNode ((Get-ShieldTree).SelectSingleNode("//node[@content-desc='Reader menu']"))
-Select-ShieldNode ((Get-ShieldTree).SelectSingleNode("//node[@text='Close site and free memory']"))
+$close="//node[@text='Close site and free memory']"
+if(!(Get-ShieldTree).SelectSingleNode($close)){Invoke-ShieldAdb shell input swipe 480 1880 480 670 350}
+Select-ShieldNode ((Get-ShieldTree).SelectSingleNode($close))
 Start-Sleep -Seconds 5
 $homeTree = Get-ShieldTree
 if ($homeTree.SelectSingleNode("//node[@content-desc='Reader menu']")) { throw 'Reader still active' }

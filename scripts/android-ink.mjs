@@ -39,11 +39,11 @@ for(const path of paths) {
 // Android WebView can lose the asset interceptor on nested importScripts calls.
 // Build one static worker. No dynamic code evaluation or remote code.
 const entry=readFileSync('scripts/android-worker.js','utf8');
-const worker=entry+'\nfunction loadV18(){\n'+[
+const worker=entry+'\nfunction loadV18(privateSession){\n'+[
   parts['dist/core.js'],parts['dist/wasm-config.js'],
   parts['dist/background.js'].replace(/^importScripts\([^\n]+\n/,''),
   // The APK uses v18's native IndexedDB paths and Keystore, without desktop storage hooks.
-  parts['dist/storage18.js'].replace("inkPolicy.install(MangaCore,'manga-pro-v18');",'')
+  parts['dist/storage18.js'].replace("inkPolicy.install(MangaCore,'manga-pro-v18');","if(privateSession) disablePrivateWrites(MangaCore);")
 ].join('\n;\n')+'\n}\n';
 emit('dist/android-worker.js',Buffer.from(worker));
 function emit(path,bytes){

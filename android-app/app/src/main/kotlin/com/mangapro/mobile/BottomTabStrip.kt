@@ -21,7 +21,8 @@ internal class BottomTabStrip(context:Context,
     fun applyTheme(dark:Boolean){
         removeAllViews()
         val c=ReaderChrome(context,dark)
-        setBackgroundColor(c.paper)
+        background=c.tile(c.card,24,c.border)
+        elevation=c.dp(4).toFloat()
         val entries=listOf(
             Triple("Back",Glyph.BACK,back),
             Triple("Forward",Glyph.NEXT,forward),
@@ -39,6 +40,7 @@ internal class BottomTabStrip(context:Context,
             },LayoutParams(0,c.dp(48),1f))
         }
         count.apply{
+            typeface=InkFonts.meta(context);fontFeatureSettings="tnum"
             contentDescription="All tab groups"
             background=c.touch(c.ink,14)
             setTextColor(c.paper);textSize=14f;setPadding(0,0,0,0)

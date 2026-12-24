@@ -15,7 +15,7 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
     private fun shade(day: String, night: String) = Color.parseColor(if (dark) night else day)
     private val scene = ctx.getSharedPreferences("mp_prefs", Context.MODE_PRIVATE).getString("scene","classic")
     val paper = when(scene){
-        "midnight" -> shade("#F4F7FE","#101527")
+        "midnight" -> shade("#F4F7FE","#000000")
         "sakura" -> shade("#FFF6F8","#23171F")
         "forest" -> shade("#F2F8F1","#11201E")
         "mono" -> shade("#F7F7F7","#151515")
@@ -95,7 +95,13 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
         button.setCompoundDrawables(icon(glyph,if(primary) paper else ink,22), null,null,null)
         button.setPadding(dp(13),0,0,0)
         button.elevation = 0f
-        button.stateListAnimator = null
+        button.stateListAnimator = android.animation.StateListAnimator().apply {
+            fun scale(v:Float)=android.animation.ObjectAnimator.ofPropertyValuesHolder(button,
+                android.animation.PropertyValuesHolder.ofFloat("scaleX",v),
+                android.animation.PropertyValuesHolder.ofFloat("scaleY",v)).apply{duration=110}
+            addState(intArrayOf(android.R.attr.state_pressed),scale(.91f))
+            addState(intArrayOf(),scale(1f))
+        }
         button.layoutParams = LinearLayout.LayoutParams(dp(48),dp(48))
     }
 
@@ -115,7 +121,7 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
                 setTextColor(accent)
                 textSize = 11f
                 letterSpacing = .06f
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = InkFonts.meta(ctx)
                 maxLines=1
                 ellipsize=android.text.TextUtils.TruncateAt.END
             })
@@ -134,7 +140,29 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
         })
         body.addView(top)
         val list = LinearLayout(ctx).apply { orientation=LinearLayout.VERTICAL }
-        rows.forEachIndexed { i,(label,glyph) ->
+        var exiting=false
+        fun leave(i:Int){
+            if(exiting)return
+            exiting=true
+            body.animate().alpha(0f).translationY(dp(36).toFloat()).setDuration(160).withEndAction{
+                if(dialog.isShowing){dialog.dismiss();if(i>=0)chosen(i)}
+            }.start()
+        }
+        if(title=="Reader"){
+            val quick=LinearLayout(ctx)
+            for((i,name) in listOf(17 to "Shield",3 to "Save",15 to "Share",4 to "Reload")){
+                quick.addView(TextView(ctx).apply{
+                    text=name;typeface=InkFonts.ui(ctx);textSize=12f;gravity=Gravity.CENTER;setTextColor(ink)
+                    setCompoundDrawables(null,icon(rows[i].second,accent,21),null,null)
+                    compoundDrawablePadding=dp(5);background=touch(tint,14);minHeight=dp(64)
+                    setOnClickListener{performHapticFeedback(3);leave(i)}
+                },LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(2),dp(5),dp(2),dp(8))})
+            }
+            list.addView(quick)
+        }
+        val order=if(title=="Reader")listOf(18,19,6,2,7,11,12,20,13,21,14,0,1,8,9,10,5,16) else rows.indices.toList()
+        for(i in order){
+            val (label,glyph)=rows[i]
             val warning = glyph==Glyph.CLEAR || glyph==Glyph.CLOSE
             if(i>0 && glyph in setOf(Glyph.PAGES,Glyph.SLEEP,Glyph.CLOSE)){
                 list.addView(View(ctx).apply {setBackgroundColor(border)},LinearLayout.LayoutParams(-1,dp(1)).apply {
@@ -153,7 +181,7 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
                 minHeight = dp(48)
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true
-                setOnClickListener {performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);dialog.dismiss();chosen(i)}
+                setOnClickListener {performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);leave(i)}
             })
         }
         body.addView(ScrollView(ctx).apply {addView(list)}, LinearLayout.LayoutParams(-1,-2))
@@ -166,13 +194,13 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
         if(ctx is PrivateReader)dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         dialog.show()
         body.translationY=dp(22).toFloat();body.alpha=.2f
-        body.animate().translationY(0f).alpha(1f).setDuration(180).start()
+        body.animate().translationY(0f).alpha(1f).setDuration(200).start()
         var down=0f
         headings.setOnTouchListener { _,e ->
             when(e.actionMasked){
                 MotionEvent.ACTION_DOWN -> down=e.rawY
                 MotionEvent.ACTION_MOVE -> body.translationY=maxOf(0f,e.rawY-down)
-                else -> if(body.translationY>dp(52))dialog.dismiss() else body.animate().translationY(0f).setDuration(130).start()
+                else -> if(body.translationY>dp(52))leave(-1) else body.animate().translationY(0f).setDuration(130).start()
             };true
         }
         dialog.window?.apply {
@@ -186,6 +214,7 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
 internal object InkFonts {
     private val fonts=mutableMapOf<String,Typeface>()
     private fun font(ctx:Context,n:String)=fonts.getOrPut(n){Typeface.createFromAsset(ctx.assets,"type/"+n+".ttf")}
+    fun meta(ctx:Context)=font(ctx,"ibmplexmono")
     fun ui(ctx:Context)=font(ctx,"inter")
     fun heading(ctx:Context)=font(ctx,"newsreader")
 }

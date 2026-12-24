@@ -1,7 +1,7 @@
 // The original worker is loaded as built and continues to handle v16 messages.
 importScripts('background.js','storage-policy.js');
 inkPolicy.install(MangaCore,'manga-pro-v15');
-importScripts('../shield/worker.js');
+importScripts('../shield/worker.js','../browser.js');
 try { importScripts('storage17.js'); }
 catch(e){ console.error('v17 unavailable',e); }
 
@@ -160,6 +160,20 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     return true;
   }
   // Content scripts have no direct access to local storage.
+  if(m.action==='inkDock'&&sender.tab){
+    if(sender.tab.incognito||!/^https?:/.test(sender.url||'')){reply({});return}
+    (async()=>{
+      const host=new URL(sender.url).hostname;
+      const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(host));
+      const key='dock-'+Array.from(new Uint8Array(bytes).slice(0,16)).join('.');
+      const {inkDocks={}}=await chrome.storage.local.get('inkDocks');
+      if(['left','right'].includes(m.edge)&&Number.isFinite(m.y)){
+        delete inkDocks[key];inkDocks[key]={edge:m.edge,y:Math.max(0,Math.min(1,m.y))};
+        await chrome.storage.local.set({inkDocks:Object.fromEntries(Object.entries(inkDocks).slice(-100))});
+      }
+      return inkDocks[key]||{};
+    })().then(reply,()=>reply({}));return true;
+  }
   if(m.action==='readInkTheme'&&sender.tab){
     chrome.storage.local.get(['mpInkTheme','mpInkMotion',...inkLookKeys]).then(reply,()=>reply({}));
     return true;

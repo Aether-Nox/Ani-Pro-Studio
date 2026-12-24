@@ -1,0 +1,5 @@
+Settings, Russian selection, streaming subtitles and Stop passed.
+Native timed captions and track restoration passed.
+6 s audio prepared in 3.32 s. Restored tone 440 Hz
+Silent 2x look-ahead, cue timing, seek and cleanup passed.
+Real Web Audio graph and 16 kHz audio worklet passed with synthetic audio.

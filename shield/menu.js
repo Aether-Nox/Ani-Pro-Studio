@@ -33,6 +33,7 @@
     panel.dataset.enabled = on && !paused ? 'true' : 'false';
     info.textContent = on ? (paused ? 'Paused on ' + host : label) : 'Ad protection';
     const d=state.dashboard||{};
+    if(control&&on&&!paused&&Number.isFinite(d.matches))control.textContent+='  ·  '+d.matches+' matches';
     panel.querySelector('#shield-details').hidden=!on||!!paused;
     panel.querySelector('#shield-stats').textContent=(mode==='fortress'? (d.compatible?'Pro compatibility on this site. ':'Strict navigation · '+(state.braveHosts||0).toLocaleString()+' Brave domains. '):'')+
       (d.popups==null?'Open the menu on a web page for details.':d.popups+' popups · '+d.overlays+' overlays · '+d.redirects+' redirects · '+d.recovered+' recoveries on this page')+

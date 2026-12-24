@@ -26,13 +26,39 @@ var InkLibrary=(()=>{
     return value;
   }
   const privateWindow=chrome.extension?.inIncognitoContext===true;
-  async function run(task){
+  async function removeWhere(db,range,match){
+    const key=await secret(db);
+    let after;
+    for(;;){
+      const rows=[];
+      await tx(db,'visits',s=>{
+        const req=s.openCursor(after?IDBKeyRange.lowerBound(after,true):null);
+        req.onsuccess=()=>{const c=req.result;if(c){rows.push(c.value);if(rows.length<48)c.continue()}};
+      });
+      const remove=[];
+      for(const v of rows){
+        after=v.id;if(!range.includes(v.time))continue;
+        try{
+          const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:v.iv},key,v.data);
+          const host=new URL(JSON.parse(new TextDecoder().decode(raw)).url).hostname;
+          if(match(host))remove.push(v.id);
+        }catch{/* Keep unreadable records when applying host-specific filters. */}
+      }
+      if(remove.length)await tx(db,'visits',s=>{for(const id of remove)s.delete(id)});
+      if(rows.length<48)break;
+    }
+  }
+  async function run(task,exit=false){
     if(privateWindow)return;
     return navigator.locks.request('ink-browser',async()=>{
       const db=await database();
       try{
-        const {inkDays=30}=await chrome.storage.local.get('inkDays');
-        await tx(db,'visits',s=>{const r=s.index('time').openCursor(IDBKeyRange.upperBound(Date.now()-inkDays*86400000));r.onsuccess=()=>{const c=r.result;if(c){c.delete();c.continue()}}});
+        const {inkDays=30,inkProtected=''}=await chrome.storage.local.get(['inkDays','inkProtected']);
+        const keep=inkProtected.toLowerCase().split(/[\s,]+/).filter(Boolean);
+        const limit=Date.now()-(exit?0:inkDays*86400000);
+        if(keep.length)await removeWhere(db,IDBKeyRange.upperBound(limit),h=>!keep.some(k=>h===k||h.endsWith('.'+k)));
+        else
+        await tx(db,'visits',s=>{const r=s.index('time').openCursor(IDBKeyRange.upperBound(limit));r.onsuccess=()=>{const c=r.result;if(c){c.delete();c.continue()}}});
         return await task(db);
       }finally{db.close()}
     });
@@ -53,12 +79,39 @@ var InkLibrary=(()=>{
       await tx(db,'visits',s=>s.add({time:Date.now(),iv,data}));
     });
   }
+  if(typeof document==='undefined'){
+    chrome.runtime.onStartup.addListener(()=>chrome.storage.local.get('inkExit').then(p=>p.inkExit&&run(()=>{},true)).catch(()=>{}));
+    return {};
+  }
   if(!document.querySelector('.room'))return {remember};
   const $=id=>document.getElementById(id),msg=t=>$('notice').textContent=t;
+  // Keep the short-lived index local to the library page, keyed only by visit ID.
+  const indexed=new Set(),terms=new Map();
+  const salt=crypto.getRandomValues(new Uint32Array(1))[0];
+  function grams(text){
+    const out=new Set();
+    for(let i=0;i+2<text.length;i++){
+      let h=salt;
+      for(let n=i;n<i+3;n++)h=Math.imul(h^text.charCodeAt(n),16777619);
+      out.add((h>>>16)^(h&65535));
+    }
+    return out;
+  }
+  function index(id,s){
+    if(indexed.has(id)||indexed.size>=512||s.length>130)return;
+    indexed.add(id);
+    for(const g of grams(s)){
+      if(!terms.has(g))terms.set(g,new Set());
+      terms.get(g).add(id);
+    }
+  }
+  function release(){indexed.clear();terms.clear()}
+  window.addEventListener('pagehide',release);
   let page=0,rev=0;
-  const selected=new Set();
+  const selected=new Map();
   async function draw(){
     const id=++rev,query=$('search').value.trim().toLowerCase();
+    const required=[...grams(query.slice(0,130))];
     const list=$('entries');list.replaceChildren();$('next').disabled=$('prev').disabled=true;
     if(privateWindow){msg('Your regular library is hidden in private windows.');return}
     await run(async db=>{
@@ -70,18 +123,21 @@ var InkLibrary=(()=>{
         if(!batch.length)break;
         for(const v of batch){
           end=v.id;
+          if(indexed.has(v.id)&&required.some(g=>!terms.get(g)?.has(v.id)))continue;
           let item;
           try {
             item=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:v.iv},key,v.data)));
             if(!/^https?:$/.test(new URL(item.url).protocol))throw Error();
           } catch { msg('Some unreadable visits were skipped.'); continue; }
           if(id!==rev)return;
-          if(!(item.title+' '+item.url).toLowerCase().includes(query)||hits++<page*25)continue;
+          const haystack=(item.title+' '+item.url).toLowerCase();
+          index(v.id,haystack);
+          if(!haystack.includes(query)||hits++<page*25)continue;
           if(hits>page*25+25)break;
           const date=new Date(v.time).toLocaleDateString(undefined,{dateStyle:'medium'});
           if(day!==date){day=date;const h=document.createElement('h2');h.textContent=day;list.append(h)}
           const row=document.createElement('label'),mark=document.createElement('input'),a=document.createElement('a');
-          mark.type='checkbox';mark.checked=selected.has(v.id);mark.onchange=()=>mark.checked?selected.add(v.id):selected.delete(v.id);
+          mark.type='checkbox';mark.checked=selected.has(v.id);mark.onchange=()=>mark.checked?selected.set(v.id,new URL(item.url).hostname):selected.delete(v.id);
           a.href=item.url;if(item.scroll>0)a.dataset.y=item.scroll;a.target='_blank';a.rel='noopener noreferrer';a.textContent=item.title+' · '+new URL(item.url).host;
           row.append(mark,a);list.append(row);
         }
@@ -112,14 +168,42 @@ var InkLibrary=(()=>{
     const timer=setTimeout(done,20000);
     chrome.tabs.onUpdated.addListener(check);
   });
+  $('removeSites').onclick=async()=>{
+    const hosts=new Set(selected.values());
+    if(!hosts.size||!confirm('Delete all saved visits to '+[...hosts].join(', ')+'?'))return;
+    await run(db=>removeWhere(db,IDBKeyRange.lowerBound(0),h=>hosts.has(h)));
+    selected.clear();release();page=0;draw();
+  };
+  $('clearReader').onclick=async()=>{
+    const names=[];
+    for(const [id,list] of Object.entries({panels:['cache'],subs:['captions'],points:['checkpoints','resume'],library:['library']})){
+      if($(id).checked)names.push(...list);
+    }
+    if(!names.length||!confirm('Permanently clear '+names.join(', ')+' across all versions?'))return;
+    try{
+      for(const {name} of await indexedDB.databases()){
+        if(!['manga-pro-v15','manga-pro-v17','manga-pro-v18'].includes(name))continue;
+        const db=await new Promise((ok,bad)=>{const q=indexedDB.open(name);q.onupgradeneeded=()=>q.transaction.abort();q.onsuccess=()=>ok(q.result);q.onerror=()=>bad(q.error)});
+        try{
+          const stores=names.filter(n=>db.objectStoreNames.contains(n));
+          if(stores.length)await new Promise((ok,bad)=>{
+            const t=db.transaction(stores,'readwrite');t.oncomplete=ok;t.onabort=()=>bad(t.error);
+            for(const n of stores)t.objectStore(n).clear();
+          });
+        }finally{db.close()}
+      }
+      const channel=new BroadcastChannel('mp-storage-invalidation');channel.postMessage('changed');channel.close();
+      msg('Selected reader data cleared. Encrypted archives remain in Storage.');
+    }catch{msg('Some stores could not be cleared. Close other readers and retry.')}
+  };
   $('remove').onclick=async()=>{
     if(!selected.size||!confirm('Delete '+selected.size+' selected visits?'))return;
-    await run(db=>tx(db,'visits',s=>{for(const id of selected)s.delete(id)}));selected.clear();page=0;draw();
+    await run(db=>tx(db,'visits',s=>{for(const id of selected.keys())s.delete(id)}));selected.clear();release();page=0;draw();
   };
   for(const [i,name] of ['recent','privacy','design'].entries())$(name).onclick=()=>{
     for(const [j,pane] of ['historyPane','dataPane','appearancePane'].entries())$(pane).hidden=i!==j;
     for(const n of ['recent','privacy','design'])$(n).setAttribute('aria-pressed',String(n===name));
-    msg('');if(!i)draw();
+    msg('');if(!i)draw();else{rev++;release()}
   };
   $('private').onclick=()=>chrome.windows.create({incognito:true}).catch(()=>msg('Private browsing is unavailable.'));
   $('clear').onclick=async()=>{
@@ -130,20 +214,24 @@ var InkLibrary=(()=>{
       if(!/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(host))return msg('Enter a hostname without paths.');
       opts.origins=['https://'+host,'http://'+host];
     }
-    const browser=data.cookies||data.cache;
+    const from=$('from').value,until=$('until').value;
+    if((from||until)&&(!from||!until||from>until))return msg('Choose a valid start and end date.');
+    const range=from?IDBKeyRange.bound(new Date(from+'T00:00:00').getTime(),new Date(until+'T23:59:59.999').getTime()):IDBKeyRange.lowerBound(since);
+    if($('siteStore').checked)Object.assign(data,{indexedDB:true,localStorage:true,serviceWorkers:true,cacheStorage:true});
+    const browser=data.cookies||data.cache||data.indexedDB;
     if(!browser&&!$('visits').checked)return msg('Select data to remove.');
-    const target=browser?('Browser '+[data.cookies?'cookies':'',data.cache?'cache':''].filter(Boolean).join(' and ')+' for '+(host||'ALL sites')+'. '):'';
-    if(!confirm(target+($('visits').checked?'Manga Pro history across all sites. ':'')+$('time').selectedOptions[0].text+'. Continue?'))return;
+    const target=browser?('Browser '+[data.cookies?'cookies':'',data.cache?'cache':'',data.indexedDB?'site storage':''].filter(Boolean).join(' and ')+' for '+(host||'ALL sites')+'. '):'';
+    if(!confirm(target+($('visits').checked?'Manga Pro history across all sites '+(from?from+' to '+until:'')+'. ':'')+$('time').selectedOptions[0].text+'. Continue?'))return;
     try{
       if(browser){
         if(!await chrome.permissions.request({permissions:['browsingData']}))return msg('Permission was declined.');
         await chrome.browsingData.remove(opts,data);
       }
-      if($('visits').checked)await run(db=>tx(db,'visits',s=>{const r=s.index('time').openCursor(IDBKeyRange.lowerBound(since));r.onsuccess=()=>{const c=r.result;if(c){c.delete();c.continue()}}}));
-      selected.clear();page=0;msg('Clear request completed.');
+      if($('visits').checked)await run(db=>tx(db,'visits',s=>{const r=s.index('time').openCursor(range);r.onsuccess=()=>{const c=r.result;if(c){c.delete();c.continue()}}}));
+      selected.clear();release();page=0;msg('Clear request completed.');
     }catch{msg('Some items could not be cleared. Check permissions.')}
   };
-  for(const [id,key] of Object.entries({record:'inkRecord',exclude:'inkExclude',days:'inkDays',motion:'mpInkMotion',quiet:'mpInkQuiet'})){
+  for(const [id,key] of Object.entries({protected:'inkProtected',forgetExit:'inkExit',record:'inkRecord',exclude:'inkExclude',days:'inkDays',motion:'mpInkMotion',quiet:'mpInkQuiet'})){
     const el=$(id),check=el.type==='checkbox';
     chrome.storage.local.get(key).then(o=>{if(check)el.checked=id==='motion'?o[key]==='reduced':!!o[key];else if(o[key]!=null)el.value=o[key]});
     if(id==='motion'){const apply=()=>document.body.toggleAttribute('data-reduced',el.checked);chrome.storage.local.get(key).then(apply);el.addEventListener('change',apply)}

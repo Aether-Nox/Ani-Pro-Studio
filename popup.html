@@ -8,6 +8,9 @@
     <div class="workspace" role="group" aria-label="Workspace">
       <button data-work="comics">Comics</button><button data-work="subtitles">Subtitles</button>
     </div>
+    <div id="book-meta" hidden><strong id="book-name"></strong><span id="book-chapter"></span></div>
+    <div id="direct" hidden><select id="quick-lang" aria-label="Translation language"><option value="">Reader language</option></select>
+    <button id="chapter-go" disabled>Translate chapter</button><button id="area-go" disabled>Visible area</button></div>
     <button id="launch-now" disabled>Open reader</button><button id="engine-options" aria-expanded="false">Change engine</button><div class="engine-label"><b>Translation engine</b><span id="ink-active"></span></div>
     <div id="family" role="group" aria-label="Translation engine">
       <button data-family="mana" aria-pressed="true">MANA</button><button data-family="arc" aria-pressed="false">ARC 2.0</button><button data-family="arc3" aria-pressed="false">ARC 3.0</button>

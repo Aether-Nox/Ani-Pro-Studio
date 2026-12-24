@@ -5,6 +5,12 @@ body:is(.ink,.room,[data-ink-page]),body:is(.room,.ink,[data-ink-page]) :is(inpu
 body[data-ink-page] .i-hero h1,.ink .mast strong,.room h1,.room h2{font-family:NewsInk,Georgia,serif;letter-spacing:-.035em;font-weight:550}
 body[data-ink-page] .i-hero h1{font-size:clamp(30px,4vw,46px)}
 body[data-ink-page] .i-hero>span,.room small,.ink .ink-context{font-family:TypeInk,monospace;letter-spacing:.045em}
+.ink #book-meta:not([hidden]){display:flex;align-items:center;gap:10px;margin:12px 0;font-size:14px}
+.ink #book-name{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:1}
+.ink #book-chapter{font:12px TypeInk,monospace;color:var(--hot)}
+.ink #direct:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.ink #direct select{grid-column:1/-1;font:13px InterInk;padding:7px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit}
+.ink #direct button{min-height:36px;text-align:center;font:600 13px InterInk;justify-content:center;border:1px solid var(--line);border-radius:11px;color:inherit;background:transparent}
 .ink .mast strong{font-size:23px}
 .ink #ink-home:not(.show-engines) :is(#family,.engine-label,#arc-launch,#ink-engines),.ink #ink-home:not(.show-shield) #shield{display:none!important}
 .ink #launch-now{display:flex;align-items:center;justify-content:center;padding:0 14px;text-align:center;background:var(--hot);color:var(--on-red,#fff);font-size:15px;font-weight:620;width:100%;height:50px;letter-spacing:-.25px;border-radius:15px;margin:14px 0 4px}
@@ -28,7 +34,7 @@ body[data-ink-page] .i-hero>span,.room small,.ink .ink-context{font-family:TypeI
 .room[data-ink-scheme=dark]{color-scheme:dark;--paper:#101114;--tile:#1a1c21;--fg:#f5f3ef;--muted:#adb1bb;--line:#32363f;--brand:#ff9579;--on:#301717}
 .room[data-ink-scheme=light][data-ink-scene=forest]{--brand:#176c52;--paper:#eef5ee}
 .room[data-ink-scheme=light][data-ink-scene=sakura]{--brand:#9c2251;--paper:#fcf0f3}
-.room[data-ink-scheme=dark][data-ink-scene=midnight]{--paper:#0f1120;--tile:#191d31;--line:#353951;--brand:#ccbeff}
+.room[data-ink-scheme=dark][data-ink-scene=midnight]{--paper:#000000;--tile:#191d31;--line:#353951;--brand:#ccbeff}
 .room[data-ink-scene=mono]{--brand:var(--fg);--on:var(--paper)}
 .room main{max-width:760px;margin:auto;padding:0 clamp(14px,5vw,66px) 72px}
 .room header,.room nav,.room .row,.room #themes{display:flex;gap:9px;align-items:center;flex-wrap:wrap}

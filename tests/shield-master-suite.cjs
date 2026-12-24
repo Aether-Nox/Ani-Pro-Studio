@@ -904,19 +904,19 @@ async function runAndroidStaticAudit(report, env, opts) {
   await report.runTest({
     suite: 'Android-Static',
     category: 'Permissions & Manifest',
-    name: 'AndroidManifest.xml requests ONLY android.permission.INTERNET with allowBackup=false and cleartext disabled',
+    name: 'AndroidManifest.xml requests only INTERNET and USE_BIOMETRIC with allowBackup=false and cleartext disabled',
     severity: 'CRITICAL',
     remediation: 'Remove extra permissions, services, receivers, or cleartext traffic flags in AndroidManifest.xml.'
   }, () => {
     const xml = readText('android-app/app/src/main/AndroidManifest.xml');
     const perms = [...xml.matchAll(/uses-permission\s+android:name="([^"]+)"/g)].map(m => m[1]);
-    Assert.deepEqual(perms, ['android.permission.INTERNET'], 'APK must only request INTERNET permission');
+    Assert.deepEqual(perms, ['android.permission.INTERNET','android.permission.USE_BIOMETRIC'], 'Unexpected Android browser permissions');
     Assert.match(xml, /android:allowBackup="false"/, 'allowBackup must be false');
     Assert.match(xml, /android:usesCleartextTraffic="false"/, 'usesCleartextTraffic must be false');
     Assert.notMatch(xml, /<service\b|<receiver\b|<provider\b/i, 'Manifest must not declare background services, receivers, or exported providers');
     Assert.notMatch(xml, /RECEIVE_BOOT_COMPLETED|REQUEST_INSTALL_PACKAGES|SYSTEM_ALERT_WINDOW|BIND_ACCESSIBILITY_SERVICE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|CAMERA|RECORD_AUDIO|ACCESS_FINE_LOCATION/i,
       'Forbidden dangerous permission found');
-    return 'INTERNET-only · allowBackup=false · usesCleartextTraffic=false · 0 background components';
+    return 'INTERNET + USE_BIOMETRIC · allowBackup=false · usesCleartextTraffic=false · 0 background components';
   });
 
   await report.runTest({
@@ -1061,7 +1061,7 @@ async function runAndroidStaticAudit(report, env, opts) {
   await report.runTest({
     suite: 'Android-Static',
     category: 'Signed APK Integrity',
-    name: 'Signed APK matches SHA-256, contains exact asset parity, valid signature & INTERNET-only manifest',
+    name: 'Signed APK matches SHA-256, contains exact asset parity, valid signature & INTERNET + USE_BIOMETRIC manifest',
     severity: 'CRITICAL',
     remediation: 'Rebuild signed APK via ./scripts/package-android.ps1 so APK assets match current shield/*.js.'
   }, async () => {
@@ -1135,11 +1135,11 @@ async function runAndroidStaticAudit(report, env, opts) {
         const apkPerms = r.stdout.trim().split(/\r?\n/).filter(Boolean);
         Assert.ok(apkPerms.includes('android.permission.INTERNET'), 'APK manifest missing INTERNET');
         const unexpected = apkPerms.filter(p =>
-          p !== 'android.permission.INTERNET' &&
+          p !== 'android.permission.INTERNET' && p !== 'android.permission.USE_BIOMETRIC' &&
           p !== 'com.mangapro.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
         );
         Assert.equal(unexpected.length, 0, `Unexpected compiled APK permissions: ${unexpected.join(', ')}`);
-        permInfo = `compiled perms=${apkPerms.length} (INTERNET-only)`;
+        permInfo = `compiled perms=${apkPerms.length} (INTERNET + USE_BIOMETRIC)`;
       }
     }
 
