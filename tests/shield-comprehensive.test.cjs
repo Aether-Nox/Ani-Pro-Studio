@@ -176,7 +176,7 @@ test('Shield worker: Standard mode loads dynamic rules, bait redirects, pause/re
   assert.equal(h.registeredScripts.size, 0);
 });
 
-test('Shield worker: Pro mode activates all 4 static rulesets, shared dynamic rules, 4 scripts & cosmetics', async () => {
+test('Shield worker: Pro mode activates all 4 static rulesets, shared dynamic rules, 6 scripts & cosmetics', async () => {
   assert.ok(fs.existsSync(path.join(ROOT, 'shield/pro/meta.json')), 'Run npm run compile:shield first');
   const h = createWorkerHarness();
 
@@ -208,7 +208,8 @@ test('Shield worker: Pro mode activates all 4 static rulesets, shared dynamic ru
   assert.equal(back.state.mode, 'standard');
   assert.equal(h.enabledRulesets.size, 0);
   assert.ok(h.dynamicRules.size > 150);
-  assert.equal(h.registeredScripts.size, 2);
+  assert.deepEqual([...h.registeredScripts.keys()].sort(),
+    ['ink-main-shield','ink-page-shield','ink-player-bridge','ink-player-shield']);
 
   // Permission revocation automatically disables shield
   h.setPermission(false);

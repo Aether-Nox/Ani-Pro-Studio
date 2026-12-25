@@ -351,6 +351,9 @@ internal class BottomTabStrip(
             }
 
             if(t.faviconHost==null || t.host!=t.faviconHost || (source!=null&&t!==source))continue
+            // WebView may hand out a new Bitmap wrapper for the same favicon.
+            // Only a new icon callback or a missing cache entry needs scaling.
+            if (source == null && existing != null && existing.host == t.host && !existing.bitmap.isRecycled) continue
             val raw = (if(source===t)icon else runCatching { t.webView?.favicon }.getOrNull())
                 ?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 } ?: continue
             val key = faviconSourceKey(raw)

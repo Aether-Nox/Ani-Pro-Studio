@@ -43,9 +43,14 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'ink-player-'));
     return r.continue();
   });
   p.on("framenavigated",f=>console.log("location",f.url().split(/[?#]/)[0].slice(0,115)));p.on('response',r=>{if(r.request().isNavigationRequest()||r.status()>=400&&r.request().resourceType()==='xhr')console.log(r.status(),r.url().split(/[?#]/)[0].slice(0,110))}); const res=await p.goto(new URL(process.env.WATCH_PATH||'/','https://anikototv.bz/').href,{waitUntil:'domcontentloaded',timeout:30000});
+  if(process.env.CLICK_EPISODE){
+    const episodes=p.locator('a[href*="/watch/"]');
+    const episode=episodes.filter({visible:true}).first();
+    if(await episode.count())await episode.click({timeout:8000});
+  }
   await p.waitForTimeout(4500);
   console.log(mode,res.status(),await p.title(),'extra pages',extras);
-  console.log(await p.evaluate(()=>[...new Set([...document.links].filter(l=>l.origin===location.origin).map(l=>l.pathname+l.search.slice(0,32)))].slice(0,13)));
+  console.log(await p.evaluate(()=>[...new Set([...document.links].filter(l=>l.origin===location.origin).map(l=>l.pathname))].slice(0,13)));
   for(const f of p.frames())console.log(new URL(f.url()).hostname,await f.evaluate(()=>({marker:window.__mpPlayerShield,video:document.querySelectorAll('video').length,players:[...document.querySelectorAll('[id*=player],[class*=player], [class*=server]')].map(x=>x.id||x.className).slice(0,8),ads:[...document.querySelectorAll('[class*="advert"],[class*="ad-"],[id*="ad-"],[class*="popup"]')].filter(x=>x.offsetWidth).map(x=>x.id||x.className).slice(0,8)})).catch(()=>null));
  }finally{await ctx?.close();fs.rmSync(root,{recursive:true,force:true})}
 })().catch(e=>{console.error(e.message.slice(0,160));process.exitCode=1});

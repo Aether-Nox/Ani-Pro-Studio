@@ -23,20 +23,6 @@
     "http://*/*",
     "https://*/*"
   ],
-  "content_scripts": [
-    {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["shield/player-shield.js"],
-      "run_at": "document_start", "world": "MAIN", "all_frames": true,
-      "match_about_blank": true, "match_origin_as_fallback": true
-    },
-    {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["shield/player-bridge.js"],
-      "run_at": "document_start", "world": "ISOLATED", "all_frames": true,
-      "match_about_blank": true, "match_origin_as_fallback": true
-    }
-  ],
   "background": {
     "service_worker": "dist/tri.js"
   },

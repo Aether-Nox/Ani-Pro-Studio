@@ -6,6 +6,10 @@ const media='#EXTM3U\n#EXTINF:3,\nfirst.ts\n#EXT-X-CUE-OUT:8\n#EXTINF:8,\ncommer
 let adHits=0;
 const server=http.createServer((req,res)=>{
   res.setHeader('Content-Type','text/html; charset=utf-8');
+  if(req.url==='/playlist-test'){
+    res.setHeader('Content-Type','application/vnd.apple.mpegurl');
+    let body='';req.on('data',buf=>body+=buf);req.on('end',()=>res.end(body));return;
+  }
   if(req.url.includes('.m3u8')){
     res.setHeader('Content-Type','application/vnd.apple.mpegurl');
     return res.end(req.url.includes('ordinary')?media.replaceAll('proxy.cdn.yandex.net','media.example').replaceAll('CUE-','OTHER-'):media);
@@ -86,6 +90,53 @@ const server=http.createServer((req,res)=>{
     await p.waitForTimeout(200);
     assert.ok(f.url().endsWith('/embed'));
   }
+  const imaCheck=await f.evaluate(async()=>{
+    const sdk=document.createElement('script');
+    const loaded=new Promise((resolve,reject)=>{sdk.onload=resolve;sdk.onerror=()=>reject(Error('IMA substitution failed'))});
+    sdk.src='https://imasdk.googleapis.com/js/sdkloader/ima3.js';
+    document.head.append(sdk);await loaded;
+    if(!window.google?.ima?.__mpStub)return 'missing';
+    const ima=window.google.ima;
+    return new Promise(resolve=>{
+      const loader=new ima.AdsLoader(new ima.AdDisplayContainer(document.body));
+      loader.addEventListener(ima.AdErrorEvent.Type.AD_ERROR,ev=>{resolve([ev.getError().getVastErrorCode(),ev.getUserRequestContext()]);loader.destroy()});
+      loader.requestAds(new ima.AdsRequest(),'test');
+      setTimeout(()=>resolve('timeout'),1500);
+    });
+  });
+  assert.deepEqual(imaCheck,[303,'test']);
+  console.log('PASS real IMA script substitution and asynchronous empty-ad fallback');
+  const playback=await f.evaluate(async()=>{
+    const v=document.querySelector('video'),holder=document.createElement('div');
+    v.parentNode.insertBefore(holder,v);holder.append(v);
+    v.muted=false;
+    const wait=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    await v.play();holder.className='ad-showing';await wait();const ad=v.muted;
+    holder.className='';await wait();const restored=!v.muted;
+    v.muted=true;holder.className='ad-showing';await wait();holder.className='';await wait();
+    v.pause();return [ad,restored,v.muted];
+  });
+  assert.deepEqual(playback,[true,true,true]);
+  const xhrState=await f.evaluate(async()=>{
+    const x=new XMLHttpRequest();let loads=0,aborts=0;
+    x.onload=()=>loads++;x.onabort=()=>aborts++;
+    x.open('GET','/vast.xml');x.send();x.abort();
+    x.open('GET','/vast.xml');x.responseType='arraybuffer';x.send();
+    await Promise.resolve();
+    return [loads,aborts,x.status,new TextDecoder().decode(x.response)];
+  });
+  assert.deepEqual(xhrState,[1,1,200,fs.readFileSync('shield/stubs/vast.xml','utf8')]);
+  const check=body=>f.evaluate(async body=>(await fetch('/playlist-test',{method:'POST',body})).text(),body);
+  const first='#EXTM3U\n#EXTINF:5,\na.ts\n',cut='#EXT-X-DISCONTINUITY\n';
+  const last='#EXTINF:4,\nb.ts\n#EXT-X-ENDLIST\n';
+  const dated='#EXT-X-DATERANGE:ID="a",CLASS="com.apple.hls.interstitial",X-ASSET-URI="ad.m3u8"\n';
+  assert.equal(await check(first+dated+last),first+last);
+  for(const input of [first+'#EXT-X-CUE-OUT:5\n'+last, first+cut+'#EXTINF:5,\nhttps://other.test/promo/content.ts\n'+cut+last,first+'#EXT-X-KEY:METHOD=AES-128,URI="key"\n'+cut+'#EXTINF:5,\nhttps://proxy.cdn.yandex.net/ad.ts\n'+cut+last]){
+    assert.equal(await check(input),input);
+  }
+  const tail=await check(first+cut+'#EXTINF:1,\nhttps://proxy.cdn.yandex.net/ad.ts\n#EXT-X-ENDLIST\n');
+  assert.match(tail,/ENDLIST/);assert.doesNotMatch(tail,/ad\.ts/);
+  console.log('PASS audio restoration, typed XHR, abort/reuse, external interstitial, tail retention, protected and ambiguous playlist pass-through');
   const values=await f.evaluate(async()=>{
     const xhr=u=>new Promise((resolve,reject)=>{const x=new XMLHttpRequest();x.open('GET',u);x.onload=()=>resolve([x.status,x.responseText,x.response]);x.onerror=reject;x.send()});
     const r=await fetch('/vast.xml');
@@ -104,6 +155,13 @@ const server=http.createServer((req,res)=>{
   assert.equal(await f.evaluate(async()=>await(await fetch('/vast.xml')).text()),'not stubbed');
   assert.ok(await f.locator('#adTest').isVisible());
   await p.click('#next');assert.equal(p.url(),base+'/next');
-  console.log('PASS Shield off, original player styles and network restored, top chapter link');
+  await p.reload();
+  const fresh=p.frames().find(frame=>frame.url().endsWith('/embed'));
+  assert.equal(await fresh.evaluate(()=>!!window.__mpPlayerShield),false);
+  assert.equal((await setting(true)).state.on,true);
+  await fresh.waitForFunction(()=>window.__mpPlayerShield===true);
+  assert.equal((await setting(false)).state.on,false);
+  await fresh.waitForFunction(()=>!window.__mpPlayerShield);
+  console.log('PASS Shield off, original player styles and network restored, top chapter link, disabled reload and live re-enable');
  }finally{await ctx?.close();server.closeAllConnections();server.close();fs.rmSync(root,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

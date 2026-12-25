@@ -605,12 +605,7 @@ async function runDesktopStaticAudit(report) {
     const mf = JSON.parse(readText('manifest.json'));
     report.artifacts.extensionVersion = mf.version;
     Assert.equal(mf.manifest_version, 3, 'Must be Manifest V3');
-    Assert.deepEqual(mf.content_scripts.map(s=>s.js),[['shield/player-shield.js'],['shield/player-bridge.js']]);
-    Assert.deepEqual(mf.content_scripts.map(s=>s.world),['MAIN','ISOLATED']);
-    for(const s of mf.content_scripts){
-      Assert.deepEqual(s.matches,['http://*/*','https://*/*']);
-      Assert.ok(s.all_frames && s.match_about_blank && s.match_origin_as_fallback && s.run_at==='document_start');
-    }
+    Assert.ok(!mf.content_scripts?.length, 'Shield must not inject when disabled');
 
     const allowedPerms = new Set([
       'activeTab', 'tabs', 'webNavigation', 'scripting', 'storage', 'tabCapture', 'offscreen',
@@ -639,10 +634,10 @@ async function runDesktopStaticAudit(report) {
     }
 
     const war = mf.web_accessible_resources.flatMap(e=>e.resources);
-    for(const stub of ['shield/stubs/noop.js','shield/stubs/vast.xml'])Assert.ok(war.includes(stub)&&fs.existsSync(path.join(ROOT,stub)));
+    for(const stub of ['shield/stubs/noop.js','shield/stubs/vast.xml','shield/stubs/ima3.js'])Assert.ok(war.includes(stub)&&fs.existsSync(path.join(ROOT,stub)));
     for (const item of war) {
       Assert.ok(
-        ['dist/pcm.js', 'dist/v17-pcm.js', 'shield/noop.js', 'shield/pro/redirects/*','shield/stubs/noop.js','shield/stubs/vast.xml'].includes(item),
+        ['dist/pcm.js', 'dist/v17-pcm.js', 'shield/noop.js', 'shield/pro/redirects/*','shield/stubs/noop.js','shield/stubs/vast.xml','shield/stubs/ima3.js'].includes(item),
         `Unexpected web_accessible_resource exposed to websites: ${item}`
       );
     }
@@ -1327,7 +1322,13 @@ async function runIsolatedUnitSuite(report) {
     Assert.equal(sStd.state.mode, 'standard');
     Assert.ok(h.dynamicRules.size > 150, 'Standard mode needs domain + bait + path dynamic rules');
     Assert.equal(h.enabledRulesets.size, 0);
-    Assert.deepEqual([...h.registeredScripts.keys()], ['ink-page-shield', 'ink-main-shield']);
+    Assert.deepEqual([...h.registeredScripts.keys()], ['ink-player-shield','ink-player-bridge','ink-page-shield','ink-main-shield']);
+    for(const [id,world,file] of [['ink-player-shield','MAIN','shield/player-shield.js'],['ink-player-bridge','ISOLATED','shield/player-bridge.js']]){
+      const spec=h.registeredScripts.get(id);
+      Assert.deepEqual([...spec.js],[file]);
+      Assert.deepEqual([...spec.matches],['http://*/*','https://*/*']);
+      Assert.ok(spec.world===world && spec.allFrames && spec.matchOriginAsFallback && spec.runAt==='document_start' && spec.persistAcrossSessions);
+    }
 
     // Pro
     const sPro = await h.sendPopup({ op: 'mode', mode: 'pro', enable: true });
@@ -1335,14 +1336,14 @@ async function runIsolatedUnitSuite(report) {
     Assert.equal(h.dynamicRules.size, 17, 'Pro uses 12 existing paths and five player rules');
     Assert.equal([...h.dynamicRules.values()].filter(r=>r.priority>=10002&&r.priority<=10004).length,5);
     Assert.equal(h.enabledRulesets.size, 4, 'Pro mode enables all 4 static rulesets');
-    Assert.equal(h.registeredScripts.size, 4);
+    Assert.equal(h.registeredScripts.size, 6);
 
     // Fortress
     const sFort = await h.sendPopup({ op: 'mode', mode: 'fortress', enable: true });
     Assert.equal(sFort.state.mode, 'fortress');
     Assert.equal(h.enabledRulesets.size, 4);
     Assert.ok(h.dynamicRules.size >= 20, `Expected Brave dynamic rule chunks, got ${h.dynamicRules.size}`);
-    Assert.equal(h.registeredScripts.size, 5);
+    Assert.equal(h.registeredScripts.size, 7);
     Assert.ok(h.registeredScripts.has('ink-fortress'));
 
     // Verify Fortress compatibility mode excludes host from both Brave dynamic rules & ink-fortress
@@ -1585,7 +1586,7 @@ async function runIsolatedUnitSuite(report) {
     h.registeredScripts.delete('ink-fortress');
     h.triggerInstalled();
     await new Promise(r => setTimeout(r, 80));
-    Assert.equal(h.registeredScripts.size, 5, 'reconcile(true) on install/update must restore all 5 Fortress scripts');
+    Assert.equal(h.registeredScripts.size, 7, 'reconcile(true) on install/update must restore all 7 Fortress scripts');
 
     return 'Startup & update reconciliation verified for Fortress dynamic rules and 5 content scripts';
   });
@@ -2254,7 +2255,7 @@ async function runDesktopBrowserSuite(report, plan, opts, browserLabel, executab
       Assert.equal(row.wallCleared, true, 'Anti-adblock wall removed, scroll unlocked, blur removed');
       Assert.equal(row.protectedUiIntact, true, 'Login dialog, consent, video, support iframe & HUD must remain visible');
 
-      // Support iframe must remain uninjected (allFrames: false)
+      // The top-level popup wrapper must stay out of support frames
       const helpFrame = page.frames().find(f => f.url().includes('help.test'));
       Assert.ok(helpFrame, 'Support iframe should be present');
       Assert.equal(await helpFrame.evaluate(() => Boolean(window.__inkMainShield)), false,

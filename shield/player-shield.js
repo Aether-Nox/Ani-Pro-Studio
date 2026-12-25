@@ -1,11 +1,11 @@
-// MAIN world. Registered dynamically on granted sites in MV3 (0ms startup race). Android supplies its own policy.
+// MAIN world. Registered dynamically on granted sites in MV3. Android supplies its own policy.
 (() => {
   'use strict';
   const vast = '<?xml version="1.0" encoding="UTF-8"?><VAST version="3.0"/>';
   const adHost = /(?:^|\.)(?:proxy\.cdn\.yandex\.net|an\.yandex\.ru|mc\.yandex\.ru|adfox\.(?:ru|net)|imasdk\.googleapis\.com|doubleclick\.net|googlesyndication\.com|popads\.net|adsterra\.com|popcash\.net|exoclick\.com|exosrv\.com|realsrv\.com|exdynsrv\.com|magsrv\.com|juicyads\.com|trafficjunky\.net|hilltopads\.net|clickadu\.com|propellerads\.com|monetag\.com|acscdn\.com|adsco\.re|adspyglass\.com|tsyndicate\.com|adtng\.com|onclkds\.com|profitablegatecpm\.com|highperformanceformat\.com|effectivegatecpm\.com|springserve\.com|spotxchange\.com|fwmrm\.net|innovid\.com|aniview\.com|vidazoo\.com|vidoomy\.com|connatix\.com|lkqd\.net|2mdn\.net|adsrvr\.org|pubmatic\.com|rubiconproject\.com|openx\.net|smartadserver\.com|mgid\.com)$/i;
   const tag = /(?:^|[/?&._=-])(?:vast\d*|vmap|adtag|adfox|preroll|midroll|postroll|vpaid|adbreak|adpod|adschedule|outstream|gampad|pubads|ima3|ssai|adunit)(?:$|[/?&._=-])/i;
   const adPath = /(?:^|\/)(?:ads?|adfox|adserver|pagead|popunder|adclick|clickunder|adredirect|adsterra|popads|preroll|midroll|postroll|vast|vpaid)(?:[./_-]|$)/i;
-  const segAdPath = /\/(?:ads?|adserver|adfox|preroll|midroll|postroll|promo|sponsor|vast|bumper|stitched)\//i;
+  const segAdPath = /\/(?:ads?|adserver|adfox|preroll|midroll|postroll|vast)\//i;
   const parse = value => {try{return new URL(value,document.baseURI)}catch{return null}};
 
   function classify(u) {
@@ -20,136 +20,62 @@
     return 'media';
   }
 
-  // Strip closed SSAI ad blocks (CUE-OUT/CUE-IN, SCTE-35/interstitial DATERANGE,
-  // and pre-roll/mid-roll/post-roll DISCONTINUITY ad spans) while preserving
-  // content #EXT-X-KEY / #EXT-X-MAP headers and avoiding master/LL-HLS/byte-range corruption.
+  // Only cut complete, unambiguous spans. DATERANGE may point to an external asset
+  // without replacing any following media. Keep unrelated segments and sequence metadata.
   function clean(text,base){
     if(typeof text!=='string'||text.length>1048576||!text.startsWith('#EXTM3U')||
-       !text.includes('#EXTINF:')||
-       !/#EXT-X-(?:CUE-OUT|DISCONTINUITY|DATERANGE)/.test(text)||
-       /^#EXT-X-(?:BYTERANGE|PART|SKIP|STREAM-INF|I-FRAMES-ONLY|GAP|PRELOAD-HINT)[:\r\n]/m.test(text))return text;
-    const nl=text.includes('\r\n')?'\r\n':'\n';
-    const lines=text.split(/\r?\n/);
-
-    // Pass 1: Determine majority content host and whether content uses encryption.
-    const hostCounts=new Map();
-    let encryptedCount=0, totalSegs=0, currentKey='';
+       !text.includes('#EXTINF:')||!/#EXT-X-(?:CUE-OUT|DISCONTINUITY|DATERANGE)/.test(text)||
+       /^#EXT-X-(?:KEY|MAP|BYTERANGE|PART|SKIP|STREAM-INF|I-FRAMES-ONLY|GAP|PRELOAD-HINT)[:\r\n]/m.test(text))return text;
+    const lines=text.split(/\r?\n/), groups=[[]];
+    let cue=false,removed=false,expectUri=false;
     for(const raw of lines){
-      const l=raw.trim();
-      if(l.startsWith('#EXT-X-KEY:')){currentKey=l;continue}
-      if(!l||l.startsWith('#'))continue;
-      totalSegs++;
-      if(currentKey&&!/METHOD=NONE/i.test(currentKey))encryptedCount++;
-      try{
-        const h=new URL(l,base).hostname.toLowerCase();
-        hostCounts.set(h,(hostCounts.get(h)||0)+1);
-      }catch{}
-    }
-    let mainHost='', maxHostCount=0;
-    for(const [h,c] of hostCounts)if(c>maxHostCount){maxHostCount=c;mainHost=h}
-    const contentEncrypted=totalSegs>0&&encryptedCount>totalSegs*0.5;
-
-    // Pass 2: Handle explicit #EXT-X-CUE-OUT ... #EXT-X-CUE-IN blocks first.
-    const cueOut=[];
-    let removed=false, activeKey='', activeMap='', needKeyRestore=false, needMapRestore=false;
-    for(let i=0;i<lines.length;i++){
-      const raw=lines[i], t=raw.trim();
-      if(t.startsWith('#EXT-X-KEY:'))activeKey=raw;
-      else if(t.startsWith('#EXT-X-MAP:'))activeMap=raw;
-      const cue=/^#EXT-X-CUE-OUT(?::|$)/.test(t);
-      const dateAd=/^#EXT-X-DATERANGE:.*(?:SCTE35-OUT|CLASS="com\.apple\.hls\.interstitial"|X-AD-)/i.test(t);
-      if(!cue&&!dateAd){
-        if(needKeyRestore&&t.startsWith('#EXTINF:')&&activeKey){cueOut.push(activeKey);needKeyRestore=false}
-        if(needMapRestore&&t.startsWith('#EXTINF:')&&activeMap){cueOut.push(activeMap);needMapRestore=false}
-        cueOut.push(raw);continue;
+      const line=raw.trim();
+      if(/^#EXT-X-CUE-OUT(?::|$)/.test(line)){
+        if(cue||expectUri)return text;
+        cue=true;removed=true;continue;
       }
-      const savedKey=activeKey, savedMap=activeMap;
-      let j=i+1, count=0, metadata=0, keyChanged=false, mapChanged=false;
-      for(;j<lines.length;j++){
-        const l=lines[j].trim();
-        if(cue?/^#EXT-X-CUE-IN(?::|$)/.test(l):/^#EXT-X-(?:CUE-IN|DISCONTINUITY)(?::|$)/.test(l))break;
-        if(/^#EXT-X-CUE-OUT(?::|$)/.test(l))return text;
-        if(l.startsWith('#EXT-X-KEY:'))keyChanged=true;
-        if(l.startsWith('#EXT-X-MAP:'))mapChanged=true;
-        if(l.startsWith('#EXTINF:'))metadata++;
-        if(!l||l.startsWith('#'))continue;
+      if(/^#EXT-X-CUE-IN(?::|$)/.test(line)){
+        if(!cue||expectUri)return text;
+        cue=false;continue;
+      }
+      if(line.startsWith('#EXTINF:')){
+        if(expectUri)return text;
+        expectUri=true;
+      }else if(line&&!line.startsWith('#')){
+        if(!expectUri)return text;
+        expectUri=false;
+      }
+      if(cue)continue;
+      if(line.startsWith('#EXT-X-DATERANGE:')&&/CLASS="com\.apple\.hls\.interstitial"/i.test(line)&&/X-ASSET-(?:LIST|URI)=/i.test(line)){
+        removed=true;continue;
+      }
+      if(line==='#EXT-X-DISCONTINUITY'){
+        if(expectUri)return text;
+        groups.push([]);
+      }else groups.at(-1).push(raw);
+    }
+    if(cue||expectUri)return text;
+    const output=[];
+    let kept=0;
+    for(const group of groups){
+      let count=0,bad=0;
+      for(const raw of group){
+        const line=raw.trim();
+        if(!line||line.startsWith('#'))continue;
         count++;
+        try{
+          const u=new URL(line,base);
+          if(adHost.test(u.hostname)||segAdPath.test(u.pathname))bad++;
+        }catch{return text}
       }
-      if(j===lines.length||!count||metadata!==count){cueOut.push(raw);continue}
-      activeKey=savedKey; activeMap=savedMap;
-      if(keyChanged)needKeyRestore=true;
-      if(mapChanged)needMapRestore=true;
-      i=j; removed=true;
-    }
-
-    // Pass 3: Split by #EXT-X-DISCONTINUITY to strip pre-roll, mid-roll, and post-roll ad spans.
-    const working=removed?cueOut:lines;
-    const discIdx=[];
-    for(let i=0;i<working.length;i++)if(working[i].trim()==='#EXT-X-DISCONTINUITY')discIdx.push(i);
-    if(!discIdx.length)return removed&&working.some(x=>x.startsWith('#EXTINF:'))?working.join(nl):text;
-
-    // Preserve playlist header lines before first #EXTINF / #EXT-X-DISCONTINUITY.
-    let firstBody=0;
-    while(firstBody<working.length&&!working[firstBody].trim().startsWith('#EXTINF:')&&working[firstBody].trim()!=='#EXT-X-DISCONTINUITY')firstBody++;
-    const header=working.slice(0,firstBody);
-    const spans=[];
-    let startIdx=firstBody;
-    for(const idx of discIdx){
-      spans.push({lines:working.slice(startIdx,idx), afterDisc:startIdx>firstBody});
-      startIdx=idx+1;
-    }
-    spans.push({lines:working.slice(startIdx), afterDisc:true});
-
-    function analyzeSpan(spanLines){
-      let count=0, metadata=0, bad=0, diffHost=0, dur=0, hasNoneKey=false, lastKey='', lastMap='';
-      for(const raw of spanLines){
-        const l=raw.trim();
-        if(l.startsWith('#EXT-X-KEY:')){lastKey=raw;if(/METHOD=NONE/i.test(l))hasNoneKey=true;continue}
-        if(l.startsWith('#EXT-X-MAP:')){lastMap=raw;continue}
-        if(l.startsWith('#EXTINF:')){
-          metadata++;
-          const d=parseFloat(l.slice(8));
-          if(Number.isFinite(d))dur+=d;
-          continue;
-        }
-        if(!l||l.startsWith('#'))continue;
-        count++;
-        let u; try{u=new URL(l,base)}catch{return {valid:false}}
-        const h=u.hostname.toLowerCase();
-        if(mainHost&&h!==mainHost)diffHost++;
-        if(adHost.test(h)||segAdPath.test(u.pathname))bad++;
+      if(groups.length>1&&count>0&&count===bad){
+        for(const raw of group)if(/^#(?:EXTM3U|EXT-X-(?:ENDLIST|TARGETDURATION|PLAYLIST-TYPE|MEDIA-SEQUENCE|DISCONTINUITY-SEQUENCE|VERSION|INDEPENDENT-SEGMENTS))\b/.test(raw))output.push(raw);
+        removed=true;continue;
       }
-      return {valid:count>0&&metadata===count,count,bad,diffHost,dur,hasNoneKey,lastKey,lastMap};
+      if(count&&kept++)output.push('#EXT-X-DISCONTINUITY');
+      for(const raw of group)output.push(raw);
     }
-
-    const out=[...header];
-    let lastContentKey='', lastContentMap='';
-    for(const h of header){
-      const t=h.trim();
-      if(t.startsWith('#EXT-X-KEY:'))lastContentKey=h;
-      else if(t.startsWith('#EXT-X-MAP:'))lastContentMap=h;
-    }
-    let keptSpans=0, droppedPrev=false;
-    for(let s=0;s<spans.length;s++){
-      const sp=spans[s], info=analyzeSpan(sp.lines);
-      const isEdge=s===0||s===spans.length-1;
-      const isAdSpan=info.valid&&(
-        info.bad===info.count ||
-        (!isEdge && info.dur>0 && info.dur<=90 && info.diffHost===info.count && (info.bad>0 || (contentEncrypted&&info.hasNoneKey)))
-      );
-      if(isAdSpan){removed=true;droppedPrev=true;continue}
-      if(keptSpans>0&&sp.afterDisc)out.push('#EXT-X-DISCONTINUITY');
-      if(droppedPrev){
-        if(lastContentKey&&!sp.lines.some(l=>l.trim().startsWith('#EXT-X-KEY:')))out.push(lastContentKey);
-        if(lastContentMap&&!sp.lines.some(l=>l.trim().startsWith('#EXT-X-MAP:')))out.push(lastContentMap);
-        droppedPrev=false;
-      }
-      if(info.lastKey)lastContentKey=info.lastKey;
-      if(info.lastMap)lastContentMap=info.lastMap;
-      out.push(...sp.lines);
-      keptSpans++;
-    }
-    return removed&&out.some(x=>x.startsWith('#EXTINF:'))?out.join(nl):text;
+    return removed&&kept?output.join(text.includes('\r\n')?'\r\n':'\n'):text;
   }
 
   let bindStopKey=null;
@@ -244,14 +170,16 @@
     function guard(event){
       const target=event.target;
       if(!target?.closest)return;
-      if(event.isTrusted&&isPlayerGesture(target,event))tappedUntil=performance.now()+900;
-      else if(event.isTrusted&&event.type==='click')tappedUntil=0;
+      if(event.isTrusted){
+        const hasStage=document.getElementsByTagName('video').length||document.getElementsByTagName('iframe').length;
+        tappedUntil=hasStage&&isPlayerGesture(target,event)?performance.now()+900:0;
+      }
       const a=target.closest('a[href]');
       if((unsafe(a)&&(!event.isTrusted||suspicious(a.href)||player()||isOverlayAnchor(a)))||hiddenAncestor(target)){
         event.preventDefault();event.stopImmediatePropagation();
       }
     }
-    for(const type of ['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click','auxclick']){
+    for(const type of ['pointerdown','click','auxclick']){
       addEventListener(type,guard,{capture:true,signal:abort.signal});
     }
 
@@ -313,8 +241,11 @@
         if(kind==='playlist'){
           playlists.set(this,{url:url.href});
         }else{
+          // Initialize the native request so responseType, timeout and reuse work normally.
+          // Never send this request through the network.
+          Reflect.apply(original,this,arguments);
           const [body,mime]=stub(kind);
-          stubbed.set(this,{kind,body,mime,url:url.href,readyState:1,status:0,statusText:'',aborted:false,done:false});
+          stubbed.set(this,{kind,body,mime,url:url.href,sync:rest[0]===false,readyState:1,status:0,statusText:'',aborted:false,done:false});
           return;
         }
       }
@@ -330,7 +261,18 @@
     });
     hook(proto,'abort',original=>function(){
       const st=stubbed.get(this);
-      if(st){st.aborted=true;st.readyState=0;return}
+      if(st){
+        if(st.aborted)return;
+        st.aborted=true;
+        if(st.sent&&!st.done){
+          st.readyState=4;
+          this.dispatchEvent(new Event('readystatechange'));
+          if(stubbed.get(this)===st)this.dispatchEvent(new ProgressEvent('abort'));
+          if(stubbed.get(this)===st)this.dispatchEvent(new ProgressEvent('loadend'));
+        }
+        st.readyState=0;st.status=0;st.done=false;
+        return;
+      }
       return Reflect.apply(original,this,arguments);
     });
     hook(proto,'getResponseHeader',original=>function(name){
@@ -346,13 +288,18 @@
     hook(proto,'send',original=>function(){
       const st=stubbed.get(this);
       if(!st)return Reflect.apply(original,this,arguments);
-      queueMicrotask(()=>{
-        if(st.aborted||abort.signal.aborted)return;
+      if(st.sent||st.aborted)throw new DOMException('Request is not open','InvalidStateError');
+      st.sent=true;
+      const finish=()=>{
+        if(stubbed.get(this)!==st||st.aborted||abort.signal.aborted)return;
         st.readyState=4;st.status=200;st.statusText='OK';st.done=true;
         try{this.dispatchEvent(new Event('readystatechange'))}catch{}
+        if(stubbed.get(this)!==st||st.aborted)return;
         try{this.dispatchEvent(new ProgressEvent('load',{lengthComputable:true,loaded:st.body.length,total:st.body.length}))}catch{}
+        if(stubbed.get(this)!==st||st.aborted)return;
         try{this.dispatchEvent(new ProgressEvent('loadend',{lengthComputable:true,loaded:st.body.length,total:st.body.length}))}catch{}
-      });
+      };
+      if(st.sync)finish();else queueMicrotask(finish);
     });
 
     const overrideGetter=(name,fn)=>{
@@ -376,7 +323,12 @@
       overrideGetter(name,function(orig){
         const st=stubbed.get(this);
         if(st){
-          if(!st.done)return '';
+          const type=this.responseType;
+          if(name==='responseText'&&type&&type!=='text')throw new DOMException('Not a text response','InvalidStateError');
+          if(!st.done)return type&&type!=='text'?null:'';
+          if(type==='json')return null;
+          if(type==='arraybuffer')return st.bytes??=new TextEncoder().encode(st.body).buffer;
+          if(type==='blob')return st.blob??=new Blob([st.body],{type:st.mime});
           if(name==='response'&&this.responseType==='document'&&st.kind==='xml'){
             return st.xml??=(new DOMParser().parseFromString(st.body,'application/xml'));
           }
@@ -414,19 +366,33 @@
     }
 
     // Safe inline video-ad auto-skipper: only acts when explicit player ad-state markers are set.
+    const adState=new Map();
+    const adClass='.ad-showing,.ad-interrupting,.vjs-ad-playing,.jw-flag-ads';
+    function restoreAudio(video,state){
+      if(state.changed&&video.muted)video.muted=false;
+      adState.delete(video);
+    }
     function skipInlineAd(){
-      const adPlayer=document.querySelector('.ad-showing,.ad-interrupting,.vjs-ad-playing,.jw-flag-ads');
-      if(!adPlayer)return;
-      const v=adPlayer.querySelector('video');
-      if(v&&!v.paused){
-        if(!v.muted)v.muted=true;
-        if(Number.isFinite(v.duration)&&v.duration>0&&v.currentTime<v.duration-0.25){
-          try{v.currentTime=v.duration}catch{}
-        }
+      for(const [v,state] of adState){
+        if(!v.isConnected||!v.closest(adClass)||v.currentSrc!==state.src)restoreAudio(v,state);
       }
-      const skipBtn=adPlayer.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button-modern,.jw-skip,.vjs-ad-skip-button');
-      if(skipBtn&&typeof skipBtn.click==='function'){
-        try{skipBtn.click()}catch{}
+      for(const container of document.querySelectorAll(adClass)){
+        // Only act on explicit skip controls. An ad class can linger on the content
+        // video, so seeking to its duration risks skipping a whole episode.
+        const v=container.querySelector('video');
+        if(!v||v.paused)continue;
+        let state=adState.get(v);
+        if(!state){
+          state={src:v.currentSrc,changed:!v.muted,clicked:null};
+          adState.set(v,state);
+          if(state.changed)v.muted=true;
+        }
+        const btn=container.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button-modern,.jw-skip,.vjs-ad-skip-button');
+        if(!btn||btn===state.clicked||btn.matches('a,[disabled],[aria-disabled=true]')||
+           btn.closest('a,form,[hidden],[aria-hidden=true]')||!btn.getClientRects().length||
+           getComputedStyle(btn).visibility!=='visible'||typeof btn.click!=='function')continue;
+        state.clicked=btn;
+        try{btn.click()}catch{}
       }
     }
 
@@ -507,7 +473,7 @@
     function queue(){if(!frame&&!document.hidden)frame=requestAnimationFrame(inspect)}
     const observer=new MutationObserver(records=>{
       if(frame||document.hidden)return;
-      if(!hidden.size&&!document.getElementsByTagName('video').length&&!document.getElementsByTagName('iframe').length)return;
+      if(!hidden.size&&!adState.size&&!document.getElementsByTagName('video').length&&!document.getElementsByTagName('iframe').length)return;
       for(const rec of records){
         if(rec.type==='attributes'){
           if(hidden.has(rec.target)&&rec.attributeName==='style'&&rec.target.style.display==='none')continue;
@@ -515,10 +481,10 @@
             if(['fixed','absolute'].includes(rec.target.style.position)&&adElement(rec.target))return queue();
             continue;
           }
-          if(rec.target.matches(stageSelector)||hidden.has(rec.target)||adElement(rec.target)||
+          if((adState.size&&rec.attributeName==='class')||rec.target.matches(stageSelector)||hidden.has(rec.target)||adElement(rec.target)||
              rec.target.matches?.('.ad-showing,.ad-interrupting,.vjs-ad-playing,.jw-flag-ads'))return queue();
         }else{
-          if(hidden.has(rec.target)||hidden.size&&rec.removedNodes.length)return queue();
+          if(hidden.has(rec.target)||(hidden.size||adState.size)&&rec.removedNodes.length)return queue();
           for(const n of rec.addedNodes)if(n.nodeType===1&&!n.matches('script,style,link,meta,source,track'))return queue();
         }
       }
@@ -542,11 +508,12 @@
       bindStopKey=null;
       abort.abort();observer.disconnect();cancelAnimationFrame(frame);
       for(const [el,old] of hidden)restore(el,old);
+      for(const [v,state] of adState)restoreAudio(v,state);
       hidden.clear();for(const f of undo.reverse())f();
       delete window.__mpPlayerShield;
     }
     bindStopKey=key=>{
-      if(!key||boundKey===key)return;
+      if(!key||boundKey)return;
       boundKey=key;
       addEventListener(key,teardown,{once:true,signal:abort.signal});
     };
@@ -557,8 +524,10 @@
   // Start synchronously at document_start on desktop MV3 (dynamically registered only when Shield is enabled).
   // player-bridge.js binds the private stop token and tears it down if the parent tab is paused/temp-allowed.
   start();
+  let bridgeKey='';
   addEventListener('ink-player-enable',e=>{
-    if(typeof e.detail==='string'&&/^ink-p-[0-9a-f]{32}$/.test(e.detail))start(e.detail);
+    if(typeof e.detail!=='string'||!/^ink-p-[0-9a-f]{32}$/.test(e.detail)||bridgeKey&&bridgeKey!==e.detail)return;
+    bridgeKey=e.detail;start(bridgeKey);
   });
   dispatchEvent(new Event('ink-player-ready'));
 })();

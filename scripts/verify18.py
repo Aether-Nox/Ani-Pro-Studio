@@ -57,7 +57,10 @@ files, current = verify('')
 image_fix = json.loads((ROOT / 'scripts/image-access-hashes.json').read_text())
 assert set(image_fix) == {'dist/'+n+'.js' for n in ('background','content','v17-worker','v17-content','v18-worker','v18-content')}
 assert all(files[n] == digest for n,digest in image_fix.items())
-assert set(current['permissions']) == set(baseline['permissions']) | {'webNavigation', 'declarativeNetRequestWithHostAccess'}
+assert set(current['permissions']) == set(baseline['permissions']) | {'webNavigation', 'tabs', 'declarativeNetRequestWithHostAccess'}
+assert current['optional_permissions'] == ['browsingData']
+assert current['incognito'] == 'split'
+assert 'content_scripts' not in current
 # Strip only the single optional presentation hook before checking page bytes.
 pages = {prefix + tag + '.html' for prefix in ('reader','options') for tag in ('','17','18')} | {'gpu.html'}
 loader = b'<script defer blocking="render" src="dist/ink-pages.js"></script>'
@@ -68,7 +71,7 @@ audio = (ROOT / 'inference18.html').read_bytes()
 arc_loader = b'<script src="dist/arc-audio.js"></script>'
 assert audio.count(arc_loader)==1 and sha(audio.replace(arc_loader,b''))==base['inference18.html']
 assert {n for n in base if files[n] != base[n]} == pages | set(image_fix) | {'inference18.html','manifest.json','popup.js','popup.css','popup.html','dist/tri.js'}
-assert {k:v for k,v in baseline.items() if k not in ('icons','action','permissions','version','description','declarative_net_request','web_accessible_resources')} == {k:v for k,v in current.items() if k not in ('icons','action','permissions','version','description','declarative_net_request','web_accessible_resources')}
+assert {k:v for k,v in dict(baseline, optional_permissions=['browsingData'], incognito='split').items() if k not in ('icons','action','permissions','version','description','declarative_net_request','web_accessible_resources')} == {k:v for k,v in current.items() if k not in ('icons','action','permissions','version','description','declarative_net_request','web_accessible_resources')}
 assert len(current['declarative_net_request']['rule_resources']) == 4
 assert all(not row['enabled'] and row['path'] in files for row in current['declarative_net_request']['rule_resources'])
 assert current['web_accessible_resources'][0]['resources'] == ['shield/stubs/vast.xml','shield/stubs/noop.js','shield/stubs/ima3.js']
@@ -90,6 +93,9 @@ assert {key: files[key] for key in files if key.startswith('vendor/gpu18/')} == 
 redirects = {p.relative_to(ROOT).as_posix() for p in (ROOT / 'shield/pro/redirects').iterdir() if p.is_file()}
 assert all(re.fullmatch(r'shield/pro/redirects/[a-z0-9.-]+', p) for p in redirects)
 assert set(files) - set(prior) == set(models) | set(gpu) | redirects | {
+    'browser.html','browser.js','ink2.css',
+    *{f'icons/type/{font}{ext}' for font in ('comicneue','ibmplexmono','inter','newsreader','nunito')
+      for ext in ('.ttf','-license.txt')},
     'shield/player-bridge.js','shield/player-shield.js','shield/stubs/vast.xml','shield/stubs/noop.js','shield/stubs/ima3.js',
     'shield/defuse.js','shield/noop.js','shield/pro/hosts.json','shield/pro/cosmetic-runner.js',
     'shield/pro/meta.json','shield/pro/cosmetics.json','shield/pro/procedural.json','shield/pro/scriptlets.js',

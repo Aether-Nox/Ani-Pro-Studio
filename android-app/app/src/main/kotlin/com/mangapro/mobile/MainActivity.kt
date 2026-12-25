@@ -236,8 +236,7 @@ open class MainActivity : AppCompatActivity() {
         tab.earlyHost = null
         tab.earlyHandler = null
         tab.subframeHandlers.values.forEach { runCatching { it.remove() } }
-        tab.subframeHandlers.clear()
-        tab.subframeQueued.clear()
+        tab.resetSubframes()
         tab.docStartHandlers.forEach { runCatching { it.remove() } }
         tab.docStartHandlers.clear()
     }
@@ -251,13 +250,13 @@ open class MainActivity : AppCompatActivity() {
                 if (wv === browser) exitVideo()
             } else {
                 tab.docStartHandlers.clear()
-                tab.subframeHandlers.clear()
-                tab.subframeQueued.clear()
+                tab.resetSubframes()
                 tab.earlyHandler = null
                 tab.earlyHost = null
             }
             if (::bottomStrip.isInitialized) bottomStrip.cancelTabMotion(tab)
             tab.webView = null
+            tab.previewReady = false
             tab.faviconHost = null
             wv.disposeBrowser(dead)
             tab.captureAllowed = false
@@ -282,8 +281,12 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun enforceLiveCap(keepTab: TabSession) {
+        val live = allTabs().filter { it.isLive }
+        val others = live.count { it !== keepTab }
+        if (others == 0) return
         val cap = maxLiveWebViews()
-        val livePairs = allTabs().filter { it.isLive }.map { it.id to it.lastUsedAt }
+        if (others + 1 <= cap) return
+        val livePairs = live.map { it.id to it.lastUsedAt }
         val toEvict = TabPoolPolicy.evictionOrder(livePairs, keepTab.id, cap).toSet()
         if (toEvict.isEmpty()) return
         for (tab in allTabs()) {
@@ -292,7 +295,10 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun ensureTabWebView(tab: TabSession): WebView {
-        tab.webView?.let { return it }
+        tab.webView?.let {
+            if (tab === activeTab && it.parent == null) contentFrame.addView(it)
+            return it
+        }
         enforceLiveCap(tab)
         if(!workersAttached){
             if(activityCount==1)runCatching { cleanProfiles() }
@@ -501,7 +507,6 @@ open class MainActivity : AppCompatActivity() {
 
     private inner class ReaderStageLayout(context: Context) : FrameLayout(context) {
         private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-        private val minFlingVelocity = android.view.ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat()
         private val maxFlingVelocity = android.view.ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
         private var velocityTracker: android.view.VelocityTracker? = null
 
@@ -511,7 +516,6 @@ open class MainActivity : AppCompatActivity() {
         private var ignoreGesture = true
         private var axisDecided = false
         private var trackingVertical = false
-        private var movedBarsLastEvent = false
         var isDragging = false
             private set
 
@@ -536,14 +540,12 @@ open class MainActivity : AppCompatActivity() {
 
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    chromeAnimator?.cancel()
                     recycleTracker()
                     val hitTop = bar.visibility == View.VISIBLE && ev.y <= bar.bottom + bar.translationY
                     val hitBottom = bottomStrip.visibility == View.VISIBLE && ev.y >= bottomStrip.top + bottomStrip.translationY
                     ignoreGesture = hitTop || hitBottom
                     axisDecided = false
                     trackingVertical = false
-                    movedBarsLastEvent = false
                     isDragging = false
                     downX = ev.x
                     downY = ev.y
@@ -564,7 +566,7 @@ open class MainActivity : AppCompatActivity() {
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    if (!ignoreGesture && wv != null) {
+                    if (!ignoreGesture) {
                         velocityTracker?.addMovement(ev)
                         val dx = ev.x - downX
                         val dyFromDown = ev.y - downY
@@ -574,24 +576,18 @@ open class MainActivity : AppCompatActivity() {
                                 axisDecided = true
                                 trackingVertical = kotlin.math.abs(dyFromDown) > kotlin.math.abs(dx) * 1.15f
                                 isDragging = trackingVertical
+                                if (trackingVertical) chromeAnimator?.cancel()
                                 lastY = ev.y
                             }
                         } else if (trackingVertical) {
                             val dy = ev.y - lastY
                             lastY = ev.y
-                            movedBarsLastEvent = false
 
                             val maxHide = topBarHeight()
-                            if (maxHide > 0f && (wv.canScrollVertically(1) || wv.canScrollVertically(-1))) {
-                                val scrollingDown = dy < 0f
-                                val allowed = !scrollingDown || wv.canScrollVertically(1) || hideOffset > 0f
-                                if (allowed) {
-                                    val next = (hideOffset - dy).coerceIn(0f, maxHide)
-                                    if (next != hideOffset) {
-                                        applyChromeOffset(next)
-                                        movedBarsLastEvent = true
-                                    }
-                                }
+                            val next = (hideOffset - dy).coerceIn(0f, maxHide)
+                            if (next != hideOffset && (wv.canScrollVertically(1) ||
+                                ((dy >= 0f || hideOffset > 0f) && wv.canScrollVertically(-1)))) {
+                                applyChromeOffset(next)
                             }
                         }
                     }
@@ -609,23 +605,14 @@ open class MainActivity : AppCompatActivity() {
                         }
                         isDragging = false
                         trackingVertical = false
-                        snapChrome(if (ev.actionMasked == MotionEvent.ACTION_UP) vy else 0f)
+                        if (!wv.canScrollVertically(1) && !wv.canScrollVertically(-1)) animateChromeTo(true)
+                        else snapChrome(if (ev.actionMasked == MotionEvent.ACTION_UP) vy else 0f)
 
-                        if (ev.actionMasked == MotionEvent.ACTION_UP &&
-                            movedBarsLastEvent &&
-                            wv != null &&
-                            kotlin.math.abs(vy) > minFlingVelocity
-                        ) {
-                            val flingDown = vy < 0f
-                            if ((flingDown && wv.canScrollVertically(1)) || (!flingDown && wv.canScrollVertically(-1))) {
-                                wv.post { wv.flingScroll(0, (-vy).toInt()) }
-                            }
-                        }
+                        // WebView receives the full gesture below and handles its own fling.
                     } else {
                         isDragging = false
                     }
                     ignoreGesture = true
-                    movedBarsLastEvent = false
                     recycleTracker()
                 }
             }
@@ -650,8 +637,15 @@ open class MainActivity : AppCompatActivity() {
             filtering?.cancel()
             if (prev != null) {
                 prev.webView?.evaluateJavascript("window.__mpReader?.finish()", null)
-                prev.webView?.onPause()
-                prev.webView?.visibility = View.GONE
+                prev.webView?.let { view ->
+                    view.animate().cancel()
+                    view.translationX = 0f
+                    view.alpha = 1f
+                    view.onPause()
+                    view.visibility = View.GONE
+                    // Let Chromium release compositor resources without discarding the tab.
+                    contentFrame.removeView(view)
+                }
             }
         }
 
@@ -682,7 +676,7 @@ open class MainActivity : AppCompatActivity() {
             wv.visibility = View.VISIBLE
             if(prev!=null&&prev!==tab){
                 wv.translationX=palette.dp(22).toFloat()*(if(allTabs().indexOf(tab)>allTabs().indexOf(prev))1 else -1)
-                wv.alpha=.68f;wv.animate().alpha(1f).translationX(0f).setDuration(150).start()
+                wv.animate().translationX(0f).setDuration(150).start()
             }
             wv.onResume()
             if (wasHibernated) {
@@ -891,10 +885,37 @@ open class MainActivity : AppCompatActivity() {
         finishReaderSession()
     }
 
+    private var stripPending = false
+    private val drawTabs = Runnable {
+        stripPending = false
+        if (!isDestroyed) bottomStrip.render(activeGroup, activeTab, allTabs().size)
+    }
+
     private fun renderTabStrip() {
         if (!::bottomStrip.isInitialized) return
-        bottomStrip.render(activeGroup, activeTab, allTabs().size)
         syncBack()
+        // Navigation, title and Shield callbacks often arrive in the same frame.
+        if (stripPending) return
+        stripPending = true
+        bottomStrip.postOnAnimation(drawTabs)
+    }
+
+    // Overlap provider initialization with the filter load for external links.
+    // Opening the native library should still allocate no WebView.
+    @androidx.annotation.OptIn(WebViewCompat.ExperimentalAsyncStartUp::class)
+    private fun startProvider(): Deferred<Unit>? {
+        val target = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.dataString
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        }
+        if (NavigationPolicy.externalUrl(target) == null) return null
+        val ready = CompletableDeferred<Unit>()
+        val config = androidx.webkit.WebViewStartUpConfig.Builder(Dispatchers.IO.asExecutor()).build()
+        runCatching {
+            WebViewCompat.startUpWebView(applicationContext, config) { ready.complete(Unit) }
+        }.onFailure { ready.complete(Unit) }
+        return ready
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -903,17 +924,18 @@ open class MainActivity : AppCompatActivity() {
         activityCount++
         if(privateMode){window.addFlags(8192);window.decorView.importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS}
         onBackPressedDispatcher.addCallback(this,backCallback)
+        val provider = startProvider()
         scope.launch {
             val cfg=withContext(Dispatchers.IO){
                 vault
                 Haptics.mode(this@MainActivity)
                 ShieldConfig.read(prefs)
             }
-            if(!isFinishing&&!isDestroyed)initializeReader(cfg)
+            if(!isFinishing&&!isDestroyed)initializeReader(cfg,provider)
         }
     }
 
-    private fun initializeReader(cfg:ShieldConfig){
+    private fun initializeReader(cfg:ShieldConfig, provider:Deferred<Unit>?){
         hideOnScroll=prefs.getBoolean("autoHide",false)
         shield = AdBlockEngine(applicationContext)
         shield.config = cfg
@@ -921,7 +943,10 @@ open class MainActivity : AppCompatActivity() {
         shield.proMode = prefs.getBoolean("pro", true)
         shield.fortress = shield.proMode && prefs.getBoolean("fortress", false)
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusableInTouchMode = true
+        }
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(
                 androidx.core.view.WindowInsetsCompat.Type.systemBars() or
@@ -1084,9 +1109,12 @@ open class MainActivity : AppCompatActivity() {
         bottomStrip.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if ((bottom - top) != (oldBottom - oldTop)) readerStage.post { syncReaderLayout() }
         }
+        // Measure the toolbar and final viewport while Chromium is starting.
+        if (provider != null) readerStage.visibility = View.VISIBLE
         root.addView(readerStage)
         layout = root
         setContentView(root)
+        window.setBackgroundDrawable(null) // An opaque, themed root already fills the window.
         updateAppearance(prefs.getBoolean("readerDark",false))
 
         val direct = when (intent.action) {
@@ -1109,6 +1137,7 @@ open class MainActivity : AppCompatActivity() {
                     if (shield.fortress && shield.config.legacy) shield.fortressJs
                 }.isSuccess
             }
+            if (provider != null) withTimeoutOrNull(1200) { provider.await() }
             if (!loaded) toast("Filters unavailable. Browsing without protection.")
             else syncDocumentStartShieldAll()
             urlBar.isEnabled = true
@@ -1607,16 +1636,19 @@ open class MainActivity : AppCompatActivity() {
                     frameHost = frameHost,
                     acceptHeader = accept
                 )
-                if (response == null && shield.ready && shield.enabled && shield.proMode && !tab.paused &&
+                if (response == null && shield.ready && shield.enabled && shield.proMode && !tab.paused && tab.tempAllowHost != host &&
                     (dest.equals("iframe", true) || dest.equals("frame", true)) &&
                     reqUri.scheme.equals("https", true)
                 ) {
                     val subHost = reqUri.host?.lowercase()
                     if (!subHost.isNullOrBlank() && subHost != host && !isHostPaused(subHost)) {
                         val origin = "https://" + subHost + if (reqUri.port > 0) ":" + reqUri.port else ""
-                        if (tab.subframeQueued.add(origin)) {
-                            view?.post { prepareSubframeScriptsForTab(tab, reqUri, origin) }
-                        }
+                        val pending = tab.subframeQueued
+                        if (pending.reserve(origin) && view?.post {
+                            if (pending === tab.subframeQueued && tab.webView === view) {
+                                prepareSubframeScriptsForTab(tab, reqUri, origin, pending)
+                            } else pending.remove(origin)
+                        } != true) pending.remove(origin)
                     }
                 }
                 return response
@@ -1626,6 +1658,9 @@ open class MainActivity : AppCompatActivity() {
                 if (view == null || view !== tab.webView) return
                 if(view===browser&&!inkShown&&batch?.isActive!=true)waitingForPage()
                 tab.noRecord=false
+                tab.previewEpoch++
+                tab.previewReady = false
+                tab.preview = null
                 tab.faviconHost=null
                 val cleanUrl = url.orEmpty()
                 if (cleanUrl != tab.url) tab.pendingRestoreScrollY = 0
@@ -1648,6 +1683,7 @@ open class MainActivity : AppCompatActivity() {
             override fun onPageCommitVisible(view: WebView?, url: String?) {
                 if (view == null || view !== tab.webView) return
                 if (url != view?.url || url?.startsWith("https://") != true) return
+                tab.previewReady = true
                 if(view===browser)hidePlaceholder()
                 injectShieldForTab(tab)
             }
@@ -1659,6 +1695,7 @@ open class MainActivity : AppCompatActivity() {
                 if(view===browser)syncBack()
                 if (view == null || view !== tab.webView) return
                 if (url != view?.url || url?.startsWith("https://") != true) return
+                tab.previewReady = true
                 injectShieldForTab(tab)
                 if(tab.pendingRestoreScrollY<=0)remember(tab)
                 view?.evaluateJavascript(readerOverlayJs + "\nwindow.__mpReader?.setDark($darkReader)", null)
@@ -1715,44 +1752,53 @@ open class MainActivity : AppCompatActivity() {
         if (tab.earlyHandler != null) tab.earlyHost = origin
     }
 
-    private fun prepareSubframeScriptsForTab(tab: TabSession, uri: Uri, origin: String) {
-        val wv = tab.webView ?: return
-        if (tab.docStartHandlers.isEmpty() || !shield.ready || !shield.enabled || !shield.proMode || tab.paused) return
-        if (tab.subframeHandlers.containsKey(origin)) return
-        val host = uri.host?.lowercase() ?: return
-        if (isHostPaused(host)) return
+    private fun prepareSubframeScriptsForTab(tab: TabSession, uri: Uri, origin: String, pending: SubframeQueue) {
+        val page = tab.host
         scope.launch {
-            val program = withContext(Dispatchers.Default) {
-                val hasS = shield.hasScriptlets(host)
-                val hasC = shield.hasCosmeticsOrProcedural(host)
-                if (!hasS && !hasC) return@withContext ""
-                val scriptlets = if (hasS) shield.scriptletsFor(host) else ""
-                val cosmetics = if (hasC) shield.buildCosmeticPayloadJs(host) else ""
-                if (scriptlets.isEmpty() && cosmetics.isEmpty()) return@withContext ""
-                buildString {
-                    append("(() => {\n")
-                    append("  if (window === window.top) return;\n")
-                    if (scriptlets.isNotEmpty()) {
-                        append(scriptlets).append("\n")
+            var retained = false
+            try {
+                val wv = tab.webView ?: return@launch
+                val host = uri.host?.lowercase() ?: return@launch
+                fun valid() = tab.subframeQueued === pending && tab.webView === wv && tab.host == page &&
+                    tab.docStartHandlers.isNotEmpty() && shield.ready && shield.enabled && shield.proMode &&
+                    !tab.paused && tab.tempAllowHost != page && !isHostPaused(host)
+                if (!valid()) return@launch
+                val program = withContext(Dispatchers.Default) {
+                    val hasS = !shield.config.off(page, "scriptlets") && shield.hasScriptlets(host)
+                    val hasC = !shield.config.off(page, "cosmetic") && shield.hasCosmeticsOrProcedural(host)
+                    if (!hasS && !hasC) return@withContext ""
+                    val scriptlets = if (hasS) shield.scriptletsFor(host) else ""
+                    val cosmetics = if (hasC) shield.buildCosmeticPayloadJs(host) else ""
+                    if (scriptlets.isEmpty() && cosmetics.isEmpty()) return@withContext ""
+                    buildString {
+                        append("(() => {\n")
+                        append("  if (window === window.top) return;\n")
+                        if (scriptlets.isNotEmpty()) {
+                            append(scriptlets).append("\n")
+                        }
+                        if (cosmetics.isNotEmpty()) {
+                            append("  const __mpSubCosm = () => {\n")
+                            append(cosmetics).append("\n")
+                            append("  };\n")
+                            append("  if (document.documentElement) __mpSubCosm();\n")
+                            append("  else document.addEventListener('DOMContentLoaded', __mpSubCosm, { once: true });\n")
+                        }
+                        append("})();")
                     }
-                    if (cosmetics.isNotEmpty()) {
-                        append("  const __mpSubCosm = () => {\n")
-                        append(cosmetics).append("\n")
-                        append("  };\n")
-                        append("  if (document.documentElement) __mpSubCosm();\n")
-                        append("  else document.addEventListener('DOMContentLoaded', __mpSubCosm, { once: true });\n")
-                    }
-                    append("})();")
                 }
+                if (program.isEmpty() || !valid()) return@launch
+                val handler = runCatching { WebViewCompat.addDocumentStartJavaScript(wv, program, setOf(origin)) }
+                    .getOrNull() ?: return@launch
+                if (tab.subframeHandlers.size >= 4) {
+                    val oldest = tab.subframeHandlers.keys.first()
+                    runCatching { tab.subframeHandlers.remove(oldest)?.remove() }
+                    pending.remove(oldest)
+                }
+                tab.subframeHandlers[origin] = handler
+                retained = true
+            } finally {
+                if (!retained) pending.remove(origin)
             }
-            if (program.isEmpty() || tab.webView !== wv || tab.docStartHandlers.isEmpty() || tab.subframeHandlers.containsKey(origin)) return@launch
-            if (tab.subframeHandlers.size >= 4) {
-                val oldestKey = tab.subframeHandlers.keys.first()
-                runCatching { tab.subframeHandlers.remove(oldestKey)?.remove() }
-                tab.subframeQueued.remove(oldestKey)
-            }
-            runCatching { WebViewCompat.addDocumentStartJavaScript(wv, program, setOf(origin)) }
-                .getOrNull()?.let { tab.subframeHandlers[origin] = it }
         }
     }
 
@@ -1815,7 +1861,7 @@ open class MainActivity : AppCompatActivity() {
                   ${shield.defuseJs}
               }
             })();
-        """.trimIndent()
+        """
         runCatching { WebViewCompat.addDocumentStartJavaScript(wv, baseScript, setOf("*")) }
             .getOrNull()?.let { tab.docStartHandlers.add(it) }
 
@@ -2154,17 +2200,21 @@ open class MainActivity : AppCompatActivity() {
             val uri=Uri.parse(value)
             if(uri.scheme=="https") uri.encodedAuthority ?: value else value
         }.getOrDefault(value)
-        urlBar.setText(label)
-        urlBar.setSelection(0)
+        if (urlBar.text.toString() != label) {
+            urlBar.setText(label)
+            urlBar.setSelection(0)
+        }
     }
 
     private fun refreshShield() {
         val style=ReaderChrome(this,darkReader)
         val label=if(shield.enabled && activeTab?.tempAllowHost!=null) "Allow" else modeName()
         val ink=if(label in listOf("Off","Paused","Allow")) style.muted else style.accent
-        if(shieldBtn.text.toString()!=label&&label!="Off"){
+        if(loaded && shieldBtn.text.toString()!=label && label!="Off"){
             shieldBtn.scaleX=.86f;shieldBtn.scaleY=.86f;shieldBtn.animate().scaleX(1f).scaleY(1f).setDuration(220).start()
         }
+        if (shieldBtn.text.toString() == label && shieldBtn.currentTextColor == ink &&
+            shieldBtn.compoundDrawables[0] != null) return
         shieldBtn.text = label
         shieldBtn.setTextColor(ink)
         shieldBtn.setCompoundDrawables(style.icon(Glyph.SHIELD,ink,14),null,null,null)
@@ -2204,7 +2254,7 @@ open class MainActivity : AppCompatActivity() {
 
     private fun language() = prefs.getString("lang", "English").orEmpty().take(60)
 
-    private fun showInk(show: Boolean, home: Boolean = false) {
+    private fun showInk(show: Boolean, home: Boolean = false, alreadySelected: Boolean = false) {
         startPage?.visibility=View.GONE
         chromeVisible(true, animate = !show)
         if (show) {
@@ -2222,7 +2272,7 @@ open class MainActivity : AppCompatActivity() {
             }
         } else {
             if (inkShown) engine.send(ink("home"))
-            activeTab?.let { selectTab(it) }
+            if (!alreadySelected) activeTab?.let { selectTab(it) }
         }
         if (::engine.isInitialized && !inkRetired) engine.view.visibility = if (show) View.VISIBLE else View.GONE
         readerStage.visibility = if (show) View.GONE else View.VISIBLE
@@ -2542,13 +2592,21 @@ open class MainActivity : AppCompatActivity() {
         val wasInk = inkShown
         if (!tab.isLive) { tab.url = ""; tab.savedState = null }
         selectTab(tab)
-        if (wasInk || readerStage.visibility != View.VISIBLE) showInk(false)
-        urlBar.clearFocus()
-        getSystemService(InputMethodManager::class.java)
-            ?.hideSoftInputFromWindow(urlBar.windowToken, 0)
+        if (wasInk || readerStage.visibility != View.VISIBLE) showInk(false, alreadySelected = true)
+        // Don't force a blinking web caret on touch-only navigation. A tap
+        // still focuses the field normally. Keep automatic focus for keyboards.
+        val touch = layout.isInTouchMode &&
+            resources.configuration.keyboard == android.content.res.Configuration.KEYBOARD_NOKEYS
+        val editing = urlBar.hasFocus()
+        if (touch) layout.requestFocus() else urlBar.clearFocus()
+        if (editing || androidx.core.view.ViewCompat.getRootWindowInsets(layout)
+                ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true) {
+            getSystemService(InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(urlBar.windowToken, 0)
+        }
         loadInTab(tab, url)
         enforceLiveCap(tab)
-        tab.webView?.requestFocus()
+        if (!touch) tab.webView?.requestFocus()
     }
 
     private val saveDocument = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -3053,24 +3111,50 @@ open class MainActivity : AppCompatActivity() {
         val visit=Visit(t.url,t.title,maxOf(t.pendingRestoreScrollY,t.scrollY))
         scope.launch(Dispatchers.IO){runCatching{logDb.record(visit)}}
     }
-    private fun thumbnail(t:TabSession?){
-        val v=t?.webView?:return
-        if(privateMode||v.width<=0||!v.isShown||shield.config.memory=="eco"||pressureUntil>SystemClock.elapsedRealtime())return
-        val b=Bitmap.createBitmap(160,196,Bitmap.Config.RGB_565)
-        val canvas=Canvas(b)
-        canvas.scale(160f/v.width,160f/v.width)
-        canvas.translate(-v.scrollX.toFloat(),-v.scrollY.toFloat())
-        v.draw(canvas)
-        val id=++t.previewEpoch
-        scope.launch{
-            val data=withContext(Dispatchers.Default){
-                val stream=ByteArrayOutputStream()
-                b.compress(Bitmap.CompressFormat.JPEG,72,stream)
-                b.recycle()
-                stream.toByteArray()
-            }
-            if(t.previewEpoch==id && t in allTabs().sortedByDescending{it.lastUsedAt}.take(10))t.preview=data
-            allTabs().sortedByDescending{it.lastUsedAt}.drop(10).forEach{it.preview=null}
+    private fun thumbnail(t: TabSession?) {
+        val view = t?.webView ?: return
+        if (privateMode || !t.previewReady || view !== browser || !view.isShown || !view.hasWindowFocus() ||
+            videoView != null || placeholder != null || view.translationX != 0f ||
+            shield.config.memory == "eco" || pressureUntil > SystemClock.elapsedRealtime()) return
+
+        // Copy just the visible page from the last submitted window buffer. Drawing
+        // a WebView on a software canvas forces a second synchronous page raster.
+        val src = android.graphics.Rect()
+        if (!view.getLocalVisibleRect(src)) return
+        val xy = IntArray(2)
+        view.getLocationInWindow(xy)
+        src.offset(xy[0] - view.scrollX, xy[1] - view.scrollY)
+        if (bottomStrip.isShown) {
+            bottomStrip.getLocationInWindow(xy)
+            src.bottom = minOf(src.bottom, xy[1])
+        }
+        if (src.isEmpty) return
+        src.bottom = minOf(src.bottom, src.top + src.width() * 196 / 160)
+        val height = (src.height() * 160 / src.width()).coerceIn(1, 196)
+        val bitmap = Bitmap.createBitmap(160, height, Bitmap.Config.RGB_565)
+        val id = ++t.previewEpoch
+        try {
+            android.view.PixelCopy.request(window, src, bitmap, { result ->
+                if (result != android.view.PixelCopy.SUCCESS || t.previewEpoch != id || isDestroyed) {
+                    bitmap.recycle()
+                } else {
+                    scope.launch {
+                        val data = withContext(Dispatchers.Default) {
+                            try {
+                                val out = ByteArrayOutputStream()
+                                if (bitmap.compress(Bitmap.CompressFormat.JPEG, 72, out)) out.toByteArray() else null
+                            } finally { bitmap.recycle() }
+                        }
+                        if (id != t.previewEpoch || data == null) return@launch
+                        val recent = allTabs().sortedByDescending { it.lastUsedAt }
+                        if (t in recent.take(10)) t.preview = data
+                        recent.drop(10).forEach { it.preview = null }
+                    }
+                }
+            }, Handler(Looper.getMainLooper()))
+        } catch (_: IllegalArgumentException) {
+            // A window losing its surface has no frame to copy.
+            bitmap.recycle()
         }
     }
     private fun col()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
@@ -3648,7 +3732,7 @@ open class MainActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        allTabs().forEach{it.preview=null}
+        allTabs().forEach{it.previewEpoch++;it.preview=null}
         if (::shield.isInitialized) {
             shield.trim()
             if (level >= TRIM_MEMORY_RUNNING_LOW) {
@@ -3684,6 +3768,7 @@ open class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         chromeAnimator?.cancel()
         chromeAnimator = null
+        if (::bottomStrip.isInitialized) bottomStrip.removeCallbacks(drawTabs)
         exitVideo()
         val remaining=pendingPopups.toList()
         pendingPopups.clear()

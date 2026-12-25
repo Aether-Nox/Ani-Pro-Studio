@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LiveSessionTest {
+    @Test fun subframeReservationsAreBoundedAndReusable() {
+        val pending = SubframeQueue()
+        repeat(8) { assertTrue(pending.reserve("frame$it.test")) }
+        assertFalse(pending.reserve("extra.test"))
+        pending.remove("frame1.test")
+        assertFalse(pending.reserve("frame2.test"))
+        assertTrue(pending.reserve("frame1.test"))
+    }
     @Test fun externalInputs() {
         for (raw in listOf(
             "javascript:alert(1)", "data:text/plain,test", "file:///a", "intent://a", "content://x",

@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.webkit.WebView
 import androidx.webkit.ScriptHandler
-import java.util.Collections
 import java.util.UUID
 
 /** Pure memory-budget & LRU policy kept free of Android view state for JVM unit testing. */
@@ -77,6 +76,7 @@ internal class TabSession(
     var pinned = false
     var preview: ByteArray? = null
     var previewEpoch = 0
+    var previewReady = false
     var savedState: Bundle? = null
     var pendingRestoreScrollY: Int = 0
     var lastUsedAt: Long = SystemClock.elapsedRealtime()
@@ -91,7 +91,12 @@ internal class TabSession(
     // Bounded LRU of document-start scriptlet/cosmetic handlers for embedded player iframe origins (UI thread only).
     val subframeHandlers: LinkedHashMap<String, ScriptHandler> = LinkedHashMap(8, 0.75f, true)
     // Thread-safe deduplication set checked from shouldInterceptRequest (IO thread) before scheduling UI registration.
-    val subframeQueued: MutableSet<String> = Collections.synchronizedSet(HashSet())
+    @Volatile var subframeQueued = SubframeQueue()
+        private set
+    fun resetSubframes() {
+        subframeHandlers.clear()
+        subframeQueued = SubframeQueue()
+    }
 
     val isLive: Boolean get() = webView != null
 
@@ -107,4 +112,10 @@ internal class TabSession(
     fun touch() {
         lastUsedAt = SystemClock.elapsedRealtime()
     }
+}
+// One queue per document-start policy. Keep four registration slots plus four in flight.
+internal class SubframeQueue {
+    private val origins = HashSet<String>()
+    @Synchronized fun reserve(origin: String): Boolean = origins.size < 8 && origins.add(origin)
+    @Synchronized fun remove(origin: String) { origins.remove(origin) }
 }

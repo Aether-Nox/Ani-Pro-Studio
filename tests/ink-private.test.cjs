@@ -44,7 +44,15 @@ test('Font coverage includes bundled type licenses and the lightweight preview c
    }
  }
  const src=read('android-app/app/src/main/kotlin/com/mangapro/mobile/MainActivity.kt');
- assert.match(src,/if\(privateMode\|\|v.width<=0/);
- assert.match(src,/\.drop\(10\).+preview=null/);
+ const preview=src.slice(src.indexOf('private fun thumbnail('),src.indexOf('private fun col()'));
+ const copy=preview.indexOf('PixelCopy.request');
+ assert.ok(copy>0);
+ const guard=preview.slice(0,copy);
+ assert.match(guard,/if\s*\(privateMode\s*\|\|\s*!t\.previewReady[^{}]+return/);
+ assert.match(guard,/if\s*\(!view\.getLocalVisibleRect\(src\)\)\s*return/);
+ assert.match(guard,/if\s*\(src\.isEmpty\)\s*return/);
+ assert.doesNotMatch(preview,/\.draw\(/);
+ assert.match(preview,/id != t\.previewEpoch.*return@launch/);
+ assert.match(preview,/\.drop\(10\).+preview\s*=\s*null/);
  assert.match(src,/getGlobalVisibleRect/);
 });

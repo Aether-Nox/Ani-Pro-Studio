@@ -542,9 +542,10 @@
       const host=hostOf(s.tab.url)||hostOf(s.tab.pendingUrl)||hostOf(s.origin);
       const frame=hostOf(s.url)||hostOf(s.origin);
       if(!host){reply(false);return}
-      Promise.all([read(),hasAccess()]).then(([state,access])=>{
+      Promise.all([read(),hasAccess(),dnr.getSessionRules()]).then(([state,access,rules])=>{
+        const temporary=rules.some(r=>r.id===tempId(s.tab.id)&&r.condition.initiatorDomains?.includes(host));
         const muted=[...state.paused,...disabled(state,'player')];
-        reply(Boolean(state.on&&access&&!temporaryTabs.has(s.tab.id)&&!excluded(host,muted)&&!excluded(frame,muted)));
+        reply(Boolean(state.on&&access&&!temporary&&!excluded(host,muted)&&!excluded(frame,muted)));
       }).catch(()=>reply(false));
       return true;
     }
