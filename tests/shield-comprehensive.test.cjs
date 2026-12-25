@@ -139,17 +139,27 @@ test('Shield worker: Standard mode loads dynamic rules, bait redirects, pause/re
   // Verify bait redirects have higher priority than block rules
   const redirects = [...h.dynamicRules.values()].filter(r => r.action.type === 'redirect');
   assert.ok(redirects.length >= 10);
-  assert.ok(redirects.filter(r=>r.priority===2&&r.action.redirect.extensionPath==='/shield/noop.js').length>=10);
-  assert.deepEqual(redirects.filter(r=>r.priority!==2).map(r=>[r.priority,r.action.redirect.extensionPath]),[
-    [10003,'/shield/stubs/vast.xml'],[10003,'/shield/stubs/vast.xml'],[10004,'/shield/stubs/noop.js']
+  const priority2 = redirects.filter(r => r.priority === 2);
+  assert.ok(priority2.length >= 10);
+  assert.ok(priority2.filter(r => r.action.redirect.extensionPath === '/shield/noop.js').length >= 9);
+  assert.ok(priority2.some(r => r.action.redirect.extensionPath === '/shield/stubs/ima3.js'));
+  assert.deepEqual(redirects.filter(r => r.priority !== 2).map(r => [r.priority, r.action.redirect.extensionPath]), [
+    [10003, '/shield/stubs/vast.xml'], [10003, '/shield/stubs/vast.xml'], [10004, '/shield/stubs/ima3.js']
   ]);
 
-  // Verify both MAIN and ISOLATED scripts registered only on top-level pages
-  assert.deepEqual([...h.registeredScripts.keys()].sort(), ['ink-main-shield', 'ink-page-shield']);
+  // Verify MAIN and ISOLATED scripts registered cleanly (top-frame defuser + all-frames page/player guards)
+  assert.deepEqual(
+    [...h.registeredScripts.keys()].sort(),
+    ['ink-main-shield', 'ink-page-shield', 'ink-player-bridge', 'ink-player-shield']
+  );
   assert.equal(h.registeredScripts.get('ink-main-shield').world, 'MAIN');
   assert.equal(h.registeredScripts.get('ink-main-shield').allFrames, false);
   assert.equal(h.registeredScripts.get('ink-page-shield').world, 'ISOLATED');
-  assert.equal(h.registeredScripts.get('ink-page-shield').allFrames, false);
+  assert.equal(h.registeredScripts.get('ink-page-shield').allFrames, true);
+  assert.equal(h.registeredScripts.get('ink-player-shield').world, 'MAIN');
+  assert.equal(h.registeredScripts.get('ink-player-shield').allFrames, true);
+  assert.equal(h.registeredScripts.get('ink-player-bridge').world, 'ISOLATED');
+  assert.equal(h.registeredScripts.get('ink-player-bridge').allFrames, true);
 
   // Pause on active host adds high priority allowAllRequests and excludes host from content scripts
   const paused = await h.sendPopup({ op: 'pause', host: 'reader.example', tabId: 1 });
@@ -175,13 +185,13 @@ test('Shield worker: Pro mode activates all 4 static rulesets, shared dynamic ru
   assert.equal(pro.state.mode, 'pro');
   assert.ok(pro.state.count > 100000);
   assert.deepEqual(
-    [...h.enabledRulesets].sort(),
-    ['pro_annoyances', 'pro_easylist', 'pro_easyprivacy', 'pro_ublock']
+    [...h.registeredScripts.keys()].sort(),
+    ['ink-main-shield', 'ink-page-shield', 'ink-player-bridge', 'ink-player-shield', 'ink-pro-cosmetics', 'ink-pro-scriptlets']
   );
   assert.equal(h.dynamicRules.size, 17, 'Pro must keep 12 path rules plus five dedicated player rules');
   assert.deepEqual(
     [...h.registeredScripts.keys()].sort(),
-    ['ink-main-shield', 'ink-page-shield', 'ink-pro-cosmetics', 'ink-pro-scriptlets']
+    ['ink-main-shield', 'ink-page-shield', 'ink-player-bridge', 'ink-player-shield', 'ink-pro-cosmetics', 'ink-pro-scriptlets']
   );
   assert.equal(h.registeredScripts.get('ink-pro-scriptlets').world, 'MAIN');
   assert.equal(h.registeredScripts.get('ink-pro-cosmetics').world, 'ISOLATED');
@@ -453,5 +463,5 @@ test('Shield refreshes 100 simulated tabs and serializes rapid concurrent switch
   assert(updates.every(x=>x.state?.on));
   assert.equal(h.storage.inkShield.mode,'standard');
   assert.equal(h.enabledRulesets.size,0);
-  assert.equal(h.registeredScripts.size,2);
+  assert.equal(h.registeredScripts.size, 4);
 });

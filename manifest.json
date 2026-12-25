@@ -59,7 +59,7 @@
     ]
   },
   "web_accessible_resources": [
-    {"resources":["shield/stubs/vast.xml","shield/stubs/noop.js"],"matches":["<all_urls>"]},
+    {"resources":["shield/stubs/vast.xml","shield/stubs/noop.js","shield/stubs/ima3.js"],"matches":["<all_urls>"]},
     {
       "resources": [
         "dist/pcm.js",

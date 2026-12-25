@@ -7,7 +7,7 @@
   const matchList=hosts=>hosts.map(h=>'*://*.'+h+'/*');
   const matches = ['http://*/*', 'https://*/*'];
   const PRO_RULESETS = ['pro_easylist', 'pro_easyprivacy', 'pro_ublock', 'pro_annoyances'];
-  const scriptIds = ['ink-navigation','ink-fortress', 'ink-main-shield', 'ink-page-shield', 'ink-pro-scriptlets', 'ink-pro-cosmetics'];
+  const scriptIds = ['ink-player-shield', 'ink-player-bridge', 'ink-navigation', 'ink-fortress', 'ink-main-shield', 'ink-page-shield', 'ink-pro-scriptlets', 'ink-pro-cosmetics'];
   const base = 31000;
   const maxRules = 5000;
   const dnr = chrome.declarativeNetRequest, script = chrome.scripting;
@@ -15,7 +15,20 @@
   const hasAccess = () => chrome.permissions.contains({ origins: matches });
   const available = () => !!(dnr?.updateDynamicRules && script?.registerContentScripts);
   const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.hostname : '' } catch { return '' } };
-  const excluded = (host, paused) => paused.some(h => h === host || host.endsWith('.' + h));
+  const excluded = (host, paused) => !!host && paused.some(h => h === host || host.endsWith('.' + h));
+
+  const PLAYER_AD_DOMAINS = [
+    'proxy.cdn.yandex.net', 'an.yandex.ru', 'mc.yandex.ru', 'adfox.ru', 'adfox.net',
+    'exoclick.com', 'exosrv.com', 'realsrv.com', 'exdynsrv.com', 'magsrv.com',
+    'juicyads.com', 'trafficjunky.net', 'hilltopads.net', 'clickadu.com',
+    'propellerads.com', 'monetag.com', 'acscdn.com', 'adsco.re', 'adspyglass.com',
+    'tsyndicate.com', 'adtng.com', 'onclkds.com', 'profitablegatecpm.com',
+    'highperformanceformat.com', 'effectivegatecpm.com', 'springserve.com',
+    'spotxchange.com', 'fwmrm.net', 'innovid.com', 'aniview.com', 'vidazoo.com',
+    'vidoomy.com', 'connatix.com', 'lkqd.net', '2mdn.net', 'adsrvr.org',
+    'pubmatic.com', 'rubiconproject.com', 'openx.net', 'smartadserver.com', 'mgid.com',
+    'popads.net', 'popcash.net', 'adsterra.com'
+  ];
 
   let cosmeticsPromise = null;
   function loadCosmetics() {
@@ -99,7 +112,7 @@
     if(fast && (state.prefs.memory!==prior.prefs.memory || !state.on || !modern)) fast.reset(state.prefs.memory);
     const off=k=>disabled(state,k);
     const noPopup=off('popup'), noNavigation=off('navigation');
-    const excludedFor=(base,key)=>[...new Set([...base,...matchList(off(key))])];
+    const excludedFor=(baseList,key)=>[...new Set([...baseList,...matchList(off(key))])];
     const registered = await script.getRegisteredContentScripts({ ids: scriptIds });
     const old = (await dnr.getDynamicRules()).filter(owned);
     const removeRuleIds = old.map(r => r.id), addRules = [];
@@ -176,15 +189,15 @@
         });
 
         // Third-party bait stubs (Standard only; Pro/Fortress use AdGuard static surrogates)
-        for (const cond of [
-          { requestDomains: ['pagead2.googlesyndication.com'], urlFilter: '/pagead/js/adsbygoogle.js' },
-          { requestDomains: ['securepubads.g.doubleclick.net'], urlFilter: '/tag/js/gpt.js' },
-          { requestDomains: ['imasdk.googleapis.com'], urlFilter: '/js/sdkloader/ima3.js' },
-          { requestDomains: ['c.amazon-adsystem.com'], urlFilter: '/aax2/apstag.js' }
+        for (const [cond, stubPath] of [
+          [{ requestDomains: ['pagead2.googlesyndication.com'], urlFilter: '/pagead/js/adsbygoogle.js' }, '/shield/noop.js'],
+          [{ requestDomains: ['securepubads.g.doubleclick.net'], urlFilter: '/tag/js/gpt.js' }, '/shield/noop.js'],
+          [{ requestDomains: ['imasdk.googleapis.com'], urlFilter: '/js/sdkloader/ima3.js' }, '/shield/stubs/ima3.js'],
+          [{ requestDomains: ['c.amazon-adsystem.com'], urlFilter: '/aax2/apstag.js' }, '/shield/noop.js']
         ]) {
           addRule({
             priority: 2,
-            action: { type: 'redirect', redirect: { extensionPath: '/shield/noop.js' } },
+            action: { type: 'redirect', redirect: { extensionPath: stubPath } },
             condition: { ...cond, resourceTypes: ['script', 'xmlhttprequest'] }
           });
         }
@@ -198,7 +211,6 @@
           const condition = { requestDomains: hosts.slice(i, i + 500), resourceTypes: ['script', 'xmlhttprequest', 'ping'] };
           if (exceptions.length) condition.excludedInitiatorDomains = exceptions;
           addRule({ priority: 1, action: { type: 'block' }, condition });
-
         }
         state.braveHosts=hosts.length;
       }
@@ -213,6 +225,7 @@
           }});
         }
       }
+
       // Shared across Standard, Pro & Fortress: self-hosted ad paths & generic bait scripts.
       // Scoped to firstParty when Pro static rulesets are active so static surrogates stay untouched.
       const pathScope = usePro ? { domainType: 'firstParty' } : {};
@@ -233,18 +246,18 @@
 
       // Dynamic IDs follow the existing single ownership/rollback range. A paused
       // main frame inherits the higher-priority allowAllRequests rule below.
-      const playerExclusions=[...new Set([...paused,...state.compatible,...off('network')])];
+      const playerExclusions=[...new Set([...paused,...off('player')])];
       function playerRule(priority,condition,extensionPath){
         const action=extensionPath?{type:'redirect',redirect:{extensionPath}}:{type:'block'};
         addRule({priority,action,condition:{...condition,...(playerExclusions.length?{excludedInitiatorDomains:playerExclusions}:{})}});
       }
       const xml='/shield/stubs/vast.xml';
       const videoTypes=['media','xmlhttprequest','script','sub_frame'];
-      playerRule(10003,{regexFilter:'[/?&._=-](vast[0-9]*|vmap|adtag|preroll|midroll|adfox)([/?&._=-]|$)',resourceTypes:['xmlhttprequest']},xml);
-      playerRule(10003,{requestDomains:['adfox.ru','adfox.net','doubleclick.net','an.yandex.ru','yandex.ru'],regexFilter:'(/ads([/?]|$)|[.]xml([?]|$))',resourceTypes:['xmlhttprequest']},xml);
-      playerRule(10004,{requestDomains:['imasdk.googleapis.com'],resourceTypes:['script','xmlhttprequest']},'/shield/stubs/noop.js');
-      playerRule(10002,{requestDomains:['proxy.cdn.yandex.net','an.yandex.ru','mc.yandex.ru','adfox.ru','adfox.net'],resourceTypes:videoTypes});
-      playerRule(10002,{requestDomains:['yastatic.net','yandex.ru'],regexFilter:'/(ads|adfox|adserver|pagead)([./_-]|$)',resourceTypes:videoTypes});
+      playerRule(10003,{regexFilter:'[/?&._=-](vast[0-9]*|vmap|adtag|preroll|midroll|postroll|vpaid|adbreak|adpod|adschedule|gampad|pubads|adfox)([/?&._=-]|$)',isUrlFilterCaseSensitive:false,resourceTypes:['xmlhttprequest']},xml);
+      playerRule(10003,{requestDomains:['adfox.ru','adfox.net','doubleclick.net','an.yandex.ru','yandex.ru'],regexFilter:'(/ads([/?]|$)|[.]xml([?]|$))',isUrlFilterCaseSensitive:false,resourceTypes:['xmlhttprequest']},xml);
+      playerRule(10004,{requestDomains:['imasdk.googleapis.com'],resourceTypes:['script','xmlhttprequest']},'/shield/stubs/ima3.js');
+      playerRule(10002,{requestDomains:PLAYER_AD_DOMAINS,resourceTypes:videoTypes});
+      playerRule(10002,{requestDomains:['yastatic.net','yandex.ru'],regexFilter:'/(ads|adfox|adserver|pagead)([./_-]|$)',isUrlFilterCaseSensitive:false,resourceTypes:videoTypes});
 
       // Per-site pause works identically in Standard, Pro & Fortress modes
       if (paused.length) {
@@ -258,10 +271,19 @@
     }
 
     const excludeMatches = paused.map(h => '*://*.' + h + '/*');
+    const playerExcludeMatches = excludedFor(excludeMatches, 'player');
     const specs = state.on ? [
       {
+        id: 'ink-player-shield', matches, js: ['shield/player-shield.js'], runAt: 'document_start',
+        world: 'MAIN', allFrames: true, matchOriginAsFallback: true, persistAcrossSessions: true, excludeMatches: playerExcludeMatches
+      },
+      {
+        id: 'ink-player-bridge', matches, js: ['shield/player-bridge.js'], runAt: 'document_start',
+        world: 'ISOLATED', allFrames: true, matchOriginAsFallback: true, persistAcrossSessions: true, excludeMatches: playerExcludeMatches
+      },
+      {
         id: 'ink-page-shield', matches, js: ['shield/page.js'], runAt: 'document_start',
-        world: 'ISOLATED', allFrames: false, persistAcrossSessions: true, excludeMatches
+        world: 'ISOLATED', allFrames: true, matchOriginAsFallback: true, persistAcrossSessions: true, excludeMatches
       },
       ...(state.mode === 'fortress' ? [{
         id: 'ink-fortress', matches, js: ['shield/sites.js',modern?'shield/fortress31.js':'shield/fortress.js'], runAt: 'document_start', world: 'MAIN',
@@ -278,11 +300,11 @@
       ...(usePro ? [
         {
           id: 'ink-pro-scriptlets', matches: [...domainsIndex].map(h => '*://*.' + h + '/*'), js: [modern?'shield/indexed.js':'shield/pro/scriptlets.js'], runAt: 'document_start',
-          world: 'MAIN', allFrames: false, persistAcrossSessions: true, excludeMatches:excludedFor(excludeMatches,'scriptlets')
+          world: 'MAIN', allFrames: true, matchOriginAsFallback: true, persistAcrossSessions: true, excludeMatches:excludedFor(excludeMatches,'scriptlets')
         },
         {
           id: 'ink-pro-cosmetics', matches, js: ['shield/pro/cosmetic-runner.js'], runAt: 'document_start',
-          world: 'ISOLATED', allFrames: false, persistAcrossSessions: true, excludeMatches
+          world: 'ISOLATED', allFrames: true, matchOriginAsFallback: true, persistAcrossSessions: true, excludeMatches
         }
       ] : [])
     ] : [];
@@ -302,9 +324,9 @@
       const unchanged=new Set(addRules.filter(r=>!changed.includes(r)).map(r=>r.id));
       const removed=removeRuleIds.filter(id=>!unchanged.has(id));
       if(removed.length||changed.length)await dnr.updateDynamicRules({removeRuleIds:removed,addRules:changed});
-      const sameSpec=(a,b)=>a && b && ['id','runAt','world','allFrames','persistAcrossSessions','js','matches','excludeMatches'].every(k=>
-        JSON.stringify(a[k]??(k==='excludeMatches'?[]:undefined))===JSON.stringify(b[k]??(k==='excludeMatches'?[]:undefined)));
-      // Register the two MAIN-world scripts together whenever either changes.
+      const sameSpec=(a,b)=>a && b && ['id','runAt','world','allFrames','matchOriginAsFallback','persistAcrossSessions','js','matches','excludeMatches'].every(k=>
+        JSON.stringify(a[k]??(k==='excludeMatches'?[]:k==='matchOriginAsFallback'?false:undefined))===JSON.stringify(b[k]??(k==='excludeMatches'?[]:k==='matchOriginAsFallback'?false:undefined)));
+      // Register MAIN-world scripts together whenever any changes.
       const reorder=specs.some(b=>b.world==='MAIN'&&!sameSpec(registered.find(a=>a.id===b.id),b)) ||
         registered.some(a=>a.world==='MAIN'&&!specs.some(b=>a.id===b.id));
       const modified=specs.filter(b=>reorder&&b.world==="MAIN"||!sameSpec(registered.find(a=>a.id===b.id),b));
@@ -348,48 +370,62 @@
         await chrome.tabs.sendMessage(t.id, {
           action: 'inkShieldStop'
         }).catch(() => { });
-
       }
 
       if (
         !skip &&
         (!prior.on || switching || excluded(host, prior.paused))
       ) {
-        const mainFiles = excluded(host,noPopup)?[]:['shield/defuse.js'];
+        const topMainFiles = excluded(host,noPopup)?[]:['shield/defuse.js'];
 
         if (strict(state, host)) {
-          mainFiles.unshift('shield/sites.js',!modern?'shield/fortress.js':excluded(host,noPopup)?'shield/navigation.js':'shield/fortress31.js');
-        }
-
-        if (usePro && !excluded(host,off('scriptlets')) && covered(host, domainsIndex)) {
-          mainFiles.push(modern?'shield/indexed.js':'shield/pro/scriptlets.js');
+          topMainFiles.unshift('shield/sites.js',!modern?'shield/fortress.js':excluded(host,noPopup)?'shield/navigation.js':'shield/fortress31.js');
         }
 
         const isoFiles = usePro
           ? ['shield/page.js', 'shield/pro/cosmetic-runner.js']
           : ['shield/page.js'];
+        if (!excluded(host, off('player'))) isoFiles.push('shield/player-bridge.js');
 
-        // Register isolated-world stop listeners first.
+        // Register isolated-world stop listeners first across all frames.
         await script.executeScript({
-          target: { tabId: t.id },
+          target: { tabId: t.id, allFrames: true },
           files: isoFiles,
           world: 'ISOLATED',
           injectImmediately: true
         }).catch(() => { });
 
-        if(!mainFiles.length)return;
-        await script.executeScript({
-          target: { tabId: t.id },
-          files: mainFiles,
-          world: 'MAIN',
-          injectImmediately: true
-        }).catch(() => { });
+        if (!excluded(host, off('player'))) {
+          await script.executeScript({
+            target: { tabId: t.id, allFrames: true },
+            files: ['shield/player-shield.js'],
+            world: 'MAIN',
+            injectImmediately: true
+          }).catch(() => { });
+        }
+
+        if (usePro && !excluded(host,off('scriptlets')) && covered(host, domainsIndex)) {
+          await script.executeScript({
+            target: { tabId: t.id, allFrames: true },
+            files: [modern?'shield/indexed.js':'shield/pro/scriptlets.js'],
+            world: 'MAIN',
+            injectImmediately: true
+          }).catch(() => { });
+        }
+
+        if (topMainFiles.length) {
+          await script.executeScript({
+            target: { tabId: t.id },
+            files: topMainFiles,
+            world: 'MAIN',
+            injectImmediately: true
+          }).catch(() => { });
+        }
       }
     }
     for (let i = 0; i < tabs.length; i += 6) await Promise.allSettled(tabs.slice(i, i + 6).map(refresh));
     return state;
   }
-
 
   // Ephemeral correlation only. Never persist browsing URLs or act on a page-supplied tab ID.
   const gestures = new Map(), children = new Map(), recoveries = new Map();
@@ -410,8 +446,10 @@
     const ad=url=>{
       try{
         const u=new URL(url);
-        return /(?:^|\.)(?:proxy\.cdn\.yandex\.net|an\.yandex\.ru|mc\.yandex\.ru|doubleclick\.net|googlesyndication\.com|popads\.net|popcash\.net|adfox\.ru|adsterra\.com)$/i.test(u.hostname)||
-          /(?:^|[./_-])(?:popunder|adclick|clickunder|adredirect|adsterra|popads|go2offer)(?:[./_-]|$)/i.test(u.hostname+u.pathname);
+        const h=u.hostname.toLowerCase();
+        return PLAYER_AD_DOMAINS.some(d=>h===d||h.endsWith('.'+d))||
+          /(?:^|\.)(?:doubleclick\.net|googlesyndication\.com)$/i.test(h)||
+          /(?:^|[./_-])(?:popunder|adclick|clickunder|adredirect|adsterra|popads|go2offer)(?:[./_-]|$)/i.test(h+u.pathname);
       }catch{return false}
     };
     const blank=details.url==='about:blank';
@@ -421,7 +459,7 @@
       if(blank)await new Promise(resolve=>setTimeout(resolve,350));
       const [state,source,target]=await Promise.all([read(),chrome.tabs.get(details.sourceTabId),chrome.tabs.get(details.tabId)]);
       const host=hostOf(source.url);
-      if(!state.on||!host||temporaryTabs.has(details.sourceTabId)||excluded(host,[...state.paused,...state.compatible,...disabled(state,'popup'),...disabled(state,'navigation')]))return;
+      if(!state.on||!host||temporaryTabs.has(details.sourceTabId)||excluded(host,[...state.paused,...disabled(state,'popup'),...disabled(state,'player')]))return;
       if(!await hasAccess())return;
       const actual=target.pendingUrl||target.url||details.url;
       if(ad(actual)||(blank&&actual==='about:blank'&&!target.active))await chrome.tabs.remove(details.tabId);
@@ -476,8 +514,8 @@
         script.executeScript({ target, world: 'ISOLATED', func: () => [globalThis.__inkOverlayCount || 0,Math.round((performance.memory?.usedJSHeapSize||0)/1048576),globalThis.__inkEvents32||[]] })
       ]);
       const count = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
-      const [base, extra, redirects, recovered] = (a?.[0]?.result || []).map(count);
-      Object.assign(out, { popups: base + extra, redirects, recovered, overlays: count(b?.[0]?.result?.[0]??b?.[0]?.result),events:b?.[0]?.result?.[2]||[],heap:count(b?.[0]?.result?.[1]) });
+      const [baseCount, extraCount, redirects, recovered] = (a?.[0]?.result || []).map(count);
+      Object.assign(out, { popups: baseCount + extraCount, redirects, recovered, overlays: count(b?.[0]?.result?.[0]??b?.[0]?.result),events:b?.[0]?.result?.[2]||[],heap:count(b?.[0]?.result?.[1]) });
     } catch { }
     try {
       const matches = await dnr.getMatchedRules({ tabId: id });
@@ -505,17 +543,20 @@
       const frame=hostOf(s.url)||hostOf(s.origin);
       if(!host){reply(false);return}
       Promise.all([read(),hasAccess()]).then(([state,access])=>{
-        const muted=[...state.paused,...state.compatible,...disabled(state,'popup'),...disabled(state,'navigation'),...disabled(state,'network')];
+        const muted=[...state.paused,...disabled(state,'player')];
         reply(Boolean(state.on&&access&&!temporaryTabs.has(s.tab.id)&&!excluded(host,muted)&&!excluded(frame,muted)));
       }).catch(()=>reply(false));
       return true;
     }
-    if(m?.action==='shieldPageConfig' && s.tab?.id && s.frameId===0){
-      const h=hostOf(s.url);
+    if(m?.action==='shieldPageConfig' && s.tab?.id){
+      const pageHost=hostOf(s.tab.url)||hostOf(s.url);
+      const frameHost=hostOf(s.url)||pageHost;
       Promise.all([read(),dnr.getSessionRules()]).then(([st,rules])=>{
-        const temporary=rules.some(r=>r.id===tempId(s.tab.id)&&r.condition.initiatorDomains?.includes(h));
+        const temporary=rules.some(r=>r.id===tempId(s.tab.id)&&r.condition.initiatorDomains?.includes(pageHost));
         if(temporary)temporaryTabs.add(s.tab.id);
-        reply({adaptive:!st.prefs.classic&&!st.prefs.legacy,memory:st.prefs.memory,legacy:st.prefs.legacy,muted:excluded(h,disabled(st,'cosmetic')),temporary});
+        const cosmeticOff=disabled(st,'cosmetic');
+        const isMuted=!st.on||excluded(pageHost,st.paused)||excluded(frameHost,st.paused)||excluded(pageHost,cosmeticOff)||excluded(frameHost,cosmeticOff);
+        reply({adaptive:!st.prefs.classic&&!st.prefs.legacy,memory:st.prefs.memory,legacy:st.prefs.legacy,muted:isMuted,temporary});
       }).catch(()=>reply({}));
       return true;
     }
@@ -529,21 +570,24 @@
       }
       return;
     }
-    // Serve hostname-specific cosmetic CSS rules for Pro mode from worker memory
+    // Serve hostname-specific cosmetic CSS rules for Pro mode from worker memory (top frame + player subframes)
     if (m?.action === 'inkProCosmetics' && s.tab?.id && typeof m.host === 'string') {
       (async () => {
         const st = await read();
-        if (!st.on || st.mode === 'standard' || excluded(m.host, st.paused)) return { css: '', procedural: [] };
+        const tabHost = hostOf(s.tab.url);
+        if (!st.on || st.mode === 'standard' || excluded(m.host, st.paused) || excluded(tabHost, st.paused)) return { css: '', procedural: [] };
+        const cosmeticMuted = excluded(m.host, disabled(st, 'cosmetic')) || excluded(tabHost, disabled(st, 'cosmetic'));
+        const procMuted = excluded(m.host, disabled(st, 'procedural')) || excluded(tabHost, disabled(st, 'procedural'));
         if(!st.prefs.legacy){
           const selectors=[],styles=[],proc=[];
           const labels=m.host.toLowerCase().split('.');
           try{
             for(let i=0;i<labels.length-1;i++){
-              const [c,s,p]=await fast.read(labels.slice(i).join('.'),st.prefs.memory);
-              selectors.push(...c);styles.push(...s);proc.push(...p);
+              const [c,sRules,p]=await fast.read(labels.slice(i).join('.'),st.prefs.memory);
+              selectors.push(...c);styles.push(...sRules);proc.push(...p);
             }
-            return {css:excluded(m.host,disabled(st,'cosmetic'))?'':selectors.map(q=>q+'{display:none!important}').join('\n')+styles.join('\n'),
-              procedural:excluded(m.host,disabled(st,'procedural'))?[]:proc};
+            return {css:cosmeticMuted?'':selectors.map(q=>q+'{display:none!important}').join('\n')+styles.join('\n'),
+              procedural:procMuted?[]:proc};
           }catch{indexFailure=true;fast.reset(st.prefs.memory)}
         }
         const { byDomain, styles, procedural } = await loadCosmetics();
@@ -556,7 +600,7 @@
           if (procedural[d]) procRules.push(...procedural[d]);
         }
         const css = (selectors.length ? selectors.join('{display:none!important}\n') + '{display:none!important}\n' : '') + styleRules.join('\n');
-        return { css:excluded(m.host,disabled(st,'cosmetic'))?'':css, procedural:excluded(m.host,disabled(st,'procedural'))?[]:procRules };
+        return { css:cosmeticMuted?'':css, procedural:procMuted?[]:procRules };
       })().then(reply, () => reply({ css: '', procedural: [] }));
       return true;
     }
@@ -626,7 +670,6 @@
     }else if(m.op==='temporary'){
       if(!host||host!==m.host||!prior.on||prefs.legacy)throw Error('Open the dashboard from an active website.');
       const id=tempId(tab.id);
-
       await dnr.updateSessionRules({removeRuleIds:[id],addRules:m.clear?[]:[{
         id,priority:2147483646,action:{type:'allow'},condition:{tabIds:[tab.id],initiatorDomains:[host],
         resourceTypes:['script','image','sub_frame','xmlhttprequest','media','ping','websocket','other']}
@@ -664,7 +707,6 @@
     if(!policy||!on||prefs.legacy||!prefs.auto||!prefs.feed||!await hasAccess())return;
     const {lastChecked=0}=await chrome.storage.local.get('lastChecked');
     if(Date.now()-lastChecked<86400000)return;
-
     await control({op:'update',automatic:true});
   }
   if(policy)chrome.runtime.onStartup?.addListener(()=>change(checkUpdates).catch(()=>{}));

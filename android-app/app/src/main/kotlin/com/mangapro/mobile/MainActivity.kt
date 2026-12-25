@@ -235,6 +235,9 @@ open class MainActivity : AppCompatActivity() {
         runCatching { tab.earlyHandler?.remove() }
         tab.earlyHost = null
         tab.earlyHandler = null
+        tab.subframeHandlers.values.forEach { runCatching { it.remove() } }
+        tab.subframeHandlers.clear()
+        tab.subframeQueued.clear()
         tab.docStartHandlers.forEach { runCatching { it.remove() } }
         tab.docStartHandlers.clear()
     }
@@ -243,17 +246,19 @@ open class MainActivity : AppCompatActivity() {
         val wv = tab.webView
         if (wv != null) {
             if (!dead) {
-                if(dropSavedState) tab.scrollY = wv.scrollY else saveTabSnapshot(tab)
+                if (dropSavedState) tab.scrollY = wv.scrollY else saveTabSnapshot(tab)
                 removeTabScripts(tab)
-                if(wv===browser)exitVideo()
+                if (wv === browser) exitVideo()
             } else {
                 tab.docStartHandlers.clear()
+                tab.subframeHandlers.clear()
+                tab.subframeQueued.clear()
                 tab.earlyHandler = null
                 tab.earlyHost = null
             }
-            if(::bottomStrip.isInitialized)bottomStrip.cancelTabMotion(tab)
+            if (::bottomStrip.isInitialized) bottomStrip.cancelTabMotion(tab)
             tab.webView = null
-            tab.faviconHost=null
+            tab.faviconHost = null
             wv.disposeBrowser(dead)
             tab.captureAllowed = false
         }
@@ -1437,11 +1442,15 @@ open class MainActivity : AppCompatActivity() {
                 if (view !== tab.webView || tab !== activeTab || inkShown || !isUserGesture || resultMsg == null) return false
                 val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
                 val child = WebView(this@MainActivity)
-                profile?.let{WebViewCompat.setProfile(child,it)}
+                profile?.let { WebViewCompat.setProfile(child, it) }
                 popupViews++
                 pendingPopups.add(child)
                 child.settings.apply { allowContentAccess = false; allowFileAccess = false }
                 var closed = false
+                val popupTrap = Regex(
+                    """(?:^|[./_-])(?:popunder|popads?|adclick|clickunder|adserver|adredirect|adsterra|doubleclick|go2offer)(?:[./_-]|$)""",
+                    RegexOption.IGNORE_CASE
+                )
                 fun closeChild() {
                     if (closed || !pendingPopups.remove(child)) return
                     closed = true
@@ -1450,19 +1459,27 @@ open class MainActivity : AppCompatActivity() {
                 }
                 child.webViewClient = object : WebViewClient() {
                     override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
-                        if (!closed && pendingPopups.remove(v)) { closed = true; popupViews--; v.disposeBrowser(dead=true) }
+                        if (!closed && pendingPopups.remove(v)) { closed = true; popupViews--; v.disposeBrowser(dead = true) }
                         return true
                     }
                     override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
                         val uri = req.url
                         val targetUrl = uri.toString()
-                        val blockedAd = shieldOn && shield.isBlockedMainFrame(
-                            url = targetUrl,
-                            pageHost = tab.host,
-                            isPaused = tab.paused,
-                            isStrict = shield.fortress && !tab.compatible,
-                            isTempAllow = tab.tempAllowHost == tab.host
-                        )
+                        val targetHost = uri.host.orEmpty().lowercase()
+                        val targetPath = uri.path.orEmpty()
+                        val decodedPath = runCatching { java.net.URLDecoder.decode(targetPath, "UTF-8") }.getOrDefault(targetPath)
+                        val blockedAd = shieldOn && (
+                            shield.isBlockedMainFrame(
+                                url = targetUrl,
+                                pageHost = tab.host,
+                                isPaused = tab.paused,
+                                isStrict = shield.fortress && !tab.compatible,
+                                isTempAllow = tab.tempAllowHost == tab.host
+                            ) ||
+                                (!shield.config.off(tab.host, "player") && PlayerNetwork.isAdHost(targetHost, targetPath)) ||
+                                (!shield.config.off(tab.host, "popup") &&
+                                    (popupTrap.containsMatchIn(targetHost + targetPath) || popupTrap.containsMatchIn(targetHost + decodedPath)))
+                            )
                         if (tab === activeTab && tab.webView === view && !isDestroyed && !inkShown && !closed && !blockedAd && !tab.popupDialogOpen && req.isForMainFrame &&
                             uri.scheme in setOf("http", "https") && uri.host != null && uri.userInfo == null
                         ) {
@@ -1499,10 +1516,11 @@ open class MainActivity : AppCompatActivity() {
                     return true
                 }
 
+                val shieldActive = shield.ready && shield.enabled && !tab.paused && tab.tempAllowHost != tab.host
+
                 if (request.isForMainFrame) {
                     val toHost = u.host.orEmpty().lowercase()
                     val external = tab.navigation.isExternal(tab.host, toHost)
-                    val shieldActive = shield.ready && shield.enabled && !tab.paused && tab.tempAllowHost != tab.host
                     val now = SystemClock.elapsedRealtime()
                     val upgradedUrl = if (isHttp) "https://" + u.toString().substring(7) else u.toString()
 
@@ -1522,8 +1540,8 @@ open class MainActivity : AppCompatActivity() {
                         return true
                     }
 
-                    // Preserve genuine external taps and never replay POST requests.
-                    if (shieldActive && request.method == "GET" && !shield.config.off(tab.host,"navigation") && external && !request.hasGesture() && (tab.popupDialogOpen || now < tab.popupGuardUntil)) {
+                    // 3. Preserve genuine external taps and never replay POST requests.
+                    if (shieldActive && request.method == "GET" && !shield.config.off(tab.host, "navigation") && external && !request.hasGesture() && (tab.popupDialogOpen || now < tab.popupGuardUntil)) {
                         if (tab === activeTab && !tab.popupDialogOpen) confirmRedirect(tab, Uri.parse(upgradedUrl))
                         return true
                     }
@@ -1549,25 +1567,59 @@ open class MainActivity : AppCompatActivity() {
                         return true
                     }
                     prepareScriptletsForTab(tab, u)
+                } else if (shieldActive) {
+                    // Block cross-origin ad/popunder redirects inside embedded player iframes.
+                    val toHost = u.host.orEmpty().lowercase()
+                    val toPath = u.path.orEmpty()
+                    if (shield.isBlockedMainFrame(
+                            url = u.toString(),
+                            pageHost = tab.host,
+                            isPaused = tab.paused,
+                            isStrict = shield.fortress && !tab.compatible,
+                            isTempAllow = tab.tempAllowHost == tab.host
+                        ) || (!shield.config.off(tab.host, "player") && PlayerNetwork.isAdHost(toHost, toPath))
+                    ) {
+                        return true
+                    }
                 }
                 return false
             }
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val u = request?.url?.toString() ?: return null
-                if (request.url.host.equals(InkEngine.HOST, true)) return WebResourceResponse("text/plain", "UTF-8", null)
+                val reqUri = request?.url ?: return null
+                val u = reqUri.toString()
+                if (reqUri.host.equals(InkEngine.HOST, true)) return WebResourceResponse("text/plain", "UTF-8", null)
                 if (request.isForMainFrame) return null
-                val dest = request.requestHeaders.entries.firstOrNull { it.key.equals("sec-fetch-dest", true) }?.value.orEmpty()
+                val headers = request.requestHeaders
+                val dest = headers.entries.firstOrNull { it.key.equals("sec-fetch-dest", true) }?.value.orEmpty()
+                val accept = headers.entries.firstOrNull { it.key.equals("accept", true) }?.value.orEmpty()
+                val initiator = headers.entries.firstOrNull { it.key.equals("origin", true) || it.key.equals("referer", true) }?.value
+                val frameHost = initiator?.let { runCatching { Uri.parse(it).host?.lowercase() }.getOrNull() } ?: tab.host
                 val host = tab.host
-                return shield.interceptForTab(
+                val response = shield.interceptForTab(
                     url = u,
                     pageHost = host,
                     destination = dest,
                     isPaused = tab.paused,
                     isStrict = shield.fortress && !tab.compatible,
                     isTempAllow = !host.isNullOrBlank() && tab.tempAllowHost == host,
-                    method = request.method
+                    method = request.method,
+                    frameHost = frameHost,
+                    acceptHeader = accept
                 )
+                if (response == null && shield.ready && shield.enabled && shield.proMode && !tab.paused &&
+                    (dest.equals("iframe", true) || dest.equals("frame", true)) &&
+                    reqUri.scheme.equals("https", true)
+                ) {
+                    val subHost = reqUri.host?.lowercase()
+                    if (!subHost.isNullOrBlank() && subHost != host && !isHostPaused(subHost)) {
+                        val origin = "https://" + subHost + if (reqUri.port > 0) ":" + reqUri.port else ""
+                        if (tab.subframeQueued.add(origin)) {
+                            view?.post { prepareSubframeScriptsForTab(tab, reqUri, origin) }
+                        }
+                    }
+                }
+                return response
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -1663,6 +1715,47 @@ open class MainActivity : AppCompatActivity() {
         if (tab.earlyHandler != null) tab.earlyHost = origin
     }
 
+    private fun prepareSubframeScriptsForTab(tab: TabSession, uri: Uri, origin: String) {
+        val wv = tab.webView ?: return
+        if (tab.docStartHandlers.isEmpty() || !shield.ready || !shield.enabled || !shield.proMode || tab.paused) return
+        if (tab.subframeHandlers.containsKey(origin)) return
+        val host = uri.host?.lowercase() ?: return
+        if (isHostPaused(host)) return
+        scope.launch {
+            val program = withContext(Dispatchers.Default) {
+                val hasS = shield.hasScriptlets(host)
+                val hasC = shield.hasCosmeticsOrProcedural(host)
+                if (!hasS && !hasC) return@withContext ""
+                val scriptlets = if (hasS) shield.scriptletsFor(host) else ""
+                val cosmetics = if (hasC) shield.buildCosmeticPayloadJs(host) else ""
+                if (scriptlets.isEmpty() && cosmetics.isEmpty()) return@withContext ""
+                buildString {
+                    append("(() => {\n")
+                    append("  if (window === window.top) return;\n")
+                    if (scriptlets.isNotEmpty()) {
+                        append(scriptlets).append("\n")
+                    }
+                    if (cosmetics.isNotEmpty()) {
+                        append("  const __mpSubCosm = () => {\n")
+                        append(cosmetics).append("\n")
+                        append("  };\n")
+                        append("  if (document.documentElement) __mpSubCosm();\n")
+                        append("  else document.addEventListener('DOMContentLoaded', __mpSubCosm, { once: true });\n")
+                    }
+                    append("})();")
+                }
+            }
+            if (program.isEmpty() || tab.webView !== wv || tab.docStartHandlers.isEmpty() || tab.subframeHandlers.containsKey(origin)) return@launch
+            if (tab.subframeHandlers.size >= 4) {
+                val oldestKey = tab.subframeHandlers.keys.first()
+                runCatching { tab.subframeHandlers.remove(oldestKey)?.remove() }
+                tab.subframeQueued.remove(oldestKey)
+            }
+            runCatching { WebViewCompat.addDocumentStartJavaScript(wv, program, setOf(origin)) }
+                .getOrNull()?.let { tab.subframeHandlers[origin] = it }
+        }
+    }
+
     private fun syncDocumentStartShieldAll() {
         for (tab in allTabs()) {
             refreshTabShieldFlags(tab)
@@ -1680,7 +1773,7 @@ open class MainActivity : AppCompatActivity() {
             prefs.all.keys.filter { it.startsWith("paused:") && prefs.getBoolean(it, false) }
                 .map { it.removePrefix("paused:") }
         )
-        shield.workerPaused=(0 until paused.length()).map{paused.getString(it)}.toSet()
+        shield.workerPaused = (0 until paused.length()).map { paused.getString(it) }.toSet()
         val compat = JSONArray(
             prefs.all.keys.filter { it.startsWith("compatible:") && prefs.getBoolean(it, false) }
                 .map { it.removePrefix("compatible:") }
@@ -1690,23 +1783,27 @@ open class MainActivity : AppCompatActivity() {
         val popupOff = cfg.exceptions("popup")
         val navOff = cfg.exceptions("navigation")
         val visualOff = cfg.exceptions("cosmetic")
+        val playerOff = cfg.exceptions("player")
         val fortress = if (!shield.fortress) "" else if (cfg.legacy) shield.fortressJs else shield.modernJs
         val guard = if (shield.fortress && popupOff.length() > 0) shield.navJs else ""
         val profile = cfg.memory
         val baseScript = """
             (() => {
               const h = location.hostname.toLowerCase();
-              const sites=[h,...Array.from(location.ancestorOrigins||[],o=>{try{return new URL(o).hostname}catch{return ''}})];
-              const exempt=[...$paused,...$compat,...$navOff,...$popupOff,...${cfg.exceptions("network")}];
-              const inkAndroidPlayer=!sites.some(s=>exempt.some(x=>s===x||s.endsWith('.'+x)));
+              const sites=[h,...Array.from(location.ancestorOrigins||[],o=>{try{return new URL(o).hostname.toLowerCase()}catch{return ''}}).filter(Boolean)];
+              const anyMatch=(list,arr)=>list.some(s=>arr.some(x=>s===x||s.endsWith('.'+x)));
+              const playerExempt=[...$paused,...$playerOff];
+              const inkAndroidPlayer=!anyMatch(sites,playerExempt);
               ${shield.playerJs}
-              if (window !== window.top || location.protocol !== 'https:') return;
-              const matches=arr=>arr.some(site=>site===h||h.endsWith('.'+site));
-              if (matches($paused)) return;
-              const inkAndroidPolicy={adaptive:${!cfg.legacy && !cfg.prefs.optBoolean("classic")},permit:'${tab.permitEvent}',memory:'$profile',sites:matches($visualOff)?{[h]:{disabled:['cosmetic']}}:{}};
-              const allowPopup=matches($popupOff);
+              if (location.protocol !== 'https:') return;
+              if (anyMatch(sites,$paused)) return;
+              const visualMuted=anyMatch(sites,$visualOff);
+              const inkAndroidPolicy={adaptive:${!cfg.legacy && !cfg.prefs.optBoolean("classic")},permit:'${tab.permitEvent}',muted:visualMuted,memory:'$profile',sites:{}};
               ${shield.pageJs}
               ;
+              if (window !== window.top) return;
+              const matches=arr=>arr.some(site=>site===h||h.endsWith('.'+site));
+              const allowPopup=matches($popupOff);
               if (!matches($compat) && !matches($navOff)) {
                   if(allowPopup){
                       $guard

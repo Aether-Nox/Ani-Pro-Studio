@@ -1,7 +1,8 @@
-// shield/page.js — isolated-world cosmetic, overlay & anti-adblock wall shield
+// shield/page.js — isolated-world cosmetic, overlay & anti-adblock wall shield (top frame + player subframes)
 (() => {
   if (globalThis.__inkPageShield) return;
 
+  const isTop = window === window.top;
   globalThis.__inkOverlayCount = 0;
   let muted=false,pace=160,adaptive=false,quiet=0;
   const incidents=[];
@@ -43,7 +44,8 @@
     style.textContent +=
       'ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-promoted-sparkles-web-renderer,ytd-display-ad-renderer,' +
       'ytd-companion-slot-renderer,ytd-promoted-video-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-video-renderer,' +
-      'ytm-ad-slot-renderer,#masthead-ad,#player-ads,.ytp-ad-overlay-container,.ytd-enforcement-message-view-model{display:none!important}';
+      'ytm-ad-slot-renderer,#masthead-ad,#player-ads,.video-ads,.ytp-ad-module,.ytp-ad-overlay-container,' +
+      '.ytp-ad-player-overlay,.ytp-ad-player-overlay-layout,.ytp-ad-action-interstitial,.ytd-enforcement-message-view-model{display:none!important}';
   }
 
   const hidden = new Set();
@@ -51,7 +53,7 @@
   const blurred = new Map();
   const wallSelector = 'div,section,aside,dialog,[role="dialog"],[aria-modal="true"]';
   function enqueue(node) {
-    if (!(node instanceof Element) || pending.size >= 128) return;
+    if (!isTop || !(node instanceof Element) || pending.size >= 128) return;
     if (node.matches(wallSelector)) pending.add(node);
     const parent = node.parentElement?.closest(wallSelector);
     if (parent) pending.add(parent);
@@ -123,7 +125,6 @@
     }
 
     // Case B: Floating/sticky ad iframe container (corner popups, bottom sticky bars)
-    // Case B: Floating/sticky ad iframe container (corner popups, bottom sticky bars)
     if (frame && s.position === 'fixed' && r.width >= 120 && r.height >= 40) {
       const src = el.getAttribute('src') || '';
       const isCrossOrigin = /^https?:/.test(src) && !src.startsWith(location.origin);
@@ -138,9 +139,9 @@
     }
   }
 
-  // 2. Detect & remove anti-adblock modals / blur overlays and unlock scroll
+  // 2. Detect & remove anti-adblock modals / blur overlays and unlock scroll (top frame only)
   function scanAntiAdblockWalls() {
-    if (!document.body) return;
+    if (!isTop || !document.body) return;
     let removedWall = false;
     const candidates = [...pending];
     pending.clear();
@@ -185,7 +186,7 @@
       }
     }
     for (const iframe of document.querySelectorAll('iframe')) inspectOverlay(iframe);
-    scanAntiAdblockWalls();
+    if (isTop) scanAntiAdblockWalls();
     if(adaptive)quiet=Math.min(4,quiet+1);
   }
 
@@ -221,7 +222,7 @@
   // Stop click-hijack events hitting invisible overlays before page listeners fire
   function guardClick(e) {
     if (!e.isTrusted) return;
-    if (!temporary && strictClicks && e.type === 'click' && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && globalThis.chrome?.runtime?.id) {
+    if (isTop && !temporary && strictClicks && e.type === 'click' && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && globalThis.chrome?.runtime?.id) {
       const dest = e.target?.closest?.('a[href]')?.href;
       if (typeof dest === 'string' && dest.startsWith(location.origin + '/'))
         chrome.runtime.sendMessage({ action: 'inkClick', dest:dest.split(/[?#]/)[0] }).catch(() => { });

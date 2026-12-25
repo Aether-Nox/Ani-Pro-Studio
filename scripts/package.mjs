@@ -7,7 +7,7 @@ files.push(...readdirSync('icons/type').map(f=>'icons/type/'+f),'browser.html','
 files.push(
   ...Array.from({length:64},(_,i)=>'shield/idx/'+i+'.dat'),
   ...['policy.js','center.js','center.css','control.html','indexed.js','runtime.js','regional.js','index.wasm','fortress31.js','navigation.js'].map(n=>'shield/'+n),
-  'shield/player-bridge.js','shield/player-shield.js','shield/stubs/vast.xml','shield/stubs/noop.js',
+  'shield/player-bridge.js','shield/player-shield.js','shield/stubs/vast.xml','shield/stubs/noop.js','shield/stubs/ima3.js',
   'shield/sites.js','shield/fortress.js','shield/brave.json','shield/BRAVE-LICENSE.txt','shield/worker.js', 'shield/page.js', 'shield/defuse.js', 'shield/noop.js',
   'shield/menu.js', 'shield/domains.json', 'shield/NOTICE.txt','shield/pro/procedural.json','shield/pro/rulesets/annoyances_mobile.json',
   'shield/pro/cosmetic-runner.js', 'shield/pro/cosmetics.json',

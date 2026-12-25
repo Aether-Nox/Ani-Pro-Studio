@@ -1,6 +1,6 @@
 // Shared between the extension worker, controller and private Ink document.
 globalThis.ShieldPolicy=(()=>{
- const names=['cosmetic','procedural','scriptlets','brave','popup','navigation'];
+ const names=['cosmetic','procedural','scriptlets','brave','popup','navigation','player'];
  const valid=h=>typeof h==='string'&&h.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(h);
  function domains(rows,max){
    if(!Array.isArray(rows)||rows.length>max||!rows.every(valid))throw Error('Invalid or excessive domains. Use one hostname per line.');

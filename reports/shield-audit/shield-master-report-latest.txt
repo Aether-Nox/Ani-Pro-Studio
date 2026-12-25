@@ -1,33 +1,30 @@
 ============================================================================================
 MANGA PRO SHIELD 3.0 — MASTER SECURITY, AD-BLOCKING & PLATFORM QA REPORT
 ============================================================================================
-Generated        : 2026-12-23T10:13:23.974Z
-Suite Version    : 3.0.1-master-qa
-Total Duration   : 284.70 s
-Git Commit       : 7046405 (dirty working tree)
-Extension Ver    : 18.2.4
+Generated        : 2026-12-25T04:09:14.828Z
+Suite Version    : 3.2.0-master-qa
+Total Duration   : 54.31 s
+Git Commit       : f6ca6e3 (dirty working tree)
+Extension Ver    : 18.2.6
 Host OS / Node   : win32 10.0.26300 (x64) / v26.2.0
-Overall Verdict  : PASS WITH WARNINGS
-Checks Summary   : Total=54 | PASS=52 | FAIL=0 | WARN=2 | SKIP=0
-Pass Rate        : 96.3% (52/54 executed)
-Security Score   : 96.7% (29/30 security checks passed)
-Failed Severity  : CRITICAL=0 HIGH=0 MEDIUM=0 LOW=0
+Overall Verdict  : FAIL
+Checks Summary   : Total=35 | PASS=32 | FAIL=3 | WARN=0 | SKIP=0
+Pass Rate        : 91.4% (32/35 executed)
+Security Score   : 94.7% (18/19 security checks passed)
+Failed Severity  : CRITICAL=1 HIGH=1 MEDIUM=1 LOW=0
 
 --------------------------------------------------------------------------------------------
 1. SUITE BREAKDOWN
 --------------------------------------------------------------------------------------------
 SUITE                    PASS     FAIL     WARN     SKIP     TOTAL   
-Desktop-Static           5        0        1        0        6       
-Android-Static           3        0        1        0        4       
-Unit-VM                  6        0        0        0        6       
-Desktop-Chrome           8        0        0        0        8       
-Public-Chrome            5        0        0        0        5       
-Desktop-Brave            8        0        0        0        8       
-Public-Brave             5        0        0        0        5       
+Desktop-Static           5        1        0        0        6       
+Android-Static           4        0        0        0        4       
+Unit-VM                  4        2        0        0        6       
+Desktop-Chrome           7        0        0        0        7       
+Desktop-Brave            7        0        0        0        7       
 Android-Ink              2        0        0        0        2       
 Android-WebView-JS       2        0        0        0        2       
 Android-JUnit            1        0        0        0        1       
-Android-Emulator         7        0        0        0        7       
 
 --------------------------------------------------------------------------------------------
 2. AD-BLOCKING MODE MATRIX
@@ -49,10 +46,10 @@ Brave      Paused     2     2    1     4     1     NO     NO    NO    YES
 --------------------------------------------------------------------------------------------
 [BLOCKED/PASS] (Desktop-Chrome) Reverse popunder (tab swap)
     Expected : Block popup + recover reader URL
-    Evidence : url=http://reader.test:64693/next-chapter, popups=0
+    Evidence : url=http://reader.test:61687/next-chapter, popups=0
 [BLOCKED/PASS] (Desktop-Chrome) Same-click fallback redirect
     Expected : Block popup + block immediate location.assign
-    Evidence : url=http://reader.test:64693/matrix/fortress-nav, popups=0
+    Evidence : url=http://reader.test:61687/matrix/fortress-nav, popups=0
 [BLOCKED/PASS] (Desktop-Chrome) Blank iframe contentWindow/contentDocument.open()
     Expected : Intercept child frame window.open
     Evidence : popups=0
@@ -61,16 +58,16 @@ Brave      Paused     2     2    1     4     1     NO     NO    NO    YES
     Evidence : popups=0
 [BLOCKED/PASS] (Desktop-Chrome) safeFlow spoof (pay.evil-offer.test/login)
     Expected : Block non-userInitiated external jump
-    Evidence : url=http://reader.test:64693/matrix/fortress-nav
+    Evidence : url=http://reader.test:61687/matrix/fortress-nav
 [BLOCKED/PASS] (Desktop-Chrome) Auto-submitted cross-origin POST form
     Expected : Block external non-userInitiated form redirect
-    Evidence : url=http://reader.test:64693/matrix/fortress-nav
+    Evidence : url=http://reader.test:61687/matrix/fortress-nav
 [BLOCKED/PASS] (Desktop-Chrome) Delayed popup + about:blank + /popunder
     Expected : Block all programmatic traps
-    Evidence : url=http://reader.test:64693/matrix/fortress-nav, popups=0
+    Evidence : url=http://reader.test:61687/matrix/fortress-nav, popups=0
 [BLOCKED/PASS] (Desktop-Chrome) Legitimate www. canonical redirect
     Expected : Allow reader.test -> www.reader.test
-    Evidence : url=http://www.reader.test:64693/next-chapter
+    Evidence : url=http://www.reader.test:61687/next-chapter
 [BLOCKED/PASS] (Desktop-Chrome) Public kill switch probe (__inkShieldRestore / __inkFortress.stop)
     Expected : Both undefined
     Evidence : {"hasShieldRestore":false,"hasFortressStop":false,"dataInkKLeaked":false,"fortressFrozen":true,"statsTampered":false,"openOverwritten":false,"globalsProtected":
@@ -88,10 +85,10 @@ Brave      Paused     2     2    1     4     1     NO     NO    NO    YES
     Evidence : clean
 [BLOCKED/PASS] (Desktop-Brave) Reverse popunder (tab swap)
     Expected : Block popup + recover reader URL
-    Evidence : url=http://reader.test:64845/next-chapter, popups=0
+    Evidence : url=http://reader.test:61758/next-chapter, popups=0
 [BLOCKED/PASS] (Desktop-Brave) Same-click fallback redirect
     Expected : Block popup + block immediate location.assign
-    Evidence : url=http://reader.test:64845/matrix/fortress-nav, popups=0
+    Evidence : url=http://reader.test:61758/matrix/fortress-nav, popups=0
 [BLOCKED/PASS] (Desktop-Brave) Blank iframe contentWindow/contentDocument.open()
     Expected : Intercept child frame window.open
     Evidence : popups=0
@@ -100,16 +97,16 @@ Brave      Paused     2     2    1     4     1     NO     NO    NO    YES
     Evidence : popups=0
 [BLOCKED/PASS] (Desktop-Brave) safeFlow spoof (pay.evil-offer.test/login)
     Expected : Block non-userInitiated external jump
-    Evidence : url=http://reader.test:64845/matrix/fortress-nav
+    Evidence : url=http://reader.test:61758/matrix/fortress-nav
 [BLOCKED/PASS] (Desktop-Brave) Auto-submitted cross-origin POST form
     Expected : Block external non-userInitiated form redirect
-    Evidence : url=http://reader.test:64845/matrix/fortress-nav
+    Evidence : url=http://reader.test:61758/matrix/fortress-nav
 [BLOCKED/PASS] (Desktop-Brave) Delayed popup + about:blank + /popunder
     Expected : Block all programmatic traps
-    Evidence : url=http://reader.test:64845/matrix/fortress-nav, popups=0
+    Evidence : url=http://reader.test:61758/matrix/fortress-nav, popups=0
 [BLOCKED/PASS] (Desktop-Brave) Legitimate www. canonical redirect
     Expected : Allow reader.test -> www.reader.test
-    Evidence : url=http://www.reader.test:64845/next-chapter
+    Evidence : url=http://www.reader.test:61758/next-chapter
 [BLOCKED/PASS] (Desktop-Brave) Public kill switch probe (__inkShieldRestore / __inkFortress.stop)
     Expected : Both undefined
     Evidence : {"hasShieldRestore":false,"hasFortressStop":false,"dataInkKLeaked":false,"fortressFrozen":true,"statsTampered":false,"openOverwritten":false,"globalsProtected":
@@ -125,157 +122,89 @@ Brave      Paused     2     2    1     4     1     NO     NO    NO    YES
 [BLOCKED/PASS] (Desktop-Brave) Prototype pollution resilience
     Expected : No crash + still blocks
     Evidence : clean
-[BLOCKED/PASS] (Android-APK) Intent URI injection: javascript URI
-    Expected : Rejected before browsing WebView.loadUrl()
-    Evidence : javascript:void(0)
-[BLOCKED/PASS] (Android-APK) Intent URI injection: file URI
-    Expected : Rejected before browsing WebView.loadUrl()
-    Evidence : file:///etc/hosts
-[BLOCKED/PASS] (Android-APK) Intent URI injection: cleartext HTTP
-    Expected : Rejected before browsing WebView.loadUrl()
-    Evidence : http://insecure.example/test
-[BLOCKED/PASS] (Android-APK) Intent URI injection: synthetic InkEngine host
-    Expected : Rejected before browsing WebView.loadUrl()
-    Evidence : https://ink.mangapro.invalid/index.html
-[BLOCKED/PASS] (Android-APK) Intent URI injection: userinfo HTTPS URI
-    Expected : Rejected before browsing WebView.loadUrl()
-    Evidence : https://user:pass@example.com/
-
---------------------------------------------------------------------------------------------
-4. PERFORMANCE & RAM TELEMETRY
---------------------------------------------------------------------------------------------
-[Desktop Chrome / off] P50=8.2ms | P95=8.7ms | Heap=1403KiB (delta 177KiB) | Script=2ms
-[Desktop Chrome / standard] P50=8ms | P95=9.4ms | Heap=1500KiB (delta 105KiB) | Script=6ms
-[Desktop Chrome / pro] P50=8.3ms | P95=9ms | Heap=1516KiB (delta 107KiB) | Script=9ms
-[Desktop Chrome / fortress] P50=8.3ms | P95=8.5ms | Heap=1523KiB (delta 108KiB) | Script=7ms
-[Desktop Brave / off] P50=8ms | P95=9.5ms | Heap=1397KiB (delta 76KiB) | Script=2ms
-[Desktop Brave / standard] P50=8.4ms | P95=8.6ms | Heap=1559KiB (delta 146KiB) | Script=3ms
-[Desktop Brave / pro] P50=8.3ms | P95=8.7ms | Heap=1504KiB (delta 85KiB) | Script=3ms
-[Desktop Brave / fortress] P50=8.3ms | P95=8.5ms | Heap=1576KiB (delta 165KiB) | Script=4ms
-[Android Ink Home / Initial] Total PSS=143.6 MiB (App=72.9 MiB, WebView Renderer=70.8 MiB)
-[Android Wikipedia / Initial] Total PSS=203 MiB (App=91.2 MiB, WebView Renderer=111.8 MiB)
-[Android Wikipedia / After 6 swipes] Total PSS=181.1 MiB (App=84.9 MiB, WebView Renderer=96.2 MiB)
-[Android One Piece / Initial] Total PSS=279.2 MiB (App=88.7 MiB, WebView Renderer=190.6 MiB)
-[Android One Piece / After 6 swipes] Total PSS=276.4 MiB (App=86.4 MiB, WebView Renderer=190 MiB)
-[Android Tower of God / Initial] Total PSS=319.7 MiB (App=110.3 MiB, WebView Renderer=209.4 MiB)
-[Android Tower of God / After 6 swipes] Total PSS=305.7 MiB (App=98.2 MiB, WebView Renderer=207.5 MiB)
 
 --------------------------------------------------------------------------------------------
 5. FAILURES & WARNINGS
 --------------------------------------------------------------------------------------------
-[WARN/Brave Integration] 8 host(s) in shield/brave.json also appear in Pro static allow rules (sample: ads-api.twitter.com, click.redditmail.com, cmp.huffingtonpost.fr, cmp.lemonde.fr, cmp.telerama.fr).
-    Fix         : Consider filtering cross-list @@|| exceptions in scripts/compile-brave.mjs or scripts/build-android-kotlin.mjs.
-[WARN/Android-Kotlin] InkEngine.kt does not override onRenderProcessGone
+[FAIL/CRITICAL] T001 Desktop-Static :: manifest.json enforces MV3, minimal permissions, strict CSP & disabled-by-default static rulesets
+    Details     : Unexpected web_accessible_resource exposed to websites: shield/stubs/ima3.js
+    Remediation : Audit manifest.json permissions, host_permissions, CSP, and rule_resources.
+[FAIL/HIGH] T012 Unit-VM :: Full Off -> Standard -> Pro -> Fortress -> Compatibility -> Pause -> Off transitions & DNR budgets
+    Details     : Deep equality mismatch: expected ["ink-page-shield","ink-main-shield"], got ["ink-player-shield","ink-player-bridge","ink-page-shield","ink-main-shield"]
+[FAIL/MEDIUM] T016 Unit-VM :: reconcile() restores missing Fortress dynamic Brave rules and missing content scripts on browser startup/update
+    Details     : reconcile(true) on install/update must restore all 5 Fortress scripts: expected 5, got 7
 
 --------------------------------------------------------------------------------------------
 6. COMPLETE TEST EXECUTION LOG
 --------------------------------------------------------------------------------------------
-[PASS] T001 (CRITICAL) Desktop-Static / Permissions & Manifest — manifest.json enforces MV3, minimal permissions, strict CSP & disabled-by-default static rulesets (1ms)
-       -> v18.2.4 · 6 permissions · 4 disabled-by-default rulesets · strict CSP
-[PASS] T002 (CRITICAL) Desktop-Static / Security & Zero-Malware — Hand-written Shield scripts contain zero eval/Function/credentials/exfiltration URLs or public kill switches (4ms)
-       -> 7 scripts (1414 LOC) syntax-verified · zero eval/credentials/public kill switches · handshake consistent
-[PASS] T003 (HIGH    ) Desktop-Static / Filter Integrity — Pro DNR rulesets, redirect surrogates, procedural AST & scriptlets meet Chrome MV3 caps (213ms)
+[FAIL] T001 (CRITICAL) Desktop-Static / Permissions & Manifest — manifest.json enforces MV3, minimal permissions, strict CSP & disabled-by-default static rulesets (1ms)
+       -> Unexpected web_accessible_resource exposed to websites: shield/stubs/ima3.js
+[PASS] T002 (CRITICAL) Desktop-Static / Security & Zero-Malware — Hand-written Shield scripts contain zero eval/Function/credentials/exfiltration URLs or public kill switches (6ms)
+       -> 12 scripts (2430 LOC) syntax-verified · zero eval/credentials/public kill switches · handshake consistent
+[PASS] T003 (HIGH    ) Desktop-Static / Filter Integrity — Pro DNR rulesets, redirect surrogates, procedural AST & scriptlets meet Chrome MV3 caps (182ms)
        -> 1,29,820 DNR rules (0 regex, 550 redirects) · 1207 procedural rules · 43 surrogates
-[WARN] T004 (HIGH    ) Desktop-Static / Brave Integration — shield/brave.json domain hygiene, license notice, dynamic DNR headroom & shared-CDN safety check (99ms)
-       -> 16,898 hosts (34 DNR chunks) · 0 CDN collisions · 8 overlap with Pro allowlist exceptions
-[PASS] T005 (MEDIUM  ) Desktop-Static / Security & Zero-Malware — Desktop release scripts & mobile packaging enforce strict allowlists with no local key/env leakage (9ms)
+[PASS] T004 (HIGH    ) Desktop-Static / Brave Integration — shield/brave.json domain hygiene, license notice, dynamic DNR headroom & shared-CDN safety check (81ms)
+       -> 16,890 hosts (34 DNR chunks) · pinned SHA 2089b8aaa6 · 0 CDN collisions
+[PASS] T005 (MEDIUM  ) Desktop-Static / Security & Zero-Malware — Desktop release scripts & mobile packaging enforce strict allowlists with no local key/env leakage (4ms)
        -> Standard list 51,667 domains · strict allowlist verified
-[PASS] T006 (MEDIUM  ) Desktop-Static / Mobile Archive Integrity — Mobile ZIP/CRX3 archive excludes ONNX models, drops tabCapture/offscreen & includes Shield 3.0 (29ms)
-       -> Mobile ZIP 6.37 MiB · 0 AI models · CRX3 verified
-[PASS] T007 (CRITICAL) Android-Static / Permissions & Manifest — AndroidManifest.xml requests ONLY android.permission.INTERNET with allowBackup=false and cleartext disabled (0ms)
-       -> INTERNET-only · allowBackup=false · usesCleartextTraffic=false · 0 background components
-[WARN] T008 (CRITICAL) Android-Static / Security & Zero-Malware — Kotlin sources pass zero-malware, WebView isolation, CSP, Keystore & document_start checks (2ms)
-       -> 8 Kotlin files clean (zero malware/bridges) · 1 hardening warning(s): InkEngine.kt does not override onRenderProcessGone
-[PASS] T009 (HIGH    ) Android-Static / Filter Integrity — Android shield assets exist, match source, pass size cap & keep shared CDNs unblocked (34ms)
-       -> 16 shield assets (9.55 MiB) · pro=100422, std=51590, brave=16898 · synced with desktop
-[PASS] T010 (CRITICAL) Android-Static / Signed APK Integrity — Signed APK matches SHA-256, contains exact asset parity, valid signature & INTERNET-only manifest (469ms)
-       -> 4.72 MiB · SHA-256 676a78396731 · 100% asset parity · apksigner OK (CN=Manga Pro Mobile) · apkanalyzer not found
-[PASS] T011 (CRITICAL) Unit-VM / Security Boundaries — Worker rejects cross-extension, webpage, and iframe spoofed control messages (3ms)
+[PASS] T006 (MEDIUM  ) Desktop-Static / Mobile Archive Integrity — Mobile ZIP/CRX3 archive excludes ONNX models, drops tabCapture/offscreen & includes Shield 3.1 (26ms)
+       -> Mobile ZIP 7.92 MiB · 0 AI models · CRX3 verified
+[PASS] T007 (CRITICAL) Android-Static / Permissions & Manifest — AndroidManifest.xml requests only INTERNET and USE_BIOMETRIC with allowBackup=false and cleartext disabled (0ms)
+       -> INTERNET + USE_BIOMETRIC · allowBackup=false · usesCleartextTraffic=false · 0 background components
+[PASS] T008 (CRITICAL) Android-Static / Security & Zero-Malware — Kotlin sources pass zero-malware, WebView isolation, CSP, Keystore & document_start checks (3ms)
+       -> 21 Kotlin files clean · zero bridges/malware · document_start + onRenderProcessGone + Keystore GCM verified
+[PASS] T009 (HIGH    ) Android-Static / Filter Integrity — Android shield assets exist, match source, pass size cap & keep shared CDNs unblocked (43ms)
+       -> 16 shield assets (8.44 MiB) · pro=100422, std=51590, brave=16890 · synced with desktop
+[PASS] T010 (CRITICAL) Android-Static / Signed APK Integrity — Signed APK matches SHA-256, contains exact asset parity, valid signature & INTERNET + USE_BIOMETRIC manifest (366ms)
+       -> 7.30 MiB · SHA-256 2a2f5550acb0 · 100% asset parity · apksigner OK (CN=Manga Pro Mobile) · apkanalyzer not found
+[PASS] T011 (CRITICAL) Unit-VM / Security Boundaries — Worker rejects cross-extension, webpage, and iframe spoofed control messages (1ms)
        -> Rejected 16 unauthorized control attempts across 4 spoofed origins
-[PASS] T012 (HIGH    ) Unit-VM / Mode Lifecycle — Full Off -> Standard -> Pro -> Fortress -> Compatibility -> Pause -> Off transitions & DNR budgets (62ms)
-       -> All 6 state transitions verified · Fortress dynamic chunks=clean · 0 leaked rules on Off
-[PASS] T013 (HIGH    ) Unit-VM / Resilience & Rollback — Static rule quota degradation, partial Pro lists, transactional rollback & permission revocation (119ms)
+[FAIL] T012 (HIGH    ) Unit-VM / Mode Lifecycle — Full Off -> Standard -> Pro -> Fortress -> Compatibility -> Pause -> Off transitions & DNR budgets (11ms)
+       -> Deep equality mismatch: expected ["ink-page-shield","ink-main-shield"], got ["ink-player-shield","ink-player-bridge","ink-page-shield","ink-main-shield"]
+[PASS] T013 (HIGH    ) Unit-VM / Resilience & Rollback — Static rule quota degradation, partial Pro lists, transactional rollback & permission revocation (112ms)
        -> Quota degradation, partial list health, transactional rollback & permission revocation all passed
-[PASS] T014 (HIGH    ) Unit-VM / Fortress Correlation — Fortress worker detects opener-child tab swaps and 3-hop noopener chains, then restores tab (43ms)
+[PASS] T014 (HIGH    ) Unit-VM / Fortress Correlation — Fortress worker detects opener-child tab swaps and 3-hop noopener chains, then restores tab (45ms)
        -> Opener/child swap recovery + 3-hop noopener chain detection + goBack restore passed
-[PASS] T015 (HIGH    ) Unit-VM / Tamper Resistance — defuse.js + noop.js protect window.open descriptor, spoof adblock bait & reject non-trusted popups (4ms)
+[PASS] T015 (HIGH    ) Unit-VM / Tamper Resistance — defuse.js + noop.js protect window.open descriptor, spoof adblock bait & reject non-trusted popups (2ms)
        -> Non-writable window.open, untrusted event rejection, private stop key & clean restore verified
-[PASS] T016 (MEDIUM  ) Unit-VM / Startup Reconciliation — reconcile() restores missing Fortress dynamic Brave rules and missing content scripts on browser startup/update (227ms)
-       -> Startup & update reconciliation verified for Fortress dynamic rules and 5 content scripts
-[PASS] T017 (MEDIUM  ) Desktop-Chrome / Mode: Off — Off mode injects zero shields and leaves ads/trackers unblocked as baseline (1310ms)
+[FAIL] T016 (MEDIUM  ) Unit-VM / Startup Reconciliation — reconcile() restores missing Fortress dynamic Brave rules and missing content scripts on browser startup/update (210ms)
+       -> reconcile(true) on install/update must restore all 5 Fortress scripts: expected 5, got 7
+[PASS] T017 (MEDIUM  ) Desktop-Chrome / Mode: Off — Off mode injects zero shields and leaves ads/trackers unblocked as baseline (1312ms)
        -> Baseline confirmed: adScripts=2, trackers=1, braveHost=1
-[PASS] T018 (HIGH    ) Desktop-Chrome / Mode: Standard — Standard mode blocks network ads, first-party ad paths, bait redirects, overlays & anti-adblock walls (1891ms)
+[PASS] T018 (HIGH    ) Desktop-Chrome / Mode: Standard — Standard mode blocks network ads, first-party ad paths, bait redirects, overlays & anti-adblock walls (1789ms)
        -> 0 ad/bait hits · all overlays, wall & YouTube slots cleared · 6/6 protected UI intact
-[PASS] T019 (HIGH    ) Desktop-Chrome / Mode: Pro — Pro mode activates 4 static rulesets, EasyPrivacy tracker blocking, scriptlets, :style() & procedural AST (2849ms)
+[PASS] T019 (HIGH    ) Desktop-Chrome / Mode: Pro — Pro mode activates 4 static rulesets, EasyPrivacy tracker blocking, scriptlets, :style() & procedural AST (1827ms)
        -> 1,29,820 static rules · 0 trackers/beacons · CSS/:style/procedural/scriptlets passed
-[PASS] T020 (HIGH    ) Desktop-Chrome / Mode: Fortress & Brave — Fortress mode blocks Brave supplemental domains while preserving all Pro protections (2518ms)
+[PASS] T020 (HIGH    ) Desktop-Chrome / Mode: Fortress & Brave — Fortress mode blocks Brave supplemental domains while preserving all Pro protections (1769ms)
        -> Fortress active · Brave host (10ro53kulyb.groove.so) blocked · Pro rules intact
-[PASS] T021 (CRITICAL) Desktop-Chrome / Fortress Bypass Matrix — Blocks reverse popunder (auto-recovers chapter), fallback redirect, blank iframe bypass, CTA bait, safeFlow spoof & cross-origin POST form (3794ms)
-       -> 8/8 hostile vectors blocked · canonical www. allowed · dashboard popups=8, redirects=4
-[PASS] T022 (CRITICAL) Desktop-Chrome / Tamper Resistance — Untrusted page JS cannot invoke kill switches, overwrite window.open, read data-ink-k, forge clicks, or crash Fortress (118ms)
+[PASS] T021 (CRITICAL) Desktop-Chrome / Fortress Bypass Matrix — Blocks reverse popunder (auto-recovers chapter), fallback redirect, blank iframe bypass, CTA bait, safeFlow spoof & cross-origin POST form (3571ms)
+       -> 8/8 hostile vectors blocked · canonical www. allowed · dashboard popups=5, redirects=4
+[PASS] T022 (CRITICAL) Desktop-Chrome / Tamper Resistance — Untrusted page JS cannot invoke kill switches, overwrite window.open, read data-ink-k, forge clicks, or crash Fortress (30ms)
        -> All 7 MAIN-world tamper & script-injection probes blocked cleanly
-[PASS] T023 (HIGH    ) Desktop-Chrome / Compatibility & Teardown — Per-site Pro compatibility disables Fortress cleanly, Pause restores ads, Off restores native window.open & leaves companion blocker intact (6213ms)
+[PASS] T023 (HIGH    ) Desktop-Chrome / Compatibility & Teardown — Per-site Pro compatibility disables Fortress cleanly, Pause restores ads, Off restores native window.open & leaves companion blocker intact (3179ms)
        -> Pro compatibility toggle, Pause/Resume, native window.open restoration, companion coexistence & 0-leak teardown passed
-[PASS] T024 (MEDIUM  ) Desktop-Chrome / Performance & Memory — 250-panel DOM churn (25 rounds) across Off/Standard/Pro/Fortress with 0 false positives (7222ms)
-       -> off: p50=8.2ms p95=8.7ms heap=1403KiB (d=177KiB) | standard: p50=8ms p95=9.4ms heap=1500KiB (d=105KiB) | pro: p50=8.3ms p95=9ms heap=1516KiB (d=107KiB) | fortress: p50=8.3ms p95=8.5ms heap=1523KiB (d=108KiB)
-[PASS] T025 (MEDIUM  ) Public-Chrome / Live Public Sites (Fortress) — Wikipedia loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (4641ms)
-       -> HTTP 200 · 620ms · blocked=0 · heap=1.6MiB · images=1 · wall=false
-[PASS] T026 (MEDIUM  ) Public-Chrome / Live Public Sites (Fortress) — The Guardian loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (5330ms)
-       -> HTTP 200 · 1140ms · blocked=12 · heap=11.1MiB · images=26 · wall=false
-[PASS] T027 (MEDIUM  ) Public-Chrome / Live Public Sites (Fortress) — MANGA Plus (One Piece #001) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (5589ms)
-       -> HTTP 200 · 1498ms · blocked=0 · heap=6.6MiB · images=10 · wall=false
-[PASS] T028 (MEDIUM  ) Public-Chrome / Live Public Sites (Fortress) — WEBTOON (Tower of God Ep 0) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (6796ms)
-       -> HTTP 200 · 2597ms · blocked=8 · heap=15.3MiB · images=35 · wall=false
-[PASS] T029 (MEDIUM  ) Public-Chrome / Live Public Sites (Fortress) — YouTube Home loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (5072ms)
-       -> HTTP 200 · 856ms · blocked=5 · heap=30.3MiB · images=0 · wall=false
-[PASS] T030 (MEDIUM  ) Desktop-Brave / Mode: Off — Off mode injects zero shields and leaves ads/trackers unblocked as baseline (1442ms)
+[PASS] T024 (MEDIUM  ) Desktop-Brave / Mode: Off — Off mode injects zero shields and leaves ads/trackers unblocked as baseline (1416ms)
        -> Baseline confirmed: adScripts=2, trackers=1, braveHost=1
-[PASS] T031 (HIGH    ) Desktop-Brave / Mode: Standard — Standard mode blocks network ads, first-party ad paths, bait redirects, overlays & anti-adblock walls (2065ms)
+[PASS] T025 (HIGH    ) Desktop-Brave / Mode: Standard — Standard mode blocks network ads, first-party ad paths, bait redirects, overlays & anti-adblock walls (1820ms)
        -> 0 ad/bait hits · all overlays, wall & YouTube slots cleared · 6/6 protected UI intact
-[PASS] T032 (HIGH    ) Desktop-Brave / Mode: Pro — Pro mode activates 4 static rulesets, EasyPrivacy tracker blocking, scriptlets, :style() & procedural AST (2330ms)
+[PASS] T026 (HIGH    ) Desktop-Brave / Mode: Pro — Pro mode activates 4 static rulesets, EasyPrivacy tracker blocking, scriptlets, :style() & procedural AST (1845ms)
        -> 1,29,820 static rules · 0 trackers/beacons · CSS/:style/procedural/scriptlets passed
-[PASS] T033 (HIGH    ) Desktop-Brave / Mode: Fortress & Brave — Fortress mode blocks Brave supplemental domains while preserving all Pro protections (1829ms)
+[PASS] T027 (HIGH    ) Desktop-Brave / Mode: Fortress & Brave — Fortress mode blocks Brave supplemental domains while preserving all Pro protections (1820ms)
        -> Fortress active · Brave host (10ro53kulyb.groove.so) blocked · Pro rules intact
-[PASS] T034 (CRITICAL) Desktop-Brave / Fortress Bypass Matrix — Blocks reverse popunder (auto-recovers chapter), fallback redirect, blank iframe bypass, CTA bait, safeFlow spoof & cross-origin POST form (3658ms)
-       -> 8/8 hostile vectors blocked · canonical www. allowed · dashboard popups=8, redirects=4
-[PASS] T035 (CRITICAL) Desktop-Brave / Tamper Resistance — Untrusted page JS cannot invoke kill switches, overwrite window.open, read data-ink-k, forge clicks, or crash Fortress (46ms)
+[PASS] T028 (CRITICAL) Desktop-Brave / Fortress Bypass Matrix — Blocks reverse popunder (auto-recovers chapter), fallback redirect, blank iframe bypass, CTA bait, safeFlow spoof & cross-origin POST form (3598ms)
+       -> 8/8 hostile vectors blocked · canonical www. allowed · dashboard popups=5, redirects=4
+[PASS] T029 (CRITICAL) Desktop-Brave / Tamper Resistance — Untrusted page JS cannot invoke kill switches, overwrite window.open, read data-ink-k, forge clicks, or crash Fortress (36ms)
        -> All 7 MAIN-world tamper & script-injection probes blocked cleanly
-[PASS] T036 (HIGH    ) Desktop-Brave / Compatibility & Teardown — Per-site Pro compatibility disables Fortress cleanly, Pause restores ads, Off restores native window.open & leaves companion blocker intact (4737ms)
+[PASS] T030 (HIGH    ) Desktop-Brave / Compatibility & Teardown — Per-site Pro compatibility disables Fortress cleanly, Pause restores ads, Off restores native window.open & leaves companion blocker intact (3278ms)
        -> Pro compatibility toggle, Pause/Resume, native window.open restoration, companion coexistence & 0-leak teardown passed
-[PASS] T037 (MEDIUM  ) Desktop-Brave / Performance & Memory — 250-panel DOM churn (25 rounds) across Off/Standard/Pro/Fortress with 0 false positives (5518ms)
-       -> off: p50=8ms p95=9.5ms heap=1397KiB (d=76KiB) | standard: p50=8.4ms p95=8.6ms heap=1559KiB (d=146KiB) | pro: p50=8.3ms p95=8.7ms heap=1504KiB (d=85KiB) | fortress: p50=8.3ms p95=8.5ms heap=1576KiB (d=165KiB)
-[PASS] T038 (MEDIUM  ) Public-Brave / Live Public Sites (Fortress) — Wikipedia loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (4661ms)
-       -> HTTP 200 · 690ms · blocked=0 · heap=1.6MiB · images=1 · wall=false
-[PASS] T039 (MEDIUM  ) Public-Brave / Live Public Sites (Fortress) — The Guardian loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (4789ms)
-       -> HTTP 200 · 648ms · blocked=12 · heap=11.6MiB · images=26 · wall=false
-[PASS] T040 (MEDIUM  ) Public-Brave / Live Public Sites (Fortress) — MANGA Plus (One Piece #001) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (5664ms)
-       -> HTTP 200 · 1607ms · blocked=0 · heap=6.7MiB · images=10 · wall=false
-[PASS] T041 (MEDIUM  ) Public-Brave / Live Public Sites (Fortress) — WEBTOON (Tower of God Ep 0) loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (6517ms)
-       -> HTTP 200 · 2268ms · blocked=8 · heap=15.5MiB · images=35 · wall=false
-[PASS] T042 (MEDIUM  ) Public-Brave / Live Public Sites (Fortress) — YouTube Home loads cleanly under Fortress with 0 popups and 0 anti-adblock walls (5254ms)
-       -> HTTP 200 · 997ms · blocked=4 · heap=29.3MiB · images=0 · wall=false
-[PASS] T043 (CRITICAL) Android-Ink / CSP & Isolation — InkEngine CSP blocks inline script injection, eval(), unauthorized fetch & rogue second MessageChannel bind (631ms)
+[PASS] T031 (CRITICAL) Android-Ink / CSP & Isolation — InkEngine CSP blocks inline script injection, eval(), unauthorized fetch & rogue second MessageChannel bind (625ms)
        -> v18 WASM worker booted · 0 key leaks · rogue port rejected · inline/eval/exfil blocked (4 CSP events)
-[PASS] T044 (LOW     ) Android-Ink / Mobile Layout & Stability — Ink home has zero horizontal overflow across 320px/393px/740px viewports and zero page errors (22ms)
+[PASS] T032 (LOW     ) Android-Ink / Mobile Layout & Stability — Ink home has zero horizontal overflow across 320px/393px/740px viewports and zero page errors (28ms)
        -> Responsive at 320/393/740px · 0 page errors
-[PASS] T045 (HIGH    ) Android-WebView-JS / Packaged Shield (document_start) — Android packaged page.js + defuse.js + fortress.js block overlays, walls, iframe popups & reverse popunders on mobile viewport (1037ms)
+[PASS] T033 (HIGH    ) Android-WebView-JS / Packaged Shield (document_start) — Android packaged page.js + defuse.js + fortress.js block overlays, walls, iframe popups & reverse popunders on mobile viewport (988ms)
        -> Mobile WebView document_start Shield passed: overlays, walls, iframe popups, reverse popunder & zero kill switches
-[PASS] T046 (MEDIUM  ) Android-WebView-JS / Progressive Chapter Reader — reader-overlay.js completes 22+ section full-chapter sweep, restores scroll, skips duplicates & cleans detached panels (360ms)
-       -> 22 sections swept · 15 overlays · scroll=540px · 0 duplicates
-[PASS] T047 (HIGH    ) Android-JUnit / Kotlin Unit Tests — Gradle testDebugUnitTest passes all AdBlockEngine, FilterIndex, NetworkFilters & NavigationPolicy assertions (23356ms)
-       -> 6 JUnit test(s) passed (actualAndroidDomainListsKeepSharedHostingAvailable, matchingRespectsHostBoundariesAndScope, malformedPanelIsRejected, malformedAndInvertedBoxesAreRejected, androidIndexRoundTripsEveryHostAndCosmeticRecord, fortressRedirectChainsAndPopunders)
-[PASS] T048 (CRITICAL) Android-Emulator / APK Installation & Launch — Install signed APK, cold-launch MainActivity, verify Ink v18 home initializes & measure baseline RAM (14814ms)
-       -> Installed & launched · Ink Home PSS=143.6 MiB (app=72.9, renderer=70.8)
-[PASS] T049 (CRITICAL) Android-Emulator / APK Security Boundaries — Live APK rejects javascript:, file:, http:, userinfo, and internal ink.mangapro.invalid intents without crash (18363ms)
-       -> All 5 forbidden URI/intent vectors safely rejected
-[PASS] T050 (HIGH    ) Android-Emulator / APK Shield 3.0 Modes — Cycle Off, Standard, Pro, Fortress & per-site Pro compatibility in live APK Shield 3.0 dialog (50790ms)
-       -> Verified live APK transitions: Off -> Std -> Pro -> Fort
-[PASS] T051 (MEDIUM  ) Android-Emulator / Live APK Browsing & RAM — Load Wikipedia under Fortress, run 6 scroll sweeps & record App + Renderer PSS RAM (20215ms)
-       -> Title="Wikipedia" · Before=203MiB -> After=181.1MiB (app=84.9, renderer=96.2)
-[PASS] T052 (MEDIUM  ) Android-Emulator / Live APK Browsing & RAM — Load One Piece under Fortress, run 6 scroll sweeps & record App + Renderer PSS RAM (20361ms)
-       -> Title="[#001] One Piece | MANGA Plus" · Before=279.2MiB -> After=276.4MiB (app=86.4, renderer=190)
-[PASS] T053 (MEDIUM  ) Android-Emulator / Live APK Browsing & RAM — Load Tower of God under Fortress, run 6 scroll sweeps & record App + Renderer PSS RAM (21016ms)
-       -> Title="[Season 1] Ep. 0 | Tower of God" · Before=319.7MiB -> After=305.7MiB (app=98.2, renderer=207.5)
-[PASS] T054 (CRITICAL) Android-Emulator / Crash & Runtime Stability — Zero crashes, FATAL EXCEPTIONs, or SecurityExceptions in emulator logcat (116ms)
-       -> logcat -b crash clean (0 crashes)
+[PASS] T034 (MEDIUM  ) Android-WebView-JS / Progressive Chapter Reader — reader-overlay.js completes 22+ section full-chapter sweep, restores scroll, skips duplicates & cleans detached panels (350ms)
+       -> 22 sections swept · 4 overlays · scroll=540px · 0 duplicates
+[PASS] T035 (HIGH    ) Android-JUnit / Kotlin Unit Tests — Gradle testDebugUnitTest passes all AdBlockEngine, FilterIndex, NetworkFilters & NavigationPolicy assertions (17424ms)
+       -> 16 JUnit test(s) passed (actualAndroidDomainListsKeepSharedHostingAvailable, matchingRespectsHostBoundariesAndScope, malformedPanelIsRejected, malformedAndInvertedBoxesAreRejected, androidIndexRoundTripsEveryHostAndCosmeticRecord, keyFormatMatchesMangaCore, fortressRedirectChainsAndPopunders, onlyEmptyTransientFailuresConsumeTheSharedBudget, queryNeverSkipsKnownMatches, overBudgetFallsBackToDatabase, artworkBoundaries, endpoints, externalInputs, suffixParity, profileAndMemoryPressureCaps, lruEvictionNeverEvictsActiveTab)
 ============================================================================================

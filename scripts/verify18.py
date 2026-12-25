@@ -57,7 +57,7 @@ files, current = verify('')
 image_fix = json.loads((ROOT / 'scripts/image-access-hashes.json').read_text())
 assert set(image_fix) == {'dist/'+n+'.js' for n in ('background','content','v17-worker','v17-content','v18-worker','v18-content')}
 assert all(files[n] == digest for n,digest in image_fix.items())
-assert current['permissions'] == baseline['permissions'] + ['declarativeNetRequestWithHostAccess']
+assert set(current['permissions']) == set(baseline['permissions']) | {'webNavigation', 'declarativeNetRequestWithHostAccess'}
 # Strip only the single optional presentation hook before checking page bytes.
 pages = {prefix + tag + '.html' for prefix in ('reader','options') for tag in ('','17','18')} | {'gpu.html'}
 loader = b'<script defer blocking="render" src="dist/ink-pages.js"></script>'
@@ -71,7 +71,8 @@ assert {n for n in base if files[n] != base[n]} == pages | set(image_fix) | {'in
 assert {k:v for k,v in baseline.items() if k not in ('icons','action','permissions','version','description','declarative_net_request','web_accessible_resources')} == {k:v for k,v in current.items() if k not in ('icons','action','permissions','version','description','declarative_net_request','web_accessible_resources')}
 assert len(current['declarative_net_request']['rule_resources']) == 4
 assert all(not row['enabled'] and row['path'] in files for row in current['declarative_net_request']['rule_resources'])
-assert current['web_accessible_resources'][0]['resources'] == ['dist/pcm.js','dist/v17-pcm.js','shield/noop.js','shield/pro/redirects/*']
+assert current['web_accessible_resources'][0]['resources'] == ['shield/stubs/vast.xml','shield/stubs/noop.js','shield/stubs/ima3.js']
+assert current['web_accessible_resources'][1]['resources'] == ['dist/pcm.js','dist/v17-pcm.js','shield/noop.js','shield/pro/redirects/*']
 for icon in current['icons'].values():
     assert icon in files
 assert current['icons'] == current['action']['default_icon']
@@ -89,6 +90,7 @@ assert {key: files[key] for key in files if key.startswith('vendor/gpu18/')} == 
 redirects = {p.relative_to(ROOT).as_posix() for p in (ROOT / 'shield/pro/redirects').iterdir() if p.is_file()}
 assert all(re.fullmatch(r'shield/pro/redirects/[a-z0-9.-]+', p) for p in redirects)
 assert set(files) - set(prior) == set(models) | set(gpu) | redirects | {
+    'shield/player-bridge.js','shield/player-shield.js','shield/stubs/vast.xml','shield/stubs/noop.js','shield/stubs/ima3.js',
     'shield/defuse.js','shield/noop.js','shield/pro/hosts.json','shield/pro/cosmetic-runner.js',
     'shield/pro/meta.json','shield/pro/cosmetics.json','shield/pro/procedural.json','shield/pro/scriptlets.js',
     'shield/pro/rulesets/easylist.json','shield/pro/rulesets/easyprivacy.json','shield/pro/rulesets/ublock.json','shield/pro/rulesets/annoyances_mobile.json',

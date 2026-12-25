@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.webkit.WebView
 import androidx.webkit.ScriptHandler
+import java.util.Collections
 import java.util.UUID
 
 /** Pure memory-budget & LRU policy kept free of Android view state for JVM unit testing. */
@@ -61,7 +62,7 @@ internal class TabSession(
     var groupId: String,
     val navigation: NavigationPolicy
 ) {
-    var noRecord=false
+    var noRecord = false
     @Volatile var url: String = ""
     @Volatile var title: String = "New Tab"
     @Volatile var host: String? = null
@@ -73,9 +74,9 @@ internal class TabSession(
     @Volatile var popupGuardUntil: Long = 0L
     @Volatile var popupDialogOpen: Boolean = false
 
-    var pinned=false
-    var preview:ByteArray?=null
-    var previewEpoch=0
+    var pinned = false
+    var preview: ByteArray? = null
+    var previewEpoch = 0
     var savedState: Bundle? = null
     var pendingRestoreScrollY: Int = 0
     var lastUsedAt: Long = SystemClock.elapsedRealtime()
@@ -83,10 +84,14 @@ internal class TabSession(
     var captureAllowed: Boolean = false
 
     var webView: WebView? = null
-    var faviconHost:String? = null
+    var faviconHost: String? = null
     var earlyHost: String? = null
     var earlyHandler: ScriptHandler? = null
     val docStartHandlers: MutableList<ScriptHandler> = mutableListOf()
+    // Bounded LRU of document-start scriptlet/cosmetic handlers for embedded player iframe origins (UI thread only).
+    val subframeHandlers: LinkedHashMap<String, ScriptHandler> = LinkedHashMap(8, 0.75f, true)
+    // Thread-safe deduplication set checked from shouldInterceptRequest (IO thread) before scheduling UI registration.
+    val subframeQueued: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
     val isLive: Boolean get() = webView != null
 

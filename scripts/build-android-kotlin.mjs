@@ -60,7 +60,7 @@ const assets = {
   'version.txt':json('pro/meta.json').version
 };
 if (domains.size < 50000 || standard.size < 20000) throw Error('Incomplete filter lists');
-for (const file of ['player-shield.js','noop.js','sites.js','fortress31.js','navigation.js','fortress.js','BRAVE-LICENSE.txt','defuse.js','page.js','pro/scriptlets.js','NOTICE.txt']) {
+for (const file of ['player-shield.js','stubs/ima3.js','noop.js','sites.js','fortress31.js','navigation.js','fortress.js','BRAVE-LICENSE.txt','defuse.js','page.js','pro/scriptlets.js','NOTICE.txt']) {
   assets[file.split('/').pop()] = readFileSync('shield/'+file,'utf8').replaceAll('\r\n','\n');
 }
 // Package the unchanged functions separately from the per-host argument map.
