@@ -1,5 +1,8 @@
 package com.mangapro.mobile
 
+import android.animation.ValueAnimator
+import androidx.activity.ComponentDialog
+import androidx.activity.OnBackPressedCallback
 import android.app.Dialog
 import android.content.Context
 import android.content.res.ColorStateList
@@ -106,12 +109,22 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
         button.layoutParams = LinearLayout.LayoutParams(dp(48),dp(48))
     }
 
-    fun sheet(title: String, subtitle: String, rows: List<Pair<String,Glyph>>, chosen:(Int)->Unit) {
-        val dialog = Dialog(ctx)
+    fun sheet(
+        title: String,
+        subtitle: String,
+        rows: List<Pair<String, Glyph>>,
+        onDismiss: (() -> Unit)? = null,
+        chosen: (Int) -> Unit
+    ) {
+        var exiting = false
+        var leaveAction: (Int) -> Unit = {}
+        val dialog = object : ComponentDialog(ctx) {
+            override fun cancel() = leaveAction(-1)
+        }
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val body = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14),dp(12),dp(14),dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(14))
         }
         body.addView(View(ctx).apply{background=tile(border,3)},LinearLayout.LayoutParams(dp(38),dp(4)).apply{gravity=Gravity.CENTER_HORIZONTAL;bottomMargin=dp(12)})
         val top = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -137,19 +150,29 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
         top.addView(headings,LinearLayout.LayoutParams(0,-2,1f))
         top.addView(Button(ctx).apply {
             contentDescription = "Dismiss"
-            command(this,Glyph.CLOSE)
-            setOnClickListener { dialog.dismiss() }
+            command(this, Glyph.CLOSE)
+            setOnClickListener { leaveAction(-1) }
         })
         body.addView(top)
-        val list = LinearLayout(ctx).apply { orientation=LinearLayout.VERTICAL }
-        var exiting=false
-        fun leave(i:Int){
-            if(exiting)return
-            exiting=true
-            body.animate().alpha(0f).translationY(dp(36).toFloat()).setDuration(160).withEndAction{
-                if(dialog.isShowing){dialog.dismiss();if(i>=0)chosen(i)}
-            }.start()
+        val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        fun leave(i: Int) {
+            if (exiting) return
+            exiting = true
+            fun done() {
+                if (dialog.isShowing) dialog.dismiss()
+                if (i >= 0) chosen(i) else onDismiss?.invoke()
+            }
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                done()
+            } else {
+                body.animate().alpha(0f).translationY(dp(36).toFloat()).setDuration(155)
+                    .withEndAction { done() }.start()
+            }
         }
+        leaveAction = ::leave
+        dialog.onBackPressedDispatcher.addCallback(dialog, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = leave(-1)
+        })
         if(title=="Reader"){
             val quick=LinearLayout(ctx)
             for((i,name) in listOf(17 to "Shield",3 to "Save",15 to "Share",4 to "Reload")){
@@ -193,11 +216,16 @@ internal class ReaderChrome(private val ctx: Context, val dark: Boolean) {
             setBackgroundDrawable(tile(paper,24))
             setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
             setDimAmount(.38f)
+            setWindowAnimations(0)
         }
         if(ctx is PrivateReader)dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (ctx is MainActivity) ctx.trackDialog(dialog)
         dialog.show()
-        body.translationY=dp(22).toFloat();body.alpha=.2f
-        body.animate().translationY(0f).alpha(1f).setDuration(200).start()
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            body.translationY = dp(32).toFloat()
+            body.animate().translationY(0f).setDuration(170).start()
+        }
+        
         var down=0f
         headings.setOnTouchListener { _,e ->
             when(e.actionMasked){

@@ -72,6 +72,7 @@ internal class TabSession(
     @Volatile var tempAllowHost: String? = null
     @Volatile var popupGuardUntil: Long = 0L
     @Volatile var popupDialogOpen: Boolean = false
+    var origin: TabOrigin = TabOrigin.NativeHome
 
     var pinned = false
     var preview: ByteArray? = null
@@ -118,4 +119,12 @@ internal class SubframeQueue {
     private val origins = HashSet<String>()
     @Synchronized fun reserve(origin: String): Boolean = origins.size < 8 && origins.add(origin)
     @Synchronized fun remove(origin: String) { origins.remove(origin) }
+}
+
+// Add near the bottom of TabModels.kt:
+internal sealed interface TabOrigin {
+    data object NativeHome : TabOrigin
+    data object InkStudio : TabOrigin
+    data object External : TabOrigin
+    data class ParentTab(val tabId: String) : TabOrigin
 }

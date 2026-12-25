@@ -100,11 +100,27 @@
   }
   function home(){
     document.getElementById('hud-close-btn')?.click();
+    const dock=document.getElementById('mp-touch-dock');
+    if(dock)dock.hidden=true;
     $('studio').hidden=true;$('home').hidden=false;
     document.querySelector('#pages video')?.pause();
     scrollTo(0,0);
   }
   window.inkBack=()=>{
+    const sc=$('shieldCenter');
+    if(sc&&!sc.hidden){$('close31')?.click();return true;}
+    const openDialog=document.querySelector('dialog[open]');
+    if(openDialog){openDialog.close();return true;}
+    try{
+      const pop=document.querySelector('[popover="auto"]:popover-open');
+      if(pop){pop.hidePopover?.();return true;}
+    }catch{}
+    const hud=document.getElementById('gemini-manga-hud');
+    if(hud&&!hud.hidden){
+      const min=document.getElementById('hud-minimize-btn');
+      if(min)min.click(); else hud.hidden=true;
+      return true;
+    }
     if($('studio').hidden)return false;
     home();return true;
   };

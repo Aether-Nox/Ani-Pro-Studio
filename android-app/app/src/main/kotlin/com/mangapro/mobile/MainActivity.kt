@@ -3,13 +3,16 @@ package com.mangapro.mobile
 import com.mangapro.mobile.ReaderChrome.Glyph
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -25,11 +28,11 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.*
 import android.widget.*
-import androidx.core.widget.doAfterTextChanged
+import androidx.activity.ComponentDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.webkit.ScriptHandler
+import androidx.core.widget.doAfterTextChanged
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.*
@@ -40,7 +43,8 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 
-class PrivateReader: MainActivity()
+
+class PrivateReader : MainActivity()
 
 open class MainActivity : AppCompatActivity() {
     // Only the main thread creates or destroys Android WebViews. A second
@@ -68,7 +72,7 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var settingsBtn: Button
     private lateinit var homeBtn: Button
     private lateinit var loading: ProgressBar
-    private var showingProgress=false
+    private var showingProgress = false
     private lateinit var bar: LinearLayout
     private lateinit var readerStage: ReaderStageLayout
     private lateinit var contentFrame: FrameLayout
@@ -77,12 +81,20 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var engine: InkEngine
     private var inkRetired = false
     private val inkShown get() = ::engine.isInitialized && !inkRetired && engine.view.isShown
-    private var pendingInk: (() -> Unit)? = null
+    private val pendingInkActions = ArrayDeque<() -> Unit>()
     private var pressureUntil = 0L
+
+    private var inkShowHomeOnEnter = true
+    private var skipNextSelectOnEnterReader = false
+
+    internal fun trackDialog(dialog: Dialog) = nav.trackTransientDialog(dialog)
+
     private fun ensureInk() {
+        cancelIdleInkRelease()
         if (::engine.isInitialized && !inkRetired) return
         inkRetired = false
         engine = InkEngine(this, inkChrome(), ::onInkRequest, profile)
+        engine.view.setBackgroundColor(palette.paper)
         engine.view.visibility = View.GONE
         layout.addView(engine.view)
     }
@@ -91,36 +103,232 @@ open class MainActivity : AppCompatActivity() {
         ensureInk()
         if (engine.ready) return false
         val id = epoch
-        pendingInk = { if (id == epoch && !isDestroyed) action() }
+        if (pendingInkActions.size >= 16) pendingInkActions.removeFirst()
+        pendingInkActions.addLast { if (id == epoch && !isDestroyed) action() }
         return true
     }
 
-
     private var darkReader = false
     private var loaded = false
-    private var hideOnScroll=false
-    private var workersAttached=false
-    private var videoView:View?=null
-    private var videoExit:WebChromeClient.CustomViewCallback?=null
-    private val pendingPopups=mutableSetOf<WebView>()
-    private val backCallback=object:androidx.activity.OnBackPressedCallback(false){
-        override fun handleOnBackPressed()=back()
+    private var hideOnScroll = false
+    private var workersAttached = false
+    private var videoView: View? = null
+    private var videoExit: WebChromeClient.CustomViewCallback? = null
+    private val pendingPopups = mutableSetOf<WebView>()
+    private var homeArtJob: Job? = null
+    private var homeArtView: ImageView? = null
+    private var homeArtBitmap: Bitmap? = null
+    private var idleInkJob: Job? = null
+
+    private fun detachNativeHome() {
+        homeArtJob?.cancel()
+        homeArtJob = null
+        homeArtView?.setImageDrawable(null)
+        homeArtView = null
+        homeArtBitmap?.let { if (!it.isRecycled) it.recycle() }
+        homeArtBitmap = null
+        startPage?.let { layout.removeView(it) }
+        startPage = null
     }
-    private fun syncBack(){
-        backCallback.isEnabled=videoView!=null||immersiveReading||inkShown||
-            (startPage?.visibility!=View.VISIBLE && browser?.canGoBack()==true)
+
+    private fun cancelIdleInkRelease() {
+        idleInkJob?.cancel()
+        idleInkJob = null
     }
-    private fun exitVideo(){
-        val v=videoView?:return
-        videoView=null
+
+    private fun scheduleIdleInkRelease(immediate: Boolean = false) {
+        cancelIdleInkRelease()
+        if (!::engine.isInitialized || inkRetired) return
+        val delayMs = if (immediate) 0L else when (if (::shield.isInitialized) shield.config.memory else "balanced") {
+            "eco" -> 4000L
+            "performance" -> 30000L
+            else -> 12000L
+        }
+        idleInkJob = scope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            if (isDestroyed || isFinishing || inkShown || centerOpen ||
+                nav.currentSurface != SurfaceRoute.NativeHome ||
+                pendingInkActions.isNotEmpty() || chooser != null || pendingExport != null ||
+                packNonce != null || batch?.isCompleted == false || captionJob?.isCompleted == false
+            ) return@launch
+            if (!::engine.isInitialized || inkRetired || !engine.ready) return@launch
+            val target = engine
+            target.view.evaluateJavascript("window.inkIdleHome?.() ?? null") { raw ->
+                if (isDestroyed || isFinishing || inkShown || centerOpen ||
+                    nav.currentSurface != SurfaceRoute.NativeHome || target !== engine || inkRetired
+                ) return@evaluateJavascript
+                val address = runCatching { JSONArray("[$raw]").get(0) as? String }.getOrNull() ?: return@evaluateJavascript
+                if (address.isNotEmpty()) return@evaluateJavascript
+                val renderer = if (allTabs().none { it.isLive }) releasableRenderer(target.view) else null
+                layout.removeView(target.view)
+                target.destroy()
+                inkRetired = true
+                if (renderer != null) runCatching { renderer.terminate() }
+            }
+        }
+    }
+
+    private val nav: InkNavigationManager by lazy {
+        InkNavigationManager(this, object : InkNavigationManager.Host {
+            override val isPrivateMode get() = privateMode
+            override val isEcoMode get() = ::shield.isInitialized && shield.config.memory == "eco"
+            override val isDestroyedOrFinishing get() = isDestroyed || isFinishing
+            override val hasVideoView get() = videoView != null
+            override val isImmersiveReading get() = immersiveReading
+            override val isUrlBarFocused get() = ::urlBar.isInitialized && urlBar.hasFocus()
+            override val isInkShown get() = inkShown
+            override val isInkReady get() = ::engine.isInitialized && !inkRetired && engine.ready
+            override val isShieldCenterOpen get() = centerOpen
+            override val canBrowserGoBack get() = browser?.canGoBack() == true
+            override val activeTabOrigin get() = activeTab?.origin
+            override val isActiveTabBlank get() = activeTab?.url.isNullOrEmpty()
+            override val activeSurfaceView: View?
+                get() = when (nav.currentSurface) {
+                    SurfaceRoute.NativeHome -> startPage
+                    SurfaceRoute.InkStudio, SurfaceRoute.ShieldDashboard ->
+                        if (::engine.isInitialized && !inkRetired) engine.view else null
+                    SurfaceRoute.Reader -> readerStage
+                }
+
+            override fun palette() = palette
+            override fun exitVideo() = this@MainActivity.exitVideo()
+            override fun clearUrlBarFocus() {
+                urlBar.clearFocus()
+                layout.requestFocus()
+                getSystemService(InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(urlBar.windowToken, 0)
+                showAddress(lastPage)
+            }
+            override fun exitImmersiveReading() = applyImmersiveReading(false)
+            override fun browserGoBack() { browser?.goBack() }
+            override fun dismissShieldCenterInWeb() {
+                engine.view.evaluateJavascript("document.getElementById(\"close31\")?.click()", null)
+            }
+            override fun evaluateInkBack(onResult: (Boolean) -> Unit) {
+                engine.view.evaluateJavascript("window.inkBack?.()") { raw ->
+                    onResult(raw == "true")
+                }
+            }
+            override fun tryReturnToParentTab(parentId: String): Boolean {
+                val parent = allTabs().firstOrNull { it.id == parentId } ?: return false
+                selectTab(parent)
+                return true
+            }
+            override fun closeBlankActiveTab() {
+                val tab = activeTab ?: return
+                closeTab(tab, autoNavigate = false)
+                activeTab = allTabs().maxByOrNull { it.lastUsedAt }
+                if (activeTab == null) nav.onAllTabsClosed()
+            }
+            override fun hibernateActiveTabForBack() {
+                val tab = activeTab ?: return
+                remember(tab)
+                scrollJob?.cancel()
+                epoch++
+                batch?.cancel()
+                captionJob?.cancel()
+                filtering?.cancel()
+                hibernateTab(tab, dropSavedState = false)
+                renderTabStrip()
+            }
+            override fun releaseIdleInkNow() = scheduleIdleInkRelease(immediate = true)
+
+            override fun enterNativeHome(animate: Boolean) {
+                if (immersiveReading) applyImmersiveReading(false)
+                readerStage.visibility = View.GONE
+                contentFrame.visibility = View.GONE
+                bar.visibility = View.GONE
+                bottomStrip.visibility = View.GONE
+                if (::engine.isInitialized && !inkRetired) engine.view.visibility = View.GONE
+                if (startPage == null) nativeHome()
+                else startPage?.visibility = View.VISIBLE
+                nav.animateSurfaceIn(startPage, animate)
+            }
+            override fun leaveNativeHome() = detachNativeHome()
+            override fun enterInkStudio(animate: Boolean, fromShield: Boolean) {
+                cancelIdleInkRelease()
+                if (fromShield && ::engine.isInitialized && !inkRetired) {
+                    engine.view.visibility = View.VISIBLE
+                    engine.view.onResume()
+                    syncBack()
+                    return
+                }
+                val goHome = inkShowHomeOnEnter
+                inkShowHomeOnEnter = true
+                showInkRaw(show = true, home = goHome)
+                nav.animateSurfaceIn(engine.view, animate)
+            }
+            override fun leaveInkStudio(scheduleIdleRelease: Boolean) {
+                if (::engine.isInitialized && !inkRetired) {
+                    engine.view.evaluateJavascript("document.querySelector('#pages video')?.pause()", null)
+                    engine.view.onPause()
+                    engine.view.visibility = View.GONE
+                }
+                if (scheduleIdleRelease) scheduleIdleInkRelease()
+            }
+            override fun enterShieldDashboard(animate: Boolean) {
+                cancelIdleInkRelease()
+                showInkRaw(show = true, home = true)
+                nav.animateSurfaceIn(engine.view, animate)
+                shieldControl(JSONObject().put("op", "status"))
+            }
+            override fun enterReader(animate: Boolean) {
+                val already = skipNextSelectOnEnterReader
+                skipNextSelectOnEnterReader = false
+                showInkRaw(show = false, home = false, alreadySelected = already)
+                nav.animateSurfaceIn(readerStage, animate)
+            }
+            override fun leaveReader() {
+                activeTab?.webView?.onPause()
+                readerStage.visibility = View.GONE
+                contentFrame.visibility = View.GONE
+            }
+
+            override fun panelTitle(route: PanelRoute) = when (route) {
+                PanelRoute.Settings -> "Settings"
+                PanelRoute.Privacy -> "Privacy & data"
+                PanelRoute.History -> "Reading history"
+                PanelRoute.ClearData -> "Clear browsing data"
+                PanelRoute.ClearOnExit -> "Clear on exit"
+                PanelRoute.Downloads -> "Downloads"
+                is PanelRoute.Overview -> if (route.recent) "Recent tabs" else if (privateMode) "Private tabs" else "Tabs"
+                PanelRoute.RecentlyClosed -> "Recently closed"
+                PanelRoute.ReadingTools -> "Reading"
+            }
+
+            override fun renderPanel(
+                route: PanelRoute,
+                body: LinearLayout,
+                dialog: ComponentDialog
+            ): (() -> Unit)? = when (route) {
+                PanelRoute.Settings -> { buildSettingsPanel(body); null }
+                PanelRoute.Privacy -> { buildPrivacyPanel(body); null }
+                PanelRoute.History -> buildHistoryPanel(body)
+                PanelRoute.ClearData -> { buildClearDataPanel(body); null }
+                PanelRoute.ClearOnExit -> { buildClearOnExitPanel(body); null }
+                PanelRoute.Downloads -> { buildDownloadsPanel(body); null }
+                is PanelRoute.Overview -> { buildOverviewPanel(body, dialog, route.recent); null }
+                PanelRoute.RecentlyClosed -> { buildRecentlyClosedPanel(body); null }
+                PanelRoute.ReadingTools -> { buildReadingToolsPanel(body); null }
+            }
+        })
+    }
+
+    private fun syncBack() = nav.syncBack()
+    private fun back() = nav.handleBack()
+
+    private fun exitVideo() {
+        val v = videoView ?: return
+        videoView = null
         (v.parent as? android.view.ViewGroup)?.removeView(v)
-        val callback=videoExit
-        videoExit=null
-        if(!immersiveReading)androidx.core.view.WindowCompat.getInsetsController(window,layout)
+        val callback = videoExit
+        videoExit = null
+        if (!immersiveReading) androidx.core.view.WindowCompat.getInsetsController(window, layout)
             .show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         callback?.onCustomViewHidden()
         syncBack()
     }
+
     private var queued: String? = null
     private var keyCount = 0
     private val translator = GeminiTranslator()
@@ -196,11 +404,14 @@ open class MainActivity : AppCompatActivity() {
         return created
     }
 
-    private fun createTab(group: TabGroup = ensureDefaultGroup()): TabSession {
+    private fun createTab(
+        group: TabGroup = ensureDefaultGroup(),
+        origin: TabOrigin = TabOrigin.NativeHome
+    ): TabSession {
         if (allTabs().size >= TabPoolPolicy.MAX_TABS) {
             val victim = allTabs()
                 .filter { it !== activeTab }
-                .minWithOrNull(compareBy<TabSession>{it.pinned}.thenBy{it.lastUsedAt})
+                .minWithOrNull(compareBy<TabSession> { it.pinned }.thenBy { it.lastUsedAt })
             if (victim != null) {
                 closeTab(victim, autoNavigate = false)
                 toast("Tab limit (${TabPoolPolicy.MAX_TABS}) reached; closed oldest tab")
@@ -210,7 +421,9 @@ open class MainActivity : AppCompatActivity() {
         val tab = TabSession(
             groupId = group.id,
             navigation = NavigationPolicy { it in suffixes }
-        )
+        ).apply {
+            this.origin = origin
+        }
         group.tabs.add(tab)
         return tab
     }
@@ -300,9 +513,9 @@ open class MainActivity : AppCompatActivity() {
             return it
         }
         enforceLiveCap(tab)
-        if(!workersAttached){
-            if(activityCount==1)runCatching { cleanProfiles() }
-            runCatching { WorkerShield.attach(shield,profile) }.onSuccess{workersAttached=true}
+        if (!workersAttached) {
+            if (activityCount == 1) runCatching { cleanProfiles() }
+            runCatching { WorkerShield.attach(shield, profile) }.onSuccess { workersAttached = true }
         }
         val wv = createBrowserWebView(tab).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -310,13 +523,14 @@ open class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
             visibility = if (tab === activeTab && !inkShown) View.VISIBLE else View.GONE
+            setBackgroundColor(palette.paper)
         }
         tab.webView = wv
         wv.setOnScrollChangeListener { _, _, y, _, old ->
-            if(tab.webView===wv)tab.scrollY=y
-            if(hideOnScroll&&tab===activeTab&&!inkShown&&!immersiveReading&&videoView==null&&batch?.isActive!=true){
-                if(!readerStage.isDragging){
-                    if(y<=0)chromeVisible(true) else if(scrollJob?.isActive==true&&y>old&&!urlBar.hasFocus())chromeVisible(false)
+            if (tab.webView === wv) tab.scrollY = y
+            if (hideOnScroll && tab === activeTab && !inkShown && !immersiveReading && videoView == null && batch?.isActive != true) {
+                if (!readerStage.isDragging) {
+                    if (y <= 0) chromeVisible(true) else if (scrollJob?.isActive == true && y > old && !urlBar.hasFocus()) chromeVisible(false)
                 }
             }
         }
@@ -325,28 +539,28 @@ open class MainActivity : AppCompatActivity() {
         return wv
     }
 
-    private var hiddenBars=false
-    private var hideOffset=0f
-    private var chromeAnimator:android.animation.ValueAnimator?=null
-    private var placeholder:View?=null
-    private fun hidePlaceholder(){
-        placeholder?.let{contentFrame.removeView(it)}
-        placeholder=null
+    private var hiddenBars = false
+    private var hideOffset = 0f
+    private var chromeAnimator: android.animation.ValueAnimator? = null
+    private var placeholder: View? = null
+    private fun hidePlaceholder() {
+        placeholder?.let { contentFrame.removeView(it) }
+        placeholder = null
     }
-    private fun waitingForPage(){
+    private fun waitingForPage() {
         hidePlaceholder()
-        val c=palette
-        val rows=col()
-        rows.setPadding(c.dp(24),c.dp(28),c.dp(24),0)
-        rows.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        for((width,height) in listOf(76 to 8,210 to 18,-1 to 162,164 to 10)){
-            val strip=View(this).apply{background=c.tile(c.border,10)}
-            rows.addView(strip,LinearLayout.LayoutParams(if(width<0)-1 else c.dp(width),c.dp(height)).apply{bottomMargin=c.dp(16)})
+        val c = palette
+        val rows = col()
+        rows.setPadding(c.dp(24), c.dp(28), c.dp(24), 0)
+        rows.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        for ((width, height) in listOf(76 to 8, 210 to 18, -1 to 162, 164 to 10)) {
+            val strip = View(this).apply { background = c.tile(c.border, 10) }
+            rows.addView(strip, LinearLayout.LayoutParams(if (width < 0) -1 else c.dp(width), c.dp(height)).apply { bottomMargin = c.dp(16) })
         }
         rows.setBackgroundColor(c.paper)
-        placeholder=rows
-        contentFrame.addView(rows,FrameLayout.LayoutParams(-1,-1))
-        rows.postDelayed({if(placeholder===rows)hidePlaceholder()},1100)
+        placeholder = rows
+        contentFrame.addView(rows, FrameLayout.LayoutParams(-1, -1))
+        rows.postDelayed({ if (placeholder === rows) hidePlaceholder() }, 1100)
     }
 
     private fun topBarHeight(): Float =
@@ -627,10 +841,10 @@ open class MainActivity : AppCompatActivity() {
 
     private fun selectTab(tab: TabSession, focusUrlIfBlank: Boolean = false) {
         hidePlaceholder()
-        if(!immersiveReading)chromeVisible(true)
+        if (!immersiveReading) chromeVisible(true)
         val prev = activeTab
         if (prev !== tab) {
-            remember(prev);thumbnail(prev);scrollJob?.cancel()
+            remember(prev); thumbnail(prev); scrollJob?.cancel()
             epoch++
             batch?.cancel()
             captionJob?.cancel()
@@ -663,7 +877,7 @@ open class MainActivity : AppCompatActivity() {
         if (tab.url.isEmpty()) {
             emptyTabHint.visibility = View.VISIBLE
             showAddress(null)
-            loading.progress=0
+            loading.progress = 0
             if (focusUrlIfBlank) {
                 urlBar.requestFocus()
                 getSystemService(InputMethodManager::class.java)
@@ -674,8 +888,8 @@ open class MainActivity : AppCompatActivity() {
             val wasHibernated = tab.webView == null
             val wv = ensureTabWebView(tab)
             wv.visibility = View.VISIBLE
-            if(prev!=null&&prev!==tab){
-                wv.translationX=palette.dp(22).toFloat()*(if(allTabs().indexOf(tab)>allTabs().indexOf(prev))1 else -1)
+            if (prev != null && prev !== tab) {
+                wv.translationX = palette.dp(22).toFloat() * (if (allTabs().indexOf(tab) > allTabs().indexOf(prev)) 1 else -1)
                 wv.animate().translationX(0f).setDuration(150).start()
             }
             wv.onResume()
@@ -700,7 +914,7 @@ open class MainActivity : AppCompatActivity() {
         renderTabStrip()
     }
 
-    private fun releasableRenderer(view:WebView?): androidx.webkit.WebViewRenderProcess? {
+    private fun releasableRenderer(view: WebView?): androidx.webkit.WebViewRenderProcess? {
         if (view == null || shield.config.legacy || activityCount != 1 || popupViews != 0) return null
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_TERMINATE) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_RENDERER)) return null
@@ -710,8 +924,9 @@ open class MainActivity : AppCompatActivity() {
     // A fresh home is safe only after the last tab has gone and both sides
     // of the private port agree that Ink is idle. Never terminate a shared renderer.
     private fun finishReaderSession() {
-        if(privateMode&&allTabs().isEmpty()){finish();return}
-        if (activeTab != null || allTabs().isNotEmpty()) { lastRenderer=null; return }
+        if (privateMode && allTabs().isEmpty()) { finish(); return }
+        if (activeTab != null || allTabs().isNotEmpty()) { lastRenderer = null; return }
+        nav.onAllTabsClosed()
         shield.temporary = null
         shield.compatible = false
         shield.pausedHost = null
@@ -719,30 +934,34 @@ open class MainActivity : AppCompatActivity() {
         renderTabStrip()
         val id = epoch
         fun current() = !isDestroyed && !isFinishing && activeTab == null && epoch == id
-        fun canRelease() = current() && !inkShown && !centerOpen && pendingInk == null &&
+        fun canRelease() = current() && !inkShown && !centerOpen && pendingInkActions.isEmpty() &&
             chooser == null && pendingExport == null && packNonce == null &&
             batch?.isCompleted != false && captionJob?.isCompleted != false
         val reader = lastRenderer
         lastRenderer = null
         if (!::engine.isInitialized || inkRetired) {
-            fun returnHome(){
-                if(!current())return
-                bar.visibility=View.GONE
-                bottomStrip.visibility=View.GONE
-                contentFrame.visibility=View.GONE
-                readerStage.visibility=View.GONE
-                startPage?.let{layout.removeView(it)}
+            fun returnHome() {
+                if (!current()) return
+                bar.visibility = View.GONE
+                bottomStrip.visibility = View.GONE
+                contentFrame.visibility = View.GONE
+                readerStage.visibility = View.GONE
                 nativeHome()
+                nav.resetSurface(SurfaceRoute.NativeHome)
             }
             // Direct shared URL launch, without a workspace. All site views are gone.
-            if(reader != null && canRelease() && activityCount==1 && popupViews==0 &&
+            if (reader != null && canRelease() && activityCount == 1 && popupViews == 0 &&
                 runCatching { reader.terminate() }.getOrDefault(false)) {
-                layout.postDelayed({returnHome()},100)
+                layout.postDelayed({ returnHome() }, 100)
             } else returnHome()
             return
         }
-        if (!canRelease() || !engine.ready || releasableRenderer(engine.view)==null) {
-            showInk(true,true)
+        fun openInkHomeFallback() {
+            showInkRaw(true, true)
+            nav.resetSurface(SurfaceRoute.InkStudio, baseStack = listOf(SurfaceRoute.NativeHome))
+        }
+        if (!canRelease() || !engine.ready || releasableRenderer(engine.view) == null) {
+            openInkHomeFallback()
             return
         }
         val target = engine
@@ -750,10 +969,10 @@ open class MainActivity : AppCompatActivity() {
         val timeout = Runnable {
             if (!settled && current()) {
                 settled = true
-                showInk(true,true)
+                openInkHomeFallback()
             }
         }
-        layout.postDelayed(timeout,250)
+        layout.postDelayed(timeout, 250)
         target.view.evaluateJavascript("window.inkIdleHome?.() ?? null") { raw ->
             if (settled || !current()) return@evaluateJavascript
             settled = true
@@ -761,7 +980,7 @@ open class MainActivity : AppCompatActivity() {
             val address = runCatching { JSONArray("[$raw]").get(0) as? String }.getOrNull()
             val renderer = if (target === engine && !inkRetired) releasableRenderer(target.view) else null
             if (address == null || renderer == null || !canRelease() || !target.ready) {
-                showInk(true,true)
+                openInkHomeFallback()
                 return@evaluateJavascript
             }
             layout.removeView(target.view)
@@ -773,16 +992,14 @@ open class MainActivity : AppCompatActivity() {
             // Let WebView finish detaching the last document before creating the home.
             layout.postDelayed({
                 if (current() && inkRetired) {
-                    showInk(true,true)
-                    if(address.isNotEmpty()) {
-                        val resume = pendingInk
-                        pendingInk = {
-                            resume?.invoke()
-                            if (current()) engine.send(ink("address").put("text",address))
+                    openInkHomeFallback()
+                    if (address.isNotEmpty()) {
+                        pendingInkActions.addLast {
+                            if (current()) engine.send(ink("address").put("text", address))
                         }
                     }
                 }
-            },100)
+            }, 100)
         }
     }
 
@@ -799,7 +1016,10 @@ open class MainActivity : AppCompatActivity() {
     private fun closeTab(tab: TabSession, autoNavigate: Boolean = true) {
         if (autoNavigate && allTabs().size == 1) releaseReaderMemory()
         remember(tab)
-        if(tab.url.startsWith("https://")&&tab.url.length<4096){closed.addLast(Visit(tab.url,tab.title,tab.scrollY));if(closed.size>10)closed.removeFirst()}
+        if (tab.url.startsWith("https://") && tab.url.length < 4096) {
+            closed.addLast(Visit(tab.url, tab.title, tab.scrollY))
+            if (closed.size > 10) closed.removeFirst()
+        }
         val wasActive = tab === activeTab
         if (wasActive) {
             epoch++
@@ -922,21 +1142,24 @@ open class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         activityCount++
-        if(privateMode){window.addFlags(8192);window.decorView.importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS}
-        onBackPressedDispatcher.addCallback(this,backCallback)
+        if (privateMode) {
+            window.addFlags(8192)
+            window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
+        onBackPressedDispatcher.addCallback(this, nav.backCallback)
         val provider = startProvider()
         scope.launch {
-            val cfg=withContext(Dispatchers.IO){
+            val cfg = withContext(Dispatchers.IO) {
                 vault
                 Haptics.mode(this@MainActivity)
                 ShieldConfig.read(prefs)
             }
-            if(!isFinishing&&!isDestroyed)initializeReader(cfg,provider)
+            if (!isFinishing && !isDestroyed) initializeReader(cfg, provider)
         }
     }
 
-    private fun initializeReader(cfg:ShieldConfig, provider:Deferred<Unit>?){
-        hideOnScroll=prefs.getBoolean("autoHide",false)
+    private fun initializeReader(cfg: ShieldConfig, provider: Deferred<Unit>?) {
+        hideOnScroll = prefs.getBoolean("autoHide", false)
         shield = AdBlockEngine(applicationContext)
         shield.config = cfg
         shield.enabled = prefs.getBoolean("enabled", true)
@@ -956,22 +1179,22 @@ open class MainActivity : AppCompatActivity() {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
-        val style = ReaderChrome(this, prefs.getBoolean("readerDark",false))
+        val style = ReaderChrome(this, prefs.getBoolean("readerDark", false))
         bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(style.dp(3),style.dp(4),style.dp(3),style.dp(4))
+            setPadding(style.dp(3), style.dp(4), style.dp(3), style.dp(4))
         }
         bar.addView(row)
-        loading = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+        loading = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             isIndeterminate = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        bar.addView(loading,LinearLayout.LayoutParams(-1,style.dp(2)))
+        bar.addView(loading, LinearLayout.LayoutParams(-1, style.dp(2)))
         addressFrame = LinearLayout(this).apply {
-            gravity=Gravity.CENTER_VERTICAL
-            layoutParams=LinearLayout.LayoutParams(0,style.dp(44),1f)
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, style.dp(44), 1f)
         }
         urlBar = EditText(this).apply {
             hint = "Search or address"
@@ -980,9 +1203,9 @@ open class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine(true)
             background = null
-            setPadding(style.dp(12),0,style.dp(4),0)
+            setPadding(style.dp(12), 0, style.dp(4), 0)
             imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-            layoutParams = LinearLayout.LayoutParams(0,-1,1f)
+            layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO) { loadInput(text.toString()); true } else false
             }
@@ -998,9 +1221,9 @@ open class MainActivity : AppCompatActivity() {
             minHeight = 0
             minimumHeight = 0
             stateListAnimator = null
-            setPadding(style.dp(7),0,style.dp(12),0)
-            compoundDrawablePadding=style.dp(3)
-            layoutParams = LinearLayout.LayoutParams(-2,-1)
+            setPadding(style.dp(7), 0, style.dp(12), 0)
+            compoundDrawablePadding = style.dp(3)
+            layoutParams = LinearLayout.LayoutParams(-2, -1)
             setOnClickListener { chooseShield() }
         }
         addressFrame.addView(urlBar)
@@ -1010,12 +1233,15 @@ open class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 if (batch?.isActive == true) { batch?.cancel(); toast("Translation stopped") }
                 else if (browser == null) toast("Open a webpage first")
-                else ReaderChrome(this@MainActivity,darkReader).sheet("Translate","INK   /   V18",listOf(
-                    "Translate full chapter" to Glyph.TRANSLATE,
-                    "Translate visible panels" to Glyph.AREA,
-                    "Import loaded pages into Ink" to Glyph.PAGES
-                )) { choice ->
-                    when(choice) {
+                else ReaderChrome(this@MainActivity, darkReader).sheet(
+                    "Translate", "INK   /   V18",
+                    listOf(
+                        "Translate full chapter" to Glyph.TRANSLATE,
+                        "Translate visible panels" to Glyph.AREA,
+                        "Import loaded pages into Ink" to Glyph.PAGES
+                    )
+                ) { choice ->
+                    when (choice) {
                         0 -> confirmFull()
                         1 -> startBatch()
                         2 -> startBatch(true)
@@ -1029,28 +1255,33 @@ open class MainActivity : AppCompatActivity() {
         }
         homeBtn = Button(this).apply {
             contentDescription = "Ink home"
-            setOnClickListener { batch?.cancel(); if(privateMode)overview() else showInk(true, true) }
+            setOnClickListener { batch?.cancel(); if (privateMode) overview() else showInk(true, true) }
         }
         row.addView(homeBtn)
         row.addView(addressFrame)
         row.addView(translateBtn)
         row.addView(settingsBtn)
         urlBar.setOnFocusChangeListener { _, focused ->
-            android.transition.TransitionManager.beginDelayedTransition(addressFrame.parent as android.view.ViewGroup,android.transition.AutoTransition().apply{duration=160})
-            shieldBtn.visibility = if(focused) View.GONE else View.VISIBLE
+            android.transition.TransitionManager.beginDelayedTransition(
+                addressFrame.parent as android.view.ViewGroup,
+                android.transition.AutoTransition().apply { duration = 160 }
+            )
+            shieldBtn.visibility = if (focused) View.GONE else View.VISIBLE
             if (focused) {
-                showingProgress=false
+                showingProgress = false
                 urlBar.setText(lastPage.orEmpty())
                 urlBar.selectAll()
-            } else if(!focused && !showingProgress) showAddress(lastPage)
+            } else if (!focused && !showingProgress) showAddress(lastPage)
+            syncBack()
         }
+
         emptyTabHint = TextView(this).apply {
             text = "Search or enter a website above"
             textSize = 15f
-            setPadding(style.dp(16),0,style.dp(16),0)
+            setPadding(style.dp(16), 0, style.dp(16), 0)
             setOnClickListener {
                 urlBar.requestFocus()
-                getSystemService(InputMethodManager::class.java)?.showSoftInput(urlBar,InputMethodManager.SHOW_IMPLICIT)
+                getSystemService(InputMethodManager::class.java)?.showSoftInput(urlBar, InputMethodManager.SHOW_IMPLICIT)
             }
             gravity = Gravity.CENTER
             visibility = View.GONE
@@ -1069,20 +1300,24 @@ open class MainActivity : AppCompatActivity() {
 
         bottomStrip = BottomTabStrip(
             context = this,
-            onGroupClick = ::openGroupManagerDialog,
+            onGroupClick = { openGroupManagerDialog() },
             onSelectTab = { tab ->
                 if (tab !== activeTab) selectTab(tab)
             },
             onCloseTab = { tab -> closeTab(tab) },
-            onTabLongPress = ::openTabActionsDialog,
+            onTabLongPress = { tab -> openTabActionsDialog(tab) },
             onNewTab = {
-                val tab = createTab(ensureDefaultGroup())
+                val origin = activeTab?.let { TabOrigin.ParentTab(it.id) } ?: TabOrigin.NativeHome
+                val tab = createTab(ensureDefaultGroup(), origin = origin)
                 selectTab(tab, focusUrlIfBlank = true)
             },
-            onOverviewClick = {overview()},back={back()},forward={browser?.goForward()},recent={overview(true)}
+            onOverviewClick = { overview() },
+            back = { browser?.goBack() },
+            forward = { browser?.goForward() },
+            recent = { overview(true) }
         )
 
-        bottomStrip.layoutDirection=if(prefs.getBoolean("leftHand",false))View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        bottomStrip.layoutDirection = if (prefs.getBoolean("leftHand", false)) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         bar.elevation = style.dp(4).toFloat()
         readerStage = ReaderStageLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -1114,15 +1349,21 @@ open class MainActivity : AppCompatActivity() {
         root.addView(readerStage)
         layout = root
         setContentView(root)
-        window.setBackgroundDrawable(null) // An opaque, themed root already fills the window.
-        updateAppearance(prefs.getBoolean("readerDark",false))
+        updateAppearance(prefs.getBoolean("readerDark", false))
 
         val direct = when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
             else -> null
         }
-        if (intent.action==Intent.ACTION_MAIN || intent.action==null) { readerStage.visibility=View.GONE;nativeHome() } else if (direct == null || !(direct.startsWith("https://") || direct.startsWith("http://"))) showInk(true)
+        if (intent.action == Intent.ACTION_MAIN || intent.action == null) {
+            readerStage.visibility = View.GONE
+            nativeHome()
+            nav.resetSurface(SurfaceRoute.NativeHome)
+        } else if (direct == null || !(direct.startsWith("https://") || direct.startsWith("http://"))) {
+            showInkRaw(true)
+            nav.resetSurface(SurfaceRoute.InkStudio, baseStack = listOf(SurfaceRoute.NativeHome))
+        }
         urlBar.isEnabled = false
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
@@ -1145,11 +1386,14 @@ open class MainActivity : AppCompatActivity() {
             this@MainActivity.loaded = true
             if (::engine.isInitialized && !inkRetired) engine.send(ink("mode").put("mode", modeName()))
             queued?.let { loadInput(it); queued = null } ?: handleIntent(intent)
-            if (activeTab == null && !inkShown && startPage==null) showInk(true)
+            if (activeTab == null && !inkShown && startPage == null) {
+                showInkRaw(true)
+                nav.resetSurface(SurfaceRoute.InkStudio, baseStack = listOf(SurfaceRoute.NativeHome))
+            }
         }
     }
 
-    private fun openGroupManagerDialog() {
+    private fun openGroupManagerDialog(fromOverview: Boolean = false) {
         val items = mutableListOf<String>()
         for (g in groups) {
             val mark = if (g === activeGroup) "● " else "○ "
@@ -1162,9 +1406,12 @@ open class MainActivity : AppCompatActivity() {
             items.add("Change group color")
             items.add("Close group \"${it.name}\"")
         }
+        var acted = false
         inkDialog()
             .setTitle("Tab Groups (${allTabs().size}/${TabPoolPolicy.MAX_TABS} · max ${maxLiveWebViews()} live)")
             .setItems(items.toTypedArray()) { _, which ->
+                acted = true
+                nav.closeAllPanels()
                 when {
                     which < groups.size -> {
                         val target = groups[which]
@@ -1178,37 +1425,61 @@ open class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Close", null)
+            .setOnDismissListener {
+                if (fromOverview && !acted) nav.resumeSuspendedPanel()
+            }
             .show()
     }
 
-    private fun openTabActionsDialog(tab: TabSession) {
+    private fun openTabActionsDialog(tab: TabSession, fromOverview: Boolean = false) {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
-        actions.add((if(tab.pinned)"Unpin" else "Pin") to {tab.pinned=!tab.pinned;overview()})
+        actions.add((if (tab.pinned) "Unpin" else "Pin") to {
+            tab.pinned = !tab.pinned
+            if (fromOverview) nav.resumeSuspendedPanel() else renderTabStrip()
+        })
         if (tab !== activeTab && tab.isLive) {
             actions.add("Hibernate tab (free RAM)" to {
+                nav.closeAllPanels()
                 hibernateTab(tab)
                 renderTabStrip()
                 toast("Tab hibernated")
             })
         }
         if (groups.size > 1) {
-            actions.add("Move to another group" to { promptMoveTabToGroup(tab) })
+            actions.add("Move to another group" to {
+                nav.closeAllPanels()
+                promptMoveTabToGroup(tab)
+            })
         }
-        actions.add("Move to new group" to { promptCreateGroup(moveTab = tab) })
+        actions.add("Move to new group" to {
+            nav.closeAllPanels()
+            promptCreateGroup(moveTab = tab)
+        })
         if (tab.url.startsWith("https://")) {
             actions.add("Duplicate in this group" to {
+                nav.closeAllPanels()
                 val grp = groups.firstOrNull { it.id == tab.groupId } ?: ensureDefaultGroup()
-                val copy = createTab(grp)
+                val copy = createTab(grp, origin = TabOrigin.ParentTab(tab.id))
                 selectTab(copy)
                 loadInTab(copy, tab.url)
             })
         }
-        actions.add("Close tab" to { closeTab(tab) })
+        actions.add("Close tab" to {
+            nav.closeAllPanels()
+            closeTab(tab)
+        })
 
+        var acted = false
         inkDialog()
             .setTitle(tab.shortLabel())
-            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i ->
+                acted = true
+                actions[i].second()
+            }
             .setNegativeButton("Cancel", null)
+            .setOnDismissListener {
+                if (fromOverview && !acted) nav.resumeSuspendedPanel()
+            }
             .show()
     }
 
@@ -1233,7 +1504,8 @@ open class MainActivity : AppCompatActivity() {
                 if (moveTab != null) {
                     moveTabToGroup(moveTab, created)
                 } else {
-                    val tab = createTab(created)
+                    val origin = activeTab?.let { TabOrigin.ParentTab(it.id) } ?: TabOrigin.NativeHome
+                    val tab = createTab(created, origin = origin)
                     selectTab(tab, focusUrlIfBlank = true)
                 }
             }.show()
@@ -1291,7 +1563,8 @@ open class MainActivity : AppCompatActivity() {
 
     private fun openBackgroundTab(group: TabGroup, rawUrl: String) {
         val url = normalizeInputUrl(rawUrl) ?: return
-        val tab = createTab(group)
+        val origin = activeTab?.let { TabOrigin.ParentTab(it.id) } ?: TabOrigin.NativeHome
+        val tab = createTab(group, origin = origin)
         tab.url = url
         tab.host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull()
         tab.title = tab.host?.removePrefix("www.") ?: "Tab"
@@ -1315,7 +1588,7 @@ open class MainActivity : AppCompatActivity() {
             .setTitle(hostLabel)
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> loadInput(url, openInNewTab = true)
+                    0 -> loadInput(url, openInNewTab = true, origin = TabOrigin.ParentTab(tab.id))
                     1 -> openBackgroundTab(grp, url)
                     2 -> {
                         if (groups.size >= TabPoolPolicy.MAX_GROUPS) {
@@ -1327,10 +1600,10 @@ open class MainActivity : AppCompatActivity() {
                             color = TabPoolPolicy.GROUP_COLORS[groups.size % TabPoolPolicy.GROUP_COLORS.size]
                         )
                         groups.add(created)
-                        val next = createTab(created)
+                        val next = createTab(created, origin = TabOrigin.ParentTab(tab.id))
                         val wasInk = inkShown
                         selectTab(next)
-                        if (wasInk) showInk(false)
+                        if (wasInk || readerStage.visibility != View.VISIBLE) showInk(false, alreadySelected = true)
                         loadInTab(next, url)
                     }
                     3 -> {
@@ -1359,20 +1632,21 @@ open class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createBrowserWebView(tab: TabSession): WebView = WebView(this).apply {
-        profile?.let{WebViewCompat.setProfile(this,it)}
-        if(privateMode)importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-        setDownloadListener{url,_,_,_,_->
-            val dest=Uri.parse(url)
-            if(privateMode||dest.scheme!="https"||dest.host==null||dest.userInfo!=null)toast("Only regular HTTPS downloads are supported")
-            else inkDialog().setTitle("Download from "+dest.host+"?").setMessage("The system will save this file to Downloads.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Save"){_,_->
-                    runCatching{
-                        val name=dest.lastPathSegment.orEmpty().replace(Regex("[^a-zA-Z0-9_.-]"),"_").takeLast(96).trim('.').ifBlank{"download"}
-                        val req=android.app.DownloadManager.Request(dest).setTitle(name).setAllowedOverMetered(true)
-                            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS,name)
+        setBackgroundColor(palette.paper)
+        profile?.let { WebViewCompat.setProfile(this, it) }
+        if (privateMode) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        setDownloadListener { url, _, _, _, _ ->
+            val dest = Uri.parse(url)
+            if (privateMode || dest.scheme != "https" || dest.host == null || dest.userInfo != null) toast("Only regular HTTPS downloads are supported")
+            else inkDialog().setTitle("Download from " + dest.host + "?").setMessage("The system will save this file to Downloads.")
+                .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
+                    runCatching {
+                        val name = dest.lastPathSegment.orEmpty().replace(Regex("[^a-zA-Z0-9_.-]"), "_").takeLast(96).trim('.').ifBlank { "download" }
+                        val req = android.app.DownloadManager.Request(dest).setTitle(name).setAllowedOverMetered(true)
+                            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name)
                         getSystemService(android.app.DownloadManager::class.java).enqueue(req)
                         toast("Download queued")
-                    }.onFailure{toast("Download unavailable")}
+                    }.onFailure { toast("Download unavailable") }
                 }.show()
         }
         settings.apply {
@@ -1380,7 +1654,7 @@ open class MainActivity : AppCompatActivity() {
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = true
             setSupportMultipleWindows(true)
-            javaScriptCanOpenWindowsAutomatically=false
+            javaScriptCanOpenWindowsAutomatically = false
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -1434,23 +1708,23 @@ open class MainActivity : AppCompatActivity() {
         }
 
         webChromeClient = object : WebChromeClient() {
-            override fun onReceivedIcon(view:WebView?, icon:Bitmap?){
-                if(view==null || view!==tab.webView || icon==null || icon.isRecycled)return
-                val current=view.url?.let{Uri.parse(it).host?.lowercase()}?:return
-                if(tab.host!=current)return
-                tab.faviconHost=current
-                bottomStrip.notifyFaviconChanged(tab,icon)
+            override fun onReceivedIcon(view: WebView?, icon: Bitmap?) {
+                if (view == null || view !== tab.webView || icon == null || icon.isRecycled) return
+                val current = view.url?.let { Uri.parse(it).host?.lowercase() } ?: return
+                if (tab.host != current) return
+                tab.faviconHost = current
+                bottomStrip.notifyFaviconChanged(tab, icon)
             }
-            override fun onShowCustomView(view:View,callback:CustomViewCallback){
-                if(tab!==activeTab||videoView!=null||inkShown){callback.onCustomViewHidden();return}
-                videoView=view;videoExit=callback
-                (window.decorView as android.view.ViewGroup).addView(view,android.view.ViewGroup.LayoutParams(-1,-1))
-                androidx.core.view.WindowCompat.getInsetsController(window,layout).hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                if (tab !== activeTab || videoView != null || inkShown) { callback.onCustomViewHidden(); return }
+                videoView = view; videoExit = callback
+                (window.decorView as android.view.ViewGroup).addView(view, android.view.ViewGroup.LayoutParams(-1, -1))
+                androidx.core.view.WindowCompat.getInsetsController(window, layout).hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                 syncBack()
             }
-            override fun onHideCustomView()=exitVideo()
-            override fun onProgressChanged(view: WebView?, value:Int) {
-                if (view != null && view === browser) loading.progress = if(value < 100) value else 0
+            override fun onHideCustomView() = exitVideo()
+            override fun onProgressChanged(view: WebView?, value: Int) {
+                if (view != null && view === browser) loading.progress = if (value < 100) value else 0
             }
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 if (view == null || view !== tab.webView) return
@@ -1518,7 +1792,7 @@ open class MainActivity : AppCompatActivity() {
                                 .setMessage(uri.host)
                                 .setNegativeButton("Cancel", null)
                                 .setNeutralButton("This tab") { _, _ -> loadInput(targetUrl, openInNewTab = false) }
-                                .setPositiveButton("New tab") { _, _ -> loadInput(targetUrl, openInNewTab = true) }
+                                .setPositiveButton("New tab") { _, _ -> loadInput(targetUrl, openInNewTab = true, origin = TabOrigin.ParentTab(tab.id)) }
                                 .setOnDismissListener { tab.popupDialogOpen = false }
                                 .show()
                         }
@@ -1656,12 +1930,12 @@ open class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 if (view == null || view !== tab.webView) return
-                if(view===browser&&!inkShown&&batch?.isActive!=true)waitingForPage()
-                tab.noRecord=false
+                if (view === browser && !inkShown && batch?.isActive != true) waitingForPage()
+                tab.noRecord = false
                 tab.previewEpoch++
                 tab.previewReady = false
                 tab.preview = null
-                tab.faviconHost=null
+                tab.faviconHost = null
                 val cleanUrl = url.orEmpty()
                 if (cleanUrl != tab.url) tab.pendingRestoreScrollY = 0
                 tab.url = cleanUrl
@@ -1676,34 +1950,42 @@ open class MainActivity : AppCompatActivity() {
                     filtering?.cancel()
                     refreshShield()
                     showAddress(cleanUrl)
+                    if (::bottomStrip.isInitialized) bottomStrip.updateNavHints()
                 }
                 if (tab.groupId == activeGroup?.id) renderTabStrip()
             }
 
             override fun onPageCommitVisible(view: WebView?, url: String?) {
                 if (view == null || view !== tab.webView) return
-                if (url != view?.url || url?.startsWith("https://") != true) return
+                if (url != view.url || url?.startsWith("https://") != true) return
                 tab.previewReady = true
-                if(view===browser)hidePlaceholder()
+                if (view === browser) hidePlaceholder()
                 injectShieldForTab(tab)
             }
 
-            override fun doUpdateVisitedHistory(view:WebView?,url:String?,reload:Boolean){
-                if(view===browser)syncBack()
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, reload: Boolean) {
+                if (view === browser) {
+                    syncBack()
+                    if (::bottomStrip.isInitialized) bottomStrip.updateNavHints()
+                }
             }
+
             override fun onPageFinished(view: WebView?, url: String?) {
-                if(view===browser)syncBack()
+                if (view === browser) {
+                    syncBack()
+                    if (::bottomStrip.isInitialized) bottomStrip.updateNavHints()
+                }
                 if (view == null || view !== tab.webView) return
-                if (url != view?.url || url?.startsWith("https://") != true) return
+                if (url != view.url || url?.startsWith("https://") != true) return
                 tab.previewReady = true
                 injectShieldForTab(tab)
-                if(tab.pendingRestoreScrollY<=0)remember(tab)
-                view?.evaluateJavascript(readerOverlayJs + "\nwindow.__mpReader?.setDark($darkReader)", null)
+                if (tab.pendingRestoreScrollY <= 0) remember(tab)
+                view.evaluateJavascript(readerOverlayJs + "\nwindow.__mpReader?.setDark($darkReader)", null)
                 val restoreY = tab.pendingRestoreScrollY
                 if (restoreY > 0) {
                     tab.pendingRestoreScrollY = 0
                     view.postDelayed({
-                        if (tab.webView === view && view.url==url && view.scrollY == 0) view.scrollTo(0, restoreY)
+                        if (tab.webView === view && view.url == url && view.scrollY == 0) view.scrollTo(0, restoreY)
                     }, 250)
                 }
                 if (tab.groupId == activeGroup?.id) renderTabStrip()
@@ -1727,6 +2009,8 @@ open class MainActivity : AppCompatActivity() {
                         tab.pendingRestoreScrollY = tab.scrollY
                         prepareScriptletsForTab(tab, Uri.parse(retryUrl))
                         wv.loadUrl(retryUrl)
+                    } else if (privateMode) {
+                        nav.navigateTo(SurfaceRoute.NativeHome)
                     } else {
                         showInk(true, true)
                     }
@@ -1883,7 +2167,7 @@ open class MainActivity : AppCompatActivity() {
                     if (!early) {
                         val cfg = shield.config
                         val allowPopup = cfg.off(host, "popup")
-                        add("(()=>{const inkAndroidPolicy={adaptive:${!cfg.legacy && !cfg.prefs.optBoolean("classic")},permit:'${tab.permitEvent}',muted:${cfg.off(host,"cosmetic")},memory:'${cfg.memory}',sites:{}};\n" + shield.pageJs + "\n})();")
+                        add("(()=>{const inkAndroidPolicy={adaptive:${!cfg.legacy && !cfg.prefs.optBoolean("classic")},permit:'${tab.permitEvent}',muted:${cfg.off(host, "cosmetic")},memory:'${cfg.memory}',sites:{}};\n" + shield.pageJs + "\n})();")
                         if (shield.fortress && !tab.compatible && !cfg.off(host, "navigation")) {
                             add(if (cfg.legacy) shield.fortressJs else if (allowPopup) shield.navJs else shield.modernJs)
                         }
@@ -2054,7 +2338,7 @@ open class MainActivity : AppCompatActivity() {
                         if (count == 0) continue
                         count = minOf(count, 500 - total)
                         next = 0
-                        if(!urlBar.hasFocus()){showingProgress=true;urlBar.setText("$success sections done")}
+                        if (!urlBar.hasFocus()) { showingProgress = true; urlBar.setText("$success sections done") }
                     }
                     total += count
                     coroutineScope {
@@ -2143,12 +2427,12 @@ open class MainActivity : AppCompatActivity() {
                                         val rows = obj.getJSONArray("translations")
                                         val complete = !obj.optBoolean("partial") && !obj.optBoolean("rateLimited") && !obj.optBoolean("keysFailed")
                                         if (js("window.__mpReader?.render($index,$rows,$complete)") == "true") {
-                                            if (complete){
+                                            if (complete) {
                                                 success++
-                                                if(!urlBar.hasFocus()&&epoch==id){
-                                                    showingProgress=true
-                                                    urlBar.setText(if(full)"Translated · $success sections" else "$success of $total · "+(success*100/maxOf(1,total))+"%")
-                                                    if(!full)loading.progress=success*100/maxOf(1,total)
+                                                if (!urlBar.hasFocus() && epoch == id) {
+                                                    showingProgress = true
+                                                    urlBar.setText(if (full) "Translated · $success sections" else "$success of $total · " + (success * 100 / maxOf(1, total)) + "%")
+                                                    if (!full) loading.progress = success * 100 / maxOf(1, total)
                                                 }
                                             }
                                         } else failure = "Panel changed. Resume to retry."
@@ -2163,13 +2447,13 @@ open class MainActivity : AppCompatActivity() {
                     }
                 } while (full && !halt)
                 if (epoch == id && browser === wv && wv.url == url) {
-                    if(success>0&&success==total&&failure.isEmpty()){
-                        val tick=label("✓  "+success+" complete",14f).apply{
-                            background=palette.tile(palette.tint,20);scaleX=.7f;scaleY=.7f;alpha=.2f
+                    if (success > 0 && success == total && failure.isEmpty()) {
+                        val tick = label("✓  " + success + " complete", 14f).apply {
+                            background = palette.tile(palette.tint, 20); scaleX = .7f; scaleY = .7f; alpha = .2f
                         }
-                        contentFrame.addView(tick,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+                        contentFrame.addView(tick, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
                         tick.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start()
-                        tick.postDelayed({tick.animate().alpha(0f).setDuration(160).withEndAction{contentFrame.removeView(tick)}.start()},1050)
+                        tick.postDelayed({ tick.animate().alpha(0f).setDuration(160).withEndAction { contentFrame.removeView(tick) }.start() }, 1050)
                     }
                     if (chapter && success > 0) {
                         showInk(true)
@@ -2184,7 +2468,7 @@ open class MainActivity : AppCompatActivity() {
                 toast("Translation unavailable. Check the reader and key settings.")
             } finally {
                 val ownsSession = batch == coroutineContext[Job] || batch?.isActive != true
-                if (!isDestroyed && ownsSession){loading.isIndeterminate=false;loading.progress=0;translationIcon(false)}
+                if (!isDestroyed && ownsSession) { loading.isIndeterminate = false; loading.progress = 0; translationIcon(false) }
                 if (!isDestroyed && ownsSession && epoch == id && browser === wv) {
                     if (full && !urlBar.hasFocus()) showAddress(wv.url)
                     wv.evaluateJavascript("window.__mpReader?.finish()", null)
@@ -2195,10 +2479,10 @@ open class MainActivity : AppCompatActivity() {
 
     private fun showAddress(raw: String?) {
         showingProgress = false
-        val value=raw.orEmpty()
+        val value = raw.orEmpty()
         val label = if (urlBar.hasFocus()) value else runCatching {
-            val uri=Uri.parse(value)
-            if(uri.scheme=="https") uri.encodedAuthority ?: value else value
+            val uri = Uri.parse(value)
+            if (uri.scheme == "https") uri.encodedAuthority ?: value else value
         }.getOrDefault(value)
         if (urlBar.text.toString() != label) {
             urlBar.setText(label)
@@ -2207,23 +2491,23 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshShield() {
-        val style=ReaderChrome(this,darkReader)
-        val label=if(shield.enabled && activeTab?.tempAllowHost!=null) "Allow" else modeName()
-        val ink=if(label in listOf("Off","Paused","Allow")) style.muted else style.accent
-        if(loaded && shieldBtn.text.toString()!=label && label!="Off"){
-            shieldBtn.scaleX=.86f;shieldBtn.scaleY=.86f;shieldBtn.animate().scaleX(1f).scaleY(1f).setDuration(220).start()
+        val style = ReaderChrome(this, darkReader)
+        val label = if (shield.enabled && activeTab?.tempAllowHost != null) "Allow" else modeName()
+        val ink = if (label in listOf("Off", "Paused", "Allow")) style.muted else style.accent
+        if (loaded && shieldBtn.text.toString() != label && label != "Off") {
+            shieldBtn.scaleX = .86f; shieldBtn.scaleY = .86f; shieldBtn.animate().scaleX(1f).scaleY(1f).setDuration(220).start()
         }
         if (shieldBtn.text.toString() == label && shieldBtn.currentTextColor == ink &&
             shieldBtn.compoundDrawables[0] != null) return
         shieldBtn.text = label
         shieldBtn.setTextColor(ink)
-        shieldBtn.setCompoundDrawables(style.icon(Glyph.SHIELD,ink,14),null,null,null)
-        shieldBtn.contentDescription="Shield · $label"
+        shieldBtn.setCompoundDrawables(style.icon(Glyph.SHIELD, ink, 14), null, null, null)
+        shieldBtn.contentDescription = "Shield · $label"
     }
 
-    private fun translationIcon(running:Boolean) {
-        ReaderChrome(this,darkReader).command(translateBtn,if(running) Glyph.STOP else Glyph.TRANSLATE,true)
-        translateBtn.contentDescription = if(running) "Stop translation" else "Translate full chapter, visible panels or stop"
+    private fun translationIcon(running: Boolean) {
+        ReaderChrome(this, darkReader).command(translateBtn, if (running) Glyph.STOP else Glyph.TRANSLATE, true)
+        translateBtn.contentDescription = if (running) "Stop translation" else "Translate full chapter, visible panels or stop"
     }
 
     private fun modeName() = when {
@@ -2248,17 +2532,52 @@ open class MainActivity : AppCompatActivity() {
                 ""
             }.lines().map { it.trim() }.filter(translator::validKey).distinct().take(32)
             keyCount = keys.size
-            engine.send(ink("boot").put("privateSession",privateMode).put("readerDark",prefs.getBoolean("readerDark",false)).put("classic",shield.config.prefs.optBoolean("classic")).put("legacy", shield.config.legacy).put("memory", shield.config.memory).put("keys", JSONArray(keys)).put("language", language()).put("mode", modeName()))
+            engine.send(
+                ink("boot")
+                    .put("privateSession", privateMode)
+                    .put("readerDark", prefs.getBoolean("readerDark", false))
+                    .put("classic", shield.config.prefs.optBoolean("classic"))
+                    .put("legacy", shield.config.legacy)
+                    .put("memory", shield.config.memory)
+                    .put("keys", JSONArray(keys))
+                    .put("language", language())
+                    .put("mode", modeName())
+            )
         }
     }
 
     private fun language() = prefs.getString("lang", "English").orEmpty().take(60)
 
     private fun showInk(show: Boolean, home: Boolean = false, alreadySelected: Boolean = false) {
-        startPage?.visibility=View.GONE
+        if (show) {
+            cancelIdleInkRelease()
+            if (nav.currentSurface != SurfaceRoute.InkStudio && nav.currentSurface != SurfaceRoute.ShieldDashboard) {
+                inkShowHomeOnEnter = home
+                nav.navigateTo(SurfaceRoute.InkStudio)
+            } else {
+                showInkRaw(true, home, alreadySelected)
+            }
+        } else {
+            if (alreadySelected) {
+                if (nav.currentSurface != SurfaceRoute.Reader) {
+                    skipNextSelectOnEnterReader = true
+                    nav.navigateTo(SurfaceRoute.Reader)
+                } else {
+                    showInkRaw(false, home = false, alreadySelected = true)
+                }
+            } else {
+                nav.navigateTo(SurfaceRoute.Reader)
+            }
+        }
+    }
+
+    private fun showInkRaw(show: Boolean, home: Boolean = false, alreadySelected: Boolean = false) {
+        detachNativeHome()
         chromeVisible(true, animate = !show)
         if (show) {
+            cancelIdleInkRelease()
             ensureInk()
+            engine.view.onResume()
             if (home) batch?.cancel()
             captionJob?.cancel()
             activeTab?.let {
@@ -2266,7 +2585,9 @@ open class MainActivity : AppCompatActivity() {
             }
             if (home) {
                 val tabCount = allTabs().size
-                val hostLabel = currentHost?.let { h -> if (tabCount > 1) "$h ($tabCount tabs)" else h } ?: if(tabCount>0) "$tabCount tabs" else ""
+                val tabsText = "$tabCount ${if (tabCount == 1) "tab" else "tabs"}"
+                val hostLabel = currentHost?.let { h -> if (tabCount > 1) "$h ($tabsText)" else h }
+                    ?: if (tabCount > 0) tabsText else ""
                 val homeMessage = { engine.send(ink("home").put("mode", modeName()).put("host", hostLabel)) }
                 if (!deferInk(homeMessage)) homeMessage()
             }
@@ -2288,26 +2609,30 @@ open class MainActivity : AppCompatActivity() {
 
     private fun updateAppearance(dark: Boolean) {
         darkReader = dark
+        val chrome = ReaderChrome(this, dark)
+        window.setBackgroundDrawable(ColorDrawable(chrome.paper))
+        layout.setBackgroundColor(chrome.paper)
+        readerStage.setBackgroundColor(chrome.paper)
+        contentFrame.setBackgroundColor(chrome.paper)
+        if (::engine.isInitialized && !inkRetired) engine.view.setBackgroundColor(chrome.paper)
         for (tab in allTabs()) {
+            tab.webView?.setBackgroundColor(chrome.paper)
             tab.webView?.evaluateJavascript("window.__mpReader?.setDark($dark)", null)
         }
         val controller = androidx.core.view.WindowCompat.getInsetsController(window, layout)
         controller.isAppearanceLightStatusBars = !dark
         controller.isAppearanceLightNavigationBars = !dark
-        val chrome = ReaderChrome(this,dark)
-        layout.setBackgroundColor(chrome.paper)
-        if(layout.isShown){bar.alpha=.55f;bar.animate().alpha(1f).setDuration(200).start()}
         bar.setBackgroundColor(chrome.paper)
-        chrome.command(homeBtn,Glyph.BOOK)
-        chrome.command(settingsBtn,Glyph.MENU)
-        translationIcon(batch?.isActive==true)
-        addressFrame.background = chrome.tile(chrome.card,16,chrome.border)
+        chrome.command(homeBtn, Glyph.BOOK)
+        chrome.command(settingsBtn, Glyph.MENU)
+        translationIcon(batch?.isActive == true)
+        addressFrame.background = chrome.tile(chrome.card, 16, chrome.border)
         urlBar.setTextColor(chrome.ink)
         urlBar.setHintTextColor(chrome.muted)
         emptyTabHint.setTextColor(chrome.muted)
-        emptyTabHint.compoundDrawablePadding=chrome.dp(14)
-        emptyTabHint.setCompoundDrawables(null,chrome.icon(Glyph.BOOK,chrome.accent,38),null,null)
-        shieldBtn.background = android.graphics.drawable.InsetDrawable(chrome.touch(chrome.tint,11),0,chrome.dp(6),chrome.dp(6),chrome.dp(6))
+        emptyTabHint.compoundDrawablePadding = chrome.dp(14)
+        emptyTabHint.setCompoundDrawables(null, chrome.icon(Glyph.BOOK, chrome.accent, 38), null, null)
+        shieldBtn.background = android.graphics.drawable.InsetDrawable(chrome.touch(chrome.tint, 11), 0, chrome.dp(6), chrome.dp(6), chrome.dp(6))
         refreshShield()
         loading.progressTintList = android.content.res.ColorStateList.valueOf(chrome.accent)
         loading.indeterminateTintList = loading.progressTintList
@@ -2318,13 +2643,15 @@ open class MainActivity : AppCompatActivity() {
 
     private fun onInkRequest(data: JSONObject) {
         when (data.optString("action")) {
-            "cleanupResult" -> toast(if(data.optBoolean("ok"))"Cleared selected Ink stores" else "Some Ink records could not be removed")
+            "cleanupResult" -> toast(if (data.optBoolean("ok")) "Cleared selected Ink stores" else "Some Ink records could not be removed")
             "shieldCenter" -> shieldControl(data)
             "ready" -> {
-                if (inkShown && activeTab != null && !centerOpen && pendingInk == null) engine.send(ink("mode").put("mode", modeName()))
-                val pending = pendingInk
-                pendingInk = null
-                pending?.invoke()
+                val queuedActions = pendingInkActions.toList()
+                pendingInkActions.clear()
+                if (inkShown && activeTab != null && !centerOpen && queuedActions.isEmpty()) {
+                    engine.send(ink("mode").put("mode", modeName()))
+                }
+                queuedActions.forEach { it() }
                 val cfg = shield.config
                 if (!checkStarted && !cfg.legacy && cfg.prefs.optBoolean("auto") && shield.enabled &&
                     System.currentTimeMillis() - prefs.getLong("lastPackCheck", 0) > 86400000L) {
@@ -2341,28 +2668,36 @@ open class MainActivity : AppCompatActivity() {
                 engine.send(answer)
             }
             "export" -> export(data)
-            "resumeSite" -> if (activeTab != null) showInk(false)
+            "resumeSite" -> if (activeTab != null) nav.returnToReaderFromInk()
             "rendererGone" -> {
+                val wasCenter = centerOpen
                 centerOpen = false
+                if (wasCenter) nav.onShieldDashboardClosed()
+                pendingInkActions.clear()
                 batch?.cancel()
                 captionJob?.cancel()
                 chooser = null
                 pendingExport = null
                 val shown = inkShown
                 layout.removeView(engine.view)
-                engine.destroy(dead=true)
+                engine.destroy(dead = true)
                 engine = InkEngine(this, inkChrome(), ::onInkRequest, profile)
+                engine.view.setBackgroundColor(palette.paper)
                 engine.view.visibility = if (shown) View.VISIBLE else View.GONE
                 layout.addView(engine.view)
                 toast("Ink restarted. Reopen unsaved files and resume translation.")
             }
             "appearance" -> {
-                if(privateMode||!engine.ready)return
+                if (privateMode || !engine.ready) return
                 updateAppearance(data.optBoolean("dark"))
-                prefs.edit().putBoolean("readerDark",darkReader).apply()
+                prefs.edit().putBoolean("readerDark", darkReader).apply()
             }
             "connected" -> bootInk()
-            "browse" -> loadInput(data.optString("query"), openInNewTab = activeTab?.url?.isNotEmpty() == true)
+            "browse" -> loadInput(
+                data.optString("query"),
+                openInNewTab = activeTab?.url?.isNotEmpty() == true,
+                origin = TabOrigin.InkStudio
+            )
             "settings" -> openSettingsDialog()
             "shield" -> chooseShield()
             "failed" -> toast("Could not start v18. Check Android System WebView.")
@@ -2457,8 +2792,19 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun menu() {
-        if(privateMode){
-            palette.sheet("Private reading","ISOLATED SESSION",listOf("Reading tools" to Glyph.BOOK,"Tabs" to Glyph.TABS,"Reload" to Glyph.RELOAD,"End private reading" to Glyph.CLEAR)){when(it){0->readingTools();1->overview();2->browser?.reload();3->finish()}};return
+        if (privateMode) {
+            palette.sheet(
+                "Private reading", "ISOLATED SESSION",
+                listOf("Reading tools" to Glyph.BOOK, "Tabs" to Glyph.TABS, "Reload" to Glyph.RELOAD, "End private reading" to Glyph.CLEAR)
+            ) {
+                when (it) {
+                    0 -> readingTools()
+                    1 -> overview()
+                    2 -> browser?.reload()
+                    3 -> finish()
+                }
+            }
+            return
         }
         val items = arrayOf(
             "New tab in group",
@@ -2471,15 +2817,21 @@ open class MainActivity : AppCompatActivity() {
             "Open visible area in Ink",
             "Hibernate background tabs",
             "Close current tab",
-            if(allTabs().size > 1) "Close all tabs and free memory" else "Close site and free memory",
-            "Reading tools","History","New private session","Privacy & data","Share page","Browser preferences","Shield","Translate full chapter","Translate visible panels","Bookmarks","Downloads"
+            if (allTabs().size > 1) "Close all tabs and free memory" else "Close site and free memory",
+            "Reading tools", "History", "New private session", "Privacy & data", "Share page",
+            "Browser preferences", "Shield", "Translate full chapter", "Translate visible panels", "Bookmarks", "Downloads"
         )
-        val glyphs = listOf(Glyph.PLUS,Glyph.TABS,Glyph.PAGES,Glyph.MARK,Glyph.RELOAD,Glyph.SETTINGS,
-            Glyph.CAPTIONS,Glyph.AREA,Glyph.SLEEP,Glyph.CLOSE,Glyph.CLEAR,Glyph.BOOK,Glyph.HISTORY,Glyph.SLEEP,Glyph.SHIELD,Glyph.SHARE,Glyph.SETTINGS,Glyph.SHIELD,Glyph.TRANSLATE,Glyph.AREA,Glyph.MARK,Glyph.PAGES)
-        ReaderChrome(this,darkReader).sheet("Reader",currentHost ?: "INK   /   V18",items.zip(glyphs)){ index ->
+        val glyphs = listOf(
+            Glyph.PLUS, Glyph.TABS, Glyph.PAGES, Glyph.MARK, Glyph.RELOAD, Glyph.SETTINGS,
+            Glyph.CAPTIONS, Glyph.AREA, Glyph.SLEEP, Glyph.CLOSE, Glyph.CLEAR, Glyph.BOOK,
+            Glyph.HISTORY, Glyph.SLEEP, Glyph.SHIELD, Glyph.SHARE, Glyph.SETTINGS, Glyph.SHIELD,
+            Glyph.TRANSLATE, Glyph.AREA, Glyph.MARK, Glyph.PAGES
+        )
+        ReaderChrome(this, darkReader).sheet("Reader", currentHost ?: "INK   /   V18", items.zip(glyphs)) { index ->
             when (index) {
                 0 -> {
-                    val t = createTab(ensureDefaultGroup())
+                    val origin = activeTab?.let { TabOrigin.ParentTab(it.id) } ?: TabOrigin.NativeHome
+                    val t = createTab(ensureDefaultGroup(), origin = origin)
                     selectTab(t, focusUrlIfBlank = true)
                 }
                 1 -> openGroupManagerDialog()
@@ -2500,11 +2852,13 @@ open class MainActivity : AppCompatActivity() {
                 12 -> historyPanel()
                 13 -> startPrivate()
                 14 -> privacy()
-                15 -> activeTab?.url?.let{startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,it),"Share page"))}
+                15 -> activeTab?.url?.let {
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, it), "Share page"))
+                }
                 16 -> browserSettings()
                 17 -> chooseShield()
-                18 -> if(batch?.isActive!=true)confirmFull() else toast("Translation in progress")
-                19 -> if(batch?.isActive!=true)startBatch() else toast("Translation in progress")
+                18 -> if (batch?.isActive != true) confirmFull() else toast("Translation in progress")
+                19 -> if (batch?.isActive != true) startBatch() else toast("Translation in progress")
                 20 -> openCollection()
                 21 -> downloads()
             }
@@ -2514,17 +2868,18 @@ open class MainActivity : AppCompatActivity() {
     private fun handleIntent(incoming: Intent) {
         when (incoming.action) {
             Intent.ACTION_SEND -> {
-                val text = incoming.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf{it.length<=4096} ?: return
-                if(Regex("^(?:javascript|file|content|data|intent|blob|market):",RegexOption.IGNORE_CASE).containsMatchIn(text))return
+                val text = incoming.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.length <= 4096 } ?: return
+                if (Regex("^(?:javascript|file|content|data|intent|blob|market):", RegexOption.IGNORE_CASE).containsMatchIn(text)) return
                 val link = text.split(Regex("\\s+")).firstNotNullOfOrNull(NavigationPolicy::externalUrl)
-                if (link != null) loadInput(link, openInNewTab = activeTab?.url?.isNotEmpty() == true)
-                else if (text.isNotEmpty()&&!text.contains("://")) {
+                if (link != null) loadInput(link, openInNewTab = activeTab?.url?.isNotEmpty() == true, origin = TabOrigin.External)
+                else if (text.isNotEmpty() && !text.contains("://")) {
                     showInk(true, true)
-                    engine.send(ink("address").put("text", text))
+                    val fill = { engine.send(ink("address").put("text", text)) }
+                    if (!deferInk(fill)) fill()
                 }
             }
             Intent.ACTION_VIEW -> NavigationPolicy.externalUrl(incoming.dataString)?.let {
-                loadInput(it, openInNewTab = activeTab?.url?.isNotEmpty() == true)
+                loadInput(it, openInNewTab = activeTab?.url?.isNotEmpty() == true, origin = TabOrigin.External)
             }
         }
     }
@@ -2557,7 +2912,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun loadInTab(tab: TabSession, url: String) {
-        if(tab.webView == null && shield.config.memory == "performance" && allTabs().none { it.isLive }) {
+        if (tab.webView == null && shield.config.memory == "performance" && allTabs().none { it.isLive }) {
             scope.launch(Dispatchers.Default) { shield.warmProfile() }
         }
         tab.navigation.reset()
@@ -2577,17 +2932,22 @@ open class MainActivity : AppCompatActivity() {
         renderTabStrip()
     }
 
-    private fun loadInput(raw: String, openInNewTab: Boolean = false) {
+    private fun loadInput(raw: String, openInNewTab: Boolean = false, origin: TabOrigin? = null) {
         if (centerOpen) { centerOpen = false; engine.send(ink("shieldDismiss")) }
         if (!loaded) { queued = raw.trim(); return }
         val url = normalizeInputUrl(raw) ?: return
-        startPage?.visibility=View.GONE
+
+        val resolvedOrigin = origin ?: when (nav.currentSurface) {
+            SurfaceRoute.NativeHome -> TabOrigin.NativeHome
+            SurfaceRoute.InkStudio, SurfaceRoute.ShieldDashboard -> TabOrigin.InkStudio
+            SurfaceRoute.Reader -> activeTab?.let { TabOrigin.ParentTab(it.id) } ?: TabOrigin.NativeHome
+        }
 
         val grp = ensureDefaultGroup()
         val tab = if (openInNewTab || activeTab == null) {
-            createTab(grp)
+            createTab(grp, origin = resolvedOrigin)
         } else {
-            activeTab!!
+            activeTab!!.also { if (origin != null) it.origin = origin }
         }
         val wasInk = inkShown
         if (!tab.isLive) { tab.url = ""; tab.savedState = null }
@@ -2725,7 +3085,7 @@ open class MainActivity : AppCompatActivity() {
         releaseJob?.cancel()
         if (allTabs().none { it.isLive } || centerOpen) return
         releaseJob = scope.launch {
-            delay(when(shield.config.memory) { "eco" -> 60000L; "performance" -> 600000L; else -> 180000L })
+            delay(when (shield.config.memory) { "eco" -> 60000L; "performance" -> 600000L; else -> 180000L })
             if (!inkShown) hibernateBackgroundTabs()
             if (inkShown && !centerOpen && batch?.isActive != true) {
                 // Hibernate WebViews to free RAM while preserving open tabs, URLs, and scroll positions
@@ -2736,6 +3096,7 @@ open class MainActivity : AppCompatActivity() {
 
     private suspend fun showDashboard(message: String = "") {
         centerOpen = true
+        nav.onShieldDashboardOpened()
         releaseJob?.cancel()
         val cfg = shield.config
         val data = cfg.data
@@ -2746,9 +3107,9 @@ open class MainActivity : AppCompatActivity() {
         val pageCount = shield.siteBlocks(currentHost)
         val total = shield.blocked.get()
         val trackers = shield.trackers.get().coerceAtMost(total)
-        val stats = JSONObject().put("ads", total-trackers).put("trackers",trackers).put("matches", total).put("redirects", totalHeld)
-            .put("events",counters?.optJSONArray(3)).put("overlays", counters?.optInt(0)).put("popups", counters?.optInt(1)).put("recovered", counters?.optInt(2))
-            .put("reasons", JSONArray().put(shield.lastRule.ifEmpty{"No network match recorded"}).put("This site $pageCount · first-party paths ${shield.paths.get()} · bait substitutions ${shield.substitutions.get()} · EasyPrivacy hosts $trackers · other blocks counted as ads"))
+        val stats = JSONObject().put("ads", total - trackers).put("trackers", trackers).put("matches", total).put("redirects", totalHeld)
+            .put("events", counters?.optJSONArray(3)).put("overlays", counters?.optInt(0)).put("popups", counters?.optInt(1)).put("recovered", counters?.optInt(2))
+            .put("reasons", JSONArray().put(shield.lastRule.ifEmpty { "No network match recorded" }).put("This site $pageCount · first-party paths ${shield.paths.get()} · bait substitutions ${shield.substitutions.get()} · EasyPrivacy hosts $trackers · other blocks counted as ads"))
         val core = if (cfg.native && ShieldIndex.approved()) "Rust + Kotlin" else "Kotlin"
         val liveCount = allTabs().count { it.isLive }
         val info = JSONObject().put("prefs", cfg.prefs).put("pack", cfg.pack).put("previous", data.optJSONObject("previous"))
@@ -2756,12 +3117,12 @@ open class MainActivity : AppCompatActivity() {
             .put("host", currentHost.orEmpty()).put("mode", modeName()).put("native", core)
             .put("temporary", activeTab?.tempAllowHost != null).put("version", cfg.pack.optLong("version"))
             .put("message", message).put("stats", stats).put("filters", shield.filterCount())
-            .put("memory", "App PSS ${android.os.Debug.getPss() / 1024} MiB · $liveCount/${allTabs().size} live tabs · ${shield.hits.get()} cache hits · ${if(cfg.native) ShieldIndex.report else "Kotlin"}")
+            .put("memory", "App PSS ${android.os.Debug.getPss() / 1024} MiB · $liveCount/${allTabs().size} live tabs · ${shield.hits.get()} cache hits · ${if (cfg.native) ShieldIndex.report else "Kotlin"}")
         engine.send(ink("shieldView").put("data", info))
     }
 
     private fun shieldControl(m: JSONObject) {
-        if(privateMode)return
+        if (privateMode) return
         if (m.optString("op") == "status" && deferInk { shieldControl(m) }) return
         scope.launch {
             val op = m.optString("op")
@@ -2769,7 +3130,12 @@ open class MainActivity : AppCompatActivity() {
             val data = JSONObject(cfg.data.toString())
             try {
                 when (op) {
-                    "close" -> { centerOpen = false; releaseLater(); return@launch }
+                    "close" -> {
+                        centerOpen = false
+                        nav.onShieldDashboardClosed()
+                        releaseLater()
+                        return@launch
+                    }
                     "report" -> {
                         diagnostics = m.getString("text").take(8192)
                         reportWriter.launch("shield-diagnostics.json")
@@ -2782,7 +3148,7 @@ open class MainActivity : AppCompatActivity() {
                         activeTab?.tempAllowHost = allow
                         shield.temporary = allow
                         refreshShield()
-                        activeTab?.let { t -> t.webView?.evaluateJavascript("dispatchEvent(new CustomEvent('${t.permitEvent}',{detail:${allow!=null}}))", null) }
+                        activeTab?.let { t -> t.webView?.evaluateJavascript("dispatchEvent(new CustomEvent('${t.permitEvent}',{detail:${allow != null}}))", null) }
                         showDashboard("Network & navigation exception applied until navigation")
                         return@launch
                     }
@@ -2793,8 +3159,10 @@ open class MainActivity : AppCompatActivity() {
                         packNonce = nonce
                         val body = withContext(Dispatchers.IO) { ShieldConfig.download(feed) }
                         if (cfg !== shield.config || nonce != packNonce) return@launch
-                        engine.send(ink("shieldVerified").put("nonce", nonce).put("raw", body)
-                            .put("prefs", cfg.prefs).put("previous", cfg.pack))
+                        engine.send(
+                            ink("shieldVerified").put("nonce", nonce).put("raw", body)
+                                .put("prefs", cfg.prefs).put("previous", cfg.pack)
+                        )
                         return@launch
                     }
                     "invalid" -> { if (packNonce == m.optString("nonce")) packNonce = null; return@launch }
@@ -2843,7 +3211,7 @@ open class MainActivity : AppCompatActivity() {
                 syncDocumentStartShieldAll()
                 if (op == "save") {
                     browser?.reload()
-                    if (next.memory != cfg.memory || next.legacy != cfg.legacy || next.prefs.optBoolean("classic")!=cfg.prefs.optBoolean("classic")) bootInk()
+                    if (next.memory != cfg.memory || next.legacy != cfg.legacy || next.prefs.optBoolean("classic") != cfg.prefs.optBoolean("classic")) bootInk()
                 }
                 if (centerOpen) showDashboard("Settings applied")
             } catch (_: Exception) {
@@ -2853,7 +3221,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun chooseShield() {
-        if(privateMode){toast("Private session · "+modeName());return}
+        if (privateMode) { toast("Private session · " + modeName()); return }
         val host = currentHost
         val id = epoch
         scope.launch {
@@ -2887,8 +3255,8 @@ open class MainActivity : AppCompatActivity() {
                 visibility = if (host == null) View.GONE else View.VISIBLE
             }
             box.addView(compatible)
-            inkDialog().setTitle(if (shield.config.legacy) "Shield 3.0" else if(shield.config.prefs.optBoolean("classic"))"Shield 3.1" else "Shield 3.2")
-                .setNeutralButton("Dashboard") { _, _ -> showInk(true, true); shieldControl(JSONObject().put("op", "status")) }
+            inkDialog().setTitle(if (shield.config.legacy) "Shield 3.0" else if (shield.config.prefs.optBoolean("classic")) "Shield 3.1" else "Shield 3.2")
+                .setNeutralButton("Dashboard") { _, _ -> nav.navigateTo(SurfaceRoute.ShieldDashboard) }
                 .setView(ScrollView(this@MainActivity).apply { addView(box) })
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Apply") { _, _ ->
@@ -2910,207 +3278,224 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun inkDialog():AlertDialog.Builder=object:AlertDialog.Builder(this@MainActivity){
-        override fun create():AlertDialog{
-            val dialog=super.create()
-            val c=palette
-            dialog.setOnShowListener{
-                dialog.window?.apply{
-                    setBackgroundDrawable(c.tile(c.paper,24))
-                    if(privateMode)addFlags(8192)
-                    decorView.setPadding(c.dp(8),c.dp(12),c.dp(8),c.dp(10))
+    private fun inkDialog(): AlertDialog.Builder = object : AlertDialog.Builder(this@MainActivity) {
+        override fun create(): AlertDialog {
+            val dialog = super.create()
+            val c = palette
+            dialog.setOnShowListener {
+                dialog.window?.apply {
+                    setBackgroundDrawable(c.tile(c.paper, 24))
+                    if (privateMode) addFlags(8192)
+                    decorView.setPadding(c.dp(8), c.dp(12), c.dp(8), c.dp(10))
                 }
-                fun style(v:View){
-                    if(v is android.view.ViewGroup)for(i in 0 until v.childCount)style(v.getChildAt(i))
-                    if(v is TextView&&v !is EditText){
-                        val header=v.id==androidx.appcompat.R.id.alertTitle
-                        v.typeface=if(header)InkFonts.heading(v.context) else InkFonts.ui(v.context)
-                        v.textSize=if(header)24f else 16f
-                        v.setTextColor(if(v is Button)c.accent else c.ink)
-                        v.setLineSpacing(0f,1.12f)
-                        if(v is Button){v.isAllCaps=false;v.minHeight=c.dp(48)}
+                fun style(v: View) {
+                    if (v is android.view.ViewGroup) for (i in 0 until v.childCount) style(v.getChildAt(i))
+                    if (v is TextView && v !is EditText) {
+                        val header = v.id == androidx.appcompat.R.id.alertTitle
+                        v.typeface = if (header) InkFonts.heading(v.context) else InkFonts.ui(v.context)
+                        v.textSize = if (header) 24f else 16f
+                        v.setTextColor(if (v is Button) c.accent else c.ink)
+                        v.setLineSpacing(0f, 1.12f)
+                        if (v is Button) { v.isAllCaps = false; v.minHeight = c.dp(48) }
                     }
                 }
-                dialog.window?.decorView?.let{style(it)}
+                dialog.window?.decorView?.let { style(it) }
             }
+            nav.trackTransientDialog(dialog)
             return dialog
         }
     }
-    private fun sectionLabel(title:String)=label(title.uppercase(java.util.Locale.ROOT),12f,true).apply{
-        val c=palette
+
+    private fun sectionLabel(title: String) = label(title.uppercase(java.util.Locale.ROOT), 12f, true).apply {
+        val c = palette
         setTextColor(c.accent)
-        setPadding(c.dp(12),c.dp(24),c.dp(12),c.dp(8))
+        setPadding(c.dp(12), c.dp(24), c.dp(12), c.dp(8))
     }
-    private fun navigate(name:String,description:String,glyph:Glyph,detail:TextView?=null,tap:()->Unit):View{
-        val c=palette
-        val line=LinearLayout(this).apply{
-            gravity=Gravity.CENTER_VERTICAL
-            background=c.touch(Color.TRANSPARENT,16)
-            isFocusable=true
-            setPadding(c.dp(6),c.dp(11),c.dp(6),c.dp(11))
-            minimumHeight=c.dp(56)
-            setOnClickListener{haptic(HapticKind.TAP);tap()}
+
+    private fun navigate(name: String, description: String, glyph: Glyph, detail: TextView? = null, tap: () -> Unit): View {
+        val c = palette
+        val line = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = c.touch(Color.TRANSPARENT, 16)
+            isFocusable = true
+            setPadding(c.dp(6), c.dp(11), c.dp(6), c.dp(11))
+            minimumHeight = c.dp(56)
+            setOnClickListener { haptic(HapticKind.TAP); tap() }
         }
-        line.addView(ImageView(this).apply{
-            background=c.tile(c.tint,20)
-            setImageDrawable(c.icon(glyph,c.accent,21))
-            scaleType=ImageView.ScaleType.CENTER
-        },LinearLayout.LayoutParams(c.dp(40),c.dp(40)))
-        val texts=col()
-        texts.addView(label(name,17f).apply{
-            typeface=InkFonts.strong(context)
-            setPadding(c.dp(14),0,c.dp(8),0)
+        line.addView(ImageView(this).apply {
+            background = c.tile(c.tint, 20)
+            setImageDrawable(c.icon(glyph, c.accent, 21))
+            scaleType = ImageView.ScaleType.CENTER
+        }, LinearLayout.LayoutParams(c.dp(40), c.dp(40)))
+        val texts = col()
+        texts.addView(label(name, 17f).apply {
+            typeface = InkFonts.strong(context)
+            setPadding(c.dp(14), 0, c.dp(8), 0)
         })
-        if(description.isNotEmpty())texts.addView((detail?:label(description,14f,true)).apply{
-            setPadding(c.dp(14),c.dp(2),c.dp(8),0)
+        if (description.isNotEmpty()) texts.addView((detail ?: label(description, 14f, true)).apply {
+            setPadding(c.dp(14), c.dp(2), c.dp(8), 0)
         })
-        line.addView(texts,LinearLayout.LayoutParams(0,-2,1f))
-        line.addView(ImageView(this).apply{setImageDrawable(c.icon(Glyph.NEXT,c.muted,18))})
+        line.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        line.addView(ImageView(this).apply { setImageDrawable(c.icon(Glyph.NEXT, c.muted, 18)) })
         return line
     }
-    private fun choice(title:String)=androidx.appcompat.widget.SwitchCompat(this).apply{
-        val c=palette
-        text=title;textSize=16f;typeface=InkFonts.ui(context);setTextColor(c.ink)
-        minHeight=c.dp(54);switchPadding=c.dp(14)
-        setPadding(c.dp(12),c.dp(9),c.dp(12),c.dp(9))
-        val states=arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf())
-        trackTintList=android.content.res.ColorStateList(states,intArrayOf(c.accent,c.border))
-        thumbTintList=android.content.res.ColorStateList(states,intArrayOf(c.paper,c.muted))
-        setOnClickListener{ haptic(if(isChecked)HapticKind.TOGGLE_ON else HapticKind.TOGGLE_OFF) }
+
+    private fun choice(title: String) = androidx.appcompat.widget.SwitchCompat(this).apply {
+        val c = palette
+        text = title; textSize = 16f; typeface = InkFonts.ui(context); setTextColor(c.ink)
+        minHeight = c.dp(54); switchPadding = c.dp(14)
+        setPadding(c.dp(12), c.dp(9), c.dp(12), c.dp(9))
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        trackTintList = android.content.res.ColorStateList(states, intArrayOf(c.accent, c.border))
+        thumbTintList = android.content.res.ColorStateList(states, intArrayOf(c.paper, c.muted))
+        setOnClickListener { haptic(if (isChecked) HapticKind.TOGGLE_ON else HapticKind.TOGGLE_OFF) }
     }
-    private fun primary(title:String,action:()->Unit)=link(title,action).apply{
-        val c=palette
-        gravity=Gravity.CENTER
-        typeface=InkFonts.strong(context)
-        textSize=17f;background=c.touch(c.accent,26);setTextColor(c.paper)
+
+    private fun primary(title: String, action: () -> Unit) = link(title, action).apply {
+        val c = palette
+        gravity = Gravity.CENTER
+        typeface = InkFonts.strong(context)
+        textSize = 17f; background = c.touch(c.accent, 26); setTextColor(c.paper)
     }
-    private fun styleInput(field:EditText){
-        val c=palette
-        field.apply{
-            typeface=InkFonts.ui(context);textSize=16f
-            background=c.tile(c.card,16,c.border)
-            setTextColor(c.ink);setHintTextColor(c.muted)
-            setPadding(c.dp(16),c.dp(14),c.dp(16),c.dp(14))
-            setLineSpacing(0f,1.17f)
+
+    private fun styleInput(field: EditText) {
+        val c = palette
+        field.apply {
+            typeface = InkFonts.ui(context); textSize = 16f
+            background = c.tile(c.card, 16, c.border)
+            setTextColor(c.ink); setHintTextColor(c.muted)
+            setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14))
+            setLineSpacing(0f, 1.17f)
         }
     }
+
     private fun openSettingsDialog() {
-        if(privateMode){toast("Settings are available in regular browsing");return}
-        panel("Settings"){box,d->
-        val c=palette
-        d.window?.apply{
-            addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-            // Legacy dialog windows need resize for the keyboard below API 30.
-            if(android.os.Build.VERSION.SDK_INT<30){
-                @Suppress("DEPRECATION")
-                setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            }else androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(box){view,insets->
-                val ime=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
-                view.setPadding(view.paddingLeft,view.paddingTop,view.paddingRight,c.dp(16)+ime)
-                insets
-            }
-        }
+        if (privateMode) { toast("Settings are available in regular browsing"); return }
+        nav.openPanel(PanelRoute.Settings)
+    }
+
+    private fun buildSettingsPanel(box: LinearLayout) {
+        val c = palette
+        val draft = nav.settingsDraft
         val keyInput = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            isSaveEnabled=false
-            imeOptions=EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-            hint="Paste Gemini keys here"
-            minLines=2;maxLines=5;gravity=Gravity.TOP
+            isSaveEnabled = false
+            imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            hint = "Paste Gemini keys here"
+            minLines = 2; maxLines = 5; gravity = Gravity.TOP
             styleInput(this)
         }
         val langInput = EditText(this).apply {
-            hint="English"
+            hint = "English"
             setSingleLine(true)
-            setText(prefs.getString("lang","English"))
+            setText(draft?.language ?: prefs.getString("lang", "English"))
             styleInput(this)
-            setCompoundDrawables(c.icon(Glyph.TRANSLATE,c.accent,22),null,null,null)
-            compoundDrawablePadding=c.dp(12)
+            setCompoundDrawables(c.icon(Glyph.TRANSLATE, c.accent, 22), null, null, null)
+            compoundDrawablePadding = c.dp(12)
         }
-        val clear=choice("Remove saved keys")
-        val host=currentHost
-        val pause=choice("Pause Shield on "+host.orEmpty()).apply{isChecked=host!=null&&activeTab?.paused==true}
+        val clear = choice("Remove saved keys")
+        val host = currentHost
+        val pause = choice("Pause Shield on " + host.orEmpty()).apply {
+            isChecked = if (draft != null && draft.host == host) draft.pauseHost else (host != null && activeTab?.paused == true)
+        }
         box.addView(sectionLabel("Translate into"))
         box.addView(langInput)
         box.addView(sectionLabel("Gemini access"))
         box.addView(keyInput)
-        box.addView(label("One key per line. Leave blank to keep your current keys.",14f,true))
-        if(keyCount>0||prefs.contains("sealedKeys")||prefs.contains("keys"))box.addView(clear)
+        box.addView(label("One key per line. Leave blank to keep your current keys.", 14f, true))
+        if (keyCount > 0 || prefs.contains("sealedKeys") || prefs.contains("keys")) box.addView(clear)
         box.addView(sectionLabel("Browser"))
-        box.addView(navigate("Privacy & data","History, site data and private tabs",Glyph.SHIELD){privacy()})
-        val feedback=label(Haptics.mode(this).label,14f,true)
-        box.addView(navigate("Touch feedback", feedback.text.toString(), Glyph.SETTINGS,feedback) {
+        box.addView(navigate("Privacy & data", "History, site data and private tabs", Glyph.SHIELD) {
+            nav.settingsDraft = SettingsDraft(langInput.text.toString(), host, pause.isChecked)
+            nav.pushPanel(PanelRoute.Privacy)
+        })
+        val feedback = label(Haptics.mode(this).label, 14f, true)
+        box.addView(navigate("Touch feedback", feedback.text.toString(), Glyph.SETTINGS, feedback) {
             val modes = HapticMode.entries
             palette.sheet("Touch feedback", "HAPTICS", modes.map { it.label to Glyph.SETTINGS }) { i ->
                 val picked = modes[i]
                 Haptics.setMode(this, picked)
                 if (picked != HapticMode.OFF) layout.haptic(HapticKind.CONFIRM, bypassCooldown = true)
-                feedback.text=picked.label
+                feedback.text = picked.label
             }
         })
-        if(host!=null)box.addView(pause)
+        if (host != null) box.addView(pause)
 
-        box.addView(label(if(shield.ready)"Shield   ·   Filters updated "+assets.open("shield/version.txt").bufferedReader().use{it.readText().trim()} else "Filters unavailable",14f,true))
-        fun save(){
-                val newKeys = keyInput.text.toString().trim()
-                val erase = clear.isChecked
-                if (!erase && newKeys.isNotBlank() && (newKeys.lines().size > 32 ||
-                    newKeys.lines().any { !translator.validKey(it.trim()) })
-                ) {
-                    toast("Enter up to 32 keys, one per line. Settings unchanged.")
-                    return
-                }
-                if(erase&&newKeys.isNotBlank()){toast("Choose either replacement or removal");return}
-                val language=langInput.text.toString().trim().ifBlank{"English"}
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            if (erase || newKeys.isNotBlank()) vault.save(if (erase) "" else newKeys)
-                        }
-                        prefs.edit().putString("lang",language).apply()
-                        if(host!=null&&pause.isChecked!=(activeTab?.paused==true)){
-                            prefs.edit().putBoolean("paused:$host",pause.isChecked).apply()
-                            hibernateBackgroundTabs();syncDocumentStartShieldAll()
-                            if(currentHost==host)browser?.reload()
-                        }
-                        batch?.cancel();captionJob?.cancel()
-                        if(::engine.isInitialized&&!inkRetired)bootInk()
-                        d.dismiss();toast("Settings saved")
-                    }catch(_:Exception){toast("Could not store keys securely")}
-                }
+        box.addView(
+            label(
+                if (shield.ready) "Shield   ·   Filters updated " + assets.open("shield/version.txt").bufferedReader().use { it.readText().trim() }
+                else "Filters unavailable",
+                14f, true
+            )
+        )
+        fun save() {
+            val newKeys = keyInput.text.toString().trim()
+            val erase = clear.isChecked
+            if (!erase && newKeys.isNotBlank() && (newKeys.lines().size > 32 ||
+                newKeys.lines().any { !translator.validKey(it.trim()) })
+            ) {
+                toast("Enter up to 32 keys, one per line. Settings unchanged.")
+                return
+            }
+            if (erase && newKeys.isNotBlank()) { toast("Choose either replacement or removal"); return }
+            val language = langInput.text.toString().trim().ifBlank { "English" }
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        if (erase || newKeys.isNotBlank()) vault.save(if (erase) "" else newKeys)
+                    }
+                    prefs.edit().putString("lang", language).apply()
+                    if (host != null && pause.isChecked != (activeTab?.paused == true)) {
+                        prefs.edit().putBoolean("paused:$host", pause.isChecked).apply()
+                        hibernateBackgroundTabs(); syncDocumentStartShieldAll()
+                        if (currentHost == host) browser?.reload()
+                    }
+                    batch?.cancel(); captionJob?.cancel()
+                    if (::engine.isInitialized && !inkRetired) bootInk()
+                    nav.closeAllPanels(animate = true)
+                    toast("Settings saved")
+                } catch (_: Exception) { toast("Could not store keys securely") }
+            }
         }
-        box.addView(primary("Save changes"){
-            if(clear.isChecked)inkDialog().setTitle("Remove all saved keys?")
-                .setNegativeButton("Cancel",null).setPositiveButton("Remove"){_,_->save()}.show()
-            else save()
-        },LinearLayout.LayoutParams(-1,-2).apply{topMargin=c.dp(18);bottomMargin=c.dp(12)})
-        }
+        box.addView(
+            primary("Save changes") {
+                if (clear.isChecked) inkDialog().setTitle("Remove all saved keys?")
+                    .setNegativeButton("Cancel", null).setPositiveButton("Remove") { _, _ -> save() }.show()
+                else save()
+            },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = c.dp(18); bottomMargin = c.dp(12) }
+        )
     }
 
-    private val privateMode get()=this is PrivateReader
-    private val profile by lazy { if(privateMode)"ink-private-"+java.util.UUID.randomUUID() else null }
+    private val privateMode get() = this is PrivateReader
+    private val profile by lazy { if (privateMode) "ink-private-" + java.util.UUID.randomUUID() else null }
     private val logDb by lazy { ReadingLog(applicationContext) }
-    private val closed=ArrayDeque<Visit>()
-    private var startPage:View?=null
-    private var immersiveReading=false
-        set(value){field=value;syncBack()}
-    private var scrollJob:Job?=null
-    private val palette get()=ReaderChrome(this,darkReader)
-    private fun refreshHome(){
-        if(startPage?.isShown==true){layout.removeView(startPage);nativeHome()}
+    private val closed = ArrayDeque<Visit>()
+    private var startPage: View? = null
+    private var immersiveReading = false
+        set(value) { field = value; syncBack() }
+    private var scrollJob: Job? = null
+    private val palette get() = ReaderChrome(this, darkReader)
+
+    private fun refreshHome() {
+        if (startPage?.isShown == true) nativeHome()
     }
-    private fun cleanProfiles(){
-        if(!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE))return
-        val store=androidx.webkit.ProfileStore.getInstance()
-        for(name in store.allProfileNames.filter{it.startsWith("ink-private-")&&it!=profile})
-            runCatching{store.deleteProfile(name)}
+
+    private fun cleanProfiles() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
+        val store = androidx.webkit.ProfileStore.getInstance()
+        for (name in store.allProfileNames.filter { it.startsWith("ink-private-") && it != profile })
+            runCatching { store.deleteProfile(name) }
     }
-    private fun remember(t:TabSession?){
-        if(privateMode||t==null||!prefs.getBoolean("history",false)||t.url.isEmpty())return
-        if(t.noRecord)return
-        val visit=Visit(t.url,t.title,maxOf(t.pendingRestoreScrollY,t.scrollY))
-        scope.launch(Dispatchers.IO){runCatching{logDb.record(visit)}}
+
+    private fun remember(t: TabSession?) {
+        if (privateMode || t == null || !prefs.getBoolean("history", false) || t.url.isEmpty()) return
+        if (t.noRecord) return
+        val visit = Visit(t.url, t.title, maxOf(t.pendingRestoreScrollY, t.scrollY))
+        scope.launch(Dispatchers.IO) { runCatching { logDb.record(visit) } }
     }
+
     private fun thumbnail(t: TabSession?) {
         val view = t?.webView ?: return
         if (privateMode || !t.previewReady || view !== browser || !view.isShown || !view.hasWindowFocus() ||
@@ -3157,586 +3542,743 @@ open class MainActivity : AppCompatActivity() {
             bitmap.recycle()
         }
     }
-    private fun col()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
-    private fun label(value:String,size:Float=15f,sub:Boolean=false)=TextView(this).apply{
-        val c=palette
-        text=value;textSize=size;setTextColor(if(sub)c.muted else c.ink)
-        typeface=if(size>=23) InkFonts.heading(context) else if(size<=12) InkFonts.meta(context) else InkFonts.ui(context)
-        fontFeatureSettings="tnum";setLineSpacing(0f,1.08f)
-        setPadding(c.dp(14),c.dp(8),c.dp(14),c.dp(8))
-        if(sub)letterSpacing=if(size<=12).07f else .004f
+
+    private fun col() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun label(value: String, size: Float = 15f, sub: Boolean = false) = TextView(this).apply {
+        val c = palette
+        text = value; textSize = size; setTextColor(if (sub) c.muted else c.ink)
+        typeface = if (size >= 23) InkFonts.heading(context) else if (size <= 12) InkFonts.meta(context) else InkFonts.ui(context)
+        fontFeatureSettings = "tnum"; setLineSpacing(0f, 1.08f)
+        setPadding(c.dp(14), c.dp(8), c.dp(14), c.dp(8))
+        if (sub) letterSpacing = if (size <= 12) .07f else .004f
     }
-    private fun link(value:String,action:()->Unit)=label(value).apply{
-        val c=palette
-        gravity=Gravity.CENTER_VERTICAL
-        minHeight=c.dp(54);background=c.touch(Color.TRANSPARENT,14);isFocusable=true
-        setOnClickListener {haptic(HapticKind.TAP); action()}
+
+    private fun link(value: String, action: () -> Unit) = label(value).apply {
+        val c = palette
+        gravity = Gravity.CENTER_VERTICAL
+        minHeight = c.dp(54); background = c.touch(Color.TRANSPARENT, 14); isFocusable = true
+        setOnClickListener { haptic(HapticKind.TAP); action() }
     }
-    private fun panel(title:String,draw:(LinearLayout,android.app.Dialog)->Unit){
-        val c=palette
-        val d=android.app.Dialog(this)
-        d.requestWindowFeature(1)
-        val box=col()
-        box.setPadding(c.dp(16),c.dp(12),c.dp(16),c.dp(16))
-        box.addView(View(this).apply{background=c.tile(c.border,2)},LinearLayout.LayoutParams(c.dp(38),c.dp(4)).apply{gravity=Gravity.CENTER_HORIZONTAL;bottomMargin=c.dp(12)})
-        val header=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        header.addView(label(title,28f),LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(Button(this).apply{c.command(this,Glyph.CLOSE);contentDescription="Dismiss";setOnClickListener{d.dismiss()}})
-        box.addView(header)
-        box.addView(View(this).apply{setBackgroundColor(c.border)},LinearLayout.LayoutParams(-1,1).apply{setMargins(c.dp(12),c.dp(10),c.dp(12),c.dp(8))})
-        val body=col()
-        body.setPadding(0,0,0,c.dp(32))
-        draw(body,d)
-        box.addView(ScrollView(this).apply{addView(body)},LinearLayout.LayoutParams(-1,0,1f))
-        d.setContentView(box)
-        d.window?.apply{setBackgroundDrawable(c.tile(c.paper,24));setGravity(Gravity.BOTTOM);if(privateMode)addFlags(8192)}
-        d.show()
-        d.window?.setLayout(minOf(resources.displayMetrics.widthPixels,c.dp(720)),(resources.displayMetrics.heightPixels*.87).toInt())
-        if(!android.animation.ValueAnimator.areAnimatorsEnabled())return
-        var startY=0f
-        header.setOnTouchListener{_,e->
-            when(e.actionMasked){
-                0->startY=e.rawY
-                2->box.translationY=maxOf(0f,e.rawY-startY)
-                else->if(box.translationY>c.dp(55))box.animate().translationY(box.height.toFloat()).setDuration(160).withEndAction{d.dismiss()}.start() else box.animate().translationY(0f).setDuration(120).start()
-            };true
-        }
-        box.alpha=.2f;box.translationY=c.dp(20).toFloat()
-        box.animate().alpha(1f).translationY(0f).setDuration(180).start()
-    }
-    private fun search(hintText:String,shortHint:String="Search",changed:(String)->Unit)=EditText(this).apply{
-        val c=palette
-        hint=hintText;setSingleLine(true);textSize=16f;typeface=InkFonts.ui(context)
-        setCompoundDrawables(c.icon(Glyph.SEARCH,c.muted,21),null,null,null);compoundDrawablePadding=c.dp(12)
-        setTextColor(c.ink);setHintTextColor(c.muted)
-        background=c.tile(c.card,28,c.border)
-        setPadding(c.dp(16),c.dp(14),c.dp(16),c.dp(14))
-        isSaveEnabled=false;importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
+
+    private fun search(hintText: String, shortHint: String = "Search", changed: (String) -> Unit) = EditText(this).apply {
+        val c = palette
+        hint = hintText; setSingleLine(true); textSize = 16f; typeface = InkFonts.ui(context)
+        setCompoundDrawables(c.icon(Glyph.SEARCH, c.muted, 21), null, null, null); compoundDrawablePadding = c.dp(12)
+        setTextColor(c.ink); setHintTextColor(c.muted)
+        background = c.tile(c.card, 28, c.border)
+        setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14))
+        isSaveEnabled = false; importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         // Measure the actual text space after scaling, padding and the magnifier.
-        addOnLayoutChangeListener { _,left,_,right,_,_,_,_,_ ->
-            val widthPx=right-left-compoundPaddingLeft-compoundPaddingRight-c.dp(4)
-            val next=when {
-                paint.measureText(hintText)<=widthPx -> hintText
-                paint.measureText(shortHint)<=widthPx -> shortHint
+        addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val widthPx = right - left - compoundPaddingLeft - compoundPaddingRight - c.dp(4)
+            val next = when {
+                paint.measureText(hintText) <= widthPx -> hintText
+                paint.measureText(shortHint) <= widthPx -> shortHint
                 else -> "Search"
             }
-            if(hint.toString()!=next)hint=next
+            if (hint.toString() != next) hint = next
         }
         doAfterTextChanged { changed(it.toString().trim()) }
     }
-    private fun overview(recent:Boolean=false):Unit=panel(if(recent)"Recent tabs" else if(privateMode)"Private tabs" else "Tabs"){ box,d->
+
+    private fun overview(recent: Boolean = false) = nav.openPanel(PanelRoute.Overview(recent))
+
+    private fun buildOverviewPanel(box: LinearLayout, d: ComponentDialog, recent: Boolean) {
         thumbnail(activeTab)
-        val c=palette
-        var filter=""
-        var group:String?=null
-        val grid=GridLayout(this)
-        fun draw(){
+        val c = palette
+        var filter = ""
+        var group: String? = null
+        val grid = GridLayout(this)
+        fun draw() {
             grid.removeAllViews()
-            val list=prefs.getBoolean("listTabs",false)
-            val cols=if(list)1 else (resources.configuration.screenWidthDp/174).coerceIn(2,5)
-            grid.columnCount=cols
-            val data=allTabs().filter{(group==null||it.groupId==group)&&(it.title+" "+it.url).contains(filter,true)}
-                .sortedWith(compareByDescending<TabSession>{!recent&&it.pinned}.thenByDescending{it.lastUsedAt})
-            for(t in data){
-                val card=col()
-                val current=t===activeTab
-                card.background=c.touch(if(current)c.tint else c.card,16)
-                if(!list){
-                    val preview=t.preview
-                    card.addView(ImageView(this).apply{
-                        if(preview!=null){
-                            scaleType=ImageView.ScaleType.CENTER_CROP
-                            var decoding:Job?=null
-                            fun visible(){
-                                if(!isAttachedToWindow)return
-                                if(!getGlobalVisibleRect(android.graphics.Rect())){
-                                    decoding?.cancel();decoding=null;setImageDrawable(null)
-                                }else if(drawable==null&&decoding==null)decoding=scope.launch{
-                                    val pic=withContext(Dispatchers.Default){
-                                        android.graphics.BitmapFactory.decodeByteArray(preview,0,preview.size,android.graphics.BitmapFactory.Options().apply{inPreferredConfig=Bitmap.Config.RGB_565})
+            val list = prefs.getBoolean("listTabs", false)
+            val cols = if (list) 1 else (resources.configuration.screenWidthDp / 174).coerceIn(2, 5)
+            grid.columnCount = cols
+            val data = allTabs().filter { (group == null || it.groupId == group) && (it.title + " " + it.url).contains(filter, true) }
+                .sortedWith(compareByDescending<TabSession> { !recent && it.pinned }.thenByDescending { it.lastUsedAt })
+            for (t in data) {
+                val card = col()
+                val current = t === activeTab
+                card.background = c.touch(if (current) c.tint else c.card, 16)
+                if (!list) {
+                    val preview = t.preview
+                    card.addView(ImageView(this).apply {
+                        if (preview != null) {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            var decoding: Job? = null
+                            fun visible() {
+                                if (!isAttachedToWindow) return
+                                if (!getGlobalVisibleRect(android.graphics.Rect())) {
+                                    decoding?.cancel(); decoding = null; setImageDrawable(null)
+                                } else if (drawable == null && decoding == null) decoding = scope.launch {
+                                    val pic = withContext(Dispatchers.Default) {
+                                        android.graphics.BitmapFactory.decodeByteArray(
+                                            preview, 0, preview.size,
+                                            android.graphics.BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+                                        )
                                     }
-                                    if(isAttachedToWindow)setImageBitmap(pic)
+                                    if (isAttachedToWindow) setImageBitmap(pic)
                                 }
                             }
-                            val listener=android.view.ViewTreeObserver.OnScrollChangedListener{visible()}
-                            addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener{
-                                override fun onViewAttachedToWindow(v:View){viewTreeObserver.addOnScrollChangedListener(listener);post{visible()}}
-                                override fun onViewDetachedFromWindow(v:View){viewTreeObserver.removeOnScrollChangedListener(listener);decoding?.cancel()}
+                            val listener = android.view.ViewTreeObserver.OnScrollChangedListener { visible() }
+                            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                                override fun onViewAttachedToWindow(v: View) { viewTreeObserver.addOnScrollChangedListener(listener); post { visible() } }
+                                override fun onViewDetachedFromWindow(v: View) { viewTreeObserver.removeOnScrollChangedListener(listener); decoding?.cancel() }
                             })
-                        }
-                        else setImageDrawable(c.icon(if(t.isLive)Glyph.BOOK else Glyph.SLEEP,c.accent,30))
-                        background=c.tile(if(current)c.tint else c.card,16,c.border)
-                    },LinearLayout.LayoutParams(-1,c.dp(96)))
+                        } else setImageDrawable(c.icon(if (t.isLive) Glyph.BOOK else Glyph.SLEEP, c.accent, 30))
+                        background = c.tile(if (current) c.tint else c.card, 16, c.border)
+                    }, LinearLayout.LayoutParams(-1, c.dp(96)))
                 }
-                val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-                row.addView(label((if(t.pinned)"★ " else "")+(if(!t.isLive)"○ " else "")+t.shortLabel(),14f).apply{
-                    maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
-                },LinearLayout.LayoutParams(0,-2,1f))
-                row.addView(Button(this).apply{c.command(this,Glyph.CLOSE);contentDescription="Close "+t.shortLabel();setOnClickListener{d.dismiss();closeTab(t)}})
+                val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                row.addView(label((if (t.pinned) "★ " else "") + (if (!t.isLive) "○ " else "") + t.shortLabel(), 14f).apply {
+                    maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(Button(this).apply {
+                    c.command(this, Glyph.CLOSE)
+                    contentDescription = "Close " + t.shortLabel()
+                    setOnClickListener {
+                        nav.closeAllPanels()
+                        closeTab(t)
+                    }
+                })
                 card.addView(row)
-                card.addView(label(t.host?:"New tab",11f,true).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END})
-                if(!list)card.getChildAt(0).setOnLongClickListener{it.startDragAndDrop(null,View.DragShadowBuilder(it),t,0)}
-                card.setOnClickListener{d.dismiss();selectTab(t,t.url.isEmpty())}
-                card.setOnLongClickListener{d.dismiss();openTabActionsDialog(t);true}
-                card.setOnTouchListener(object:View.OnTouchListener{
-                    var x=0f
-                    override fun onTouch(v:View,e:MotionEvent):Boolean{
-                        if(e.actionMasked==0)x=e.x
-                        if(e.actionMasked==1&&kotlin.math.abs(e.x-x)>v.width*.56f&&!t.pinned){
-                            v.cancelLongPress();v.isEnabled=false;v.animate().alpha(0f).scaleY(.18f).translationX(e.x-x).setDuration(155).withEndAction{if(d.isShowing){d.dismiss();closeTab(t);if(activeTab!=null)overview()}}.start();return true
+                card.addView(label(t.host ?: "New tab", 11f, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                if (!list) card.getChildAt(0).setOnLongClickListener { it.startDragAndDrop(null, View.DragShadowBuilder(it), t, 0) }
+                card.setOnClickListener {
+                    nav.closeAllPanels()
+                    selectTab(t, t.url.isEmpty())
+                }
+                card.setOnLongClickListener {
+                    nav.suspendPanelForDialog()
+                    openTabActionsDialog(t, fromOverview = true)
+                    true
+                }
+                card.setOnTouchListener(object : View.OnTouchListener {
+                    var x = 0f
+                    override fun onTouch(v: View, e: MotionEvent): Boolean {
+                        if (e.actionMasked == 0) x = e.x
+                        if (e.actionMasked == 1 && kotlin.math.abs(e.x - x) > v.width * .56f && !t.pinned) {
+                            v.cancelLongPress()
+                            v.isEnabled = false
+                            v.animate().alpha(0f).scaleY(.18f).translationX(e.x - x).setDuration(155).withEndAction {
+                                if (d.isShowing) {
+                                    closeTab(t)
+                                    if (activeTab != null) nav.replacePanel(PanelRoute.Overview(recent))
+                                    else nav.closeAllPanels()
+                                }
+                            }.start()
+                            return true
                         }
                         return false
                     }
                 })
-                grid.addView(card,GridLayout.LayoutParams().apply{width=0;columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);setMargins(6,8,6,8)})
+                grid.addView(card, GridLayout.LayoutParams().apply { width = 0; columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(6, 8, 6, 8) })
             }
         }
-        box.addView(search("Search tabs"){filter=it;draw()})
-        val chips=LinearLayout(this)
-        fun chip(name:String,key:String?){
-            chips.addView(link(name){group=key;draw()}.apply{
-                setOnDragListener{_,e->
-                    val t=e.localState as? TabSession
-                    if(e.action==android.view.DragEvent.ACTION_DROP&&key!=null&&t!=null){
-                        groups.find{it.id==key}?.let{moveTabToGroup(t,it)};d.dismiss()
+        box.addView(search("Search tabs") { filter = it; draw() })
+        val chips = LinearLayout(this)
+        fun chip(name: String, key: String?) {
+            chips.addView(link(name) { group = key; draw() }.apply {
+                setOnDragListener { _, e ->
+                    val t = e.localState as? TabSession
+                    if (e.action == android.view.DragEvent.ACTION_DROP && key != null && t != null) {
+                        groups.find { it.id == key }?.let { moveTabToGroup(t, it) }
+                        nav.closeAllPanels()
                     }
-                    t!=null&&key!=null
+                    t != null && key != null
                 }
             })
         }
-        chip("All",null);for(g in groups)chip(g.name,g.id)
-        chips.addView(link("Grid / List"){prefs.edit().putBoolean("listTabs",!prefs.getBoolean("listTabs",false)).apply();draw()})
-        box.addView(HorizontalScrollView(this).apply{addView(chips)})
+        chip("All", null); for (g in groups) chip(g.name, g.id)
+        chips.addView(link("Grid / List") { prefs.edit().putBoolean("listTabs", !prefs.getBoolean("listTabs", false)).apply(); draw() })
+        box.addView(HorizontalScrollView(this).apply { addView(chips) })
         box.addView(grid)
         draw()
-        fun action(text:String,fn:()->Unit){box.addView(link(text){d.dismiss();fn()})}
-        action("New tab"){selectTab(createTab(),true)}
-        action("Manage groups"){openGroupManagerDialog()}
-        if(closed.isNotEmpty())action("Undo close · "+closed.last().title.take(36)){restoreVisit(closed.removeLast())}
-        if(closed.size>1)action("Recently closed · "+closed.size){
-            panel("Recently closed"){body,dialog->
-                for(v in closed.reversed())body.addView(link(v.title+"\n"+Uri.parse(v.url).host){dialog.dismiss();closed.remove(v);restoreVisit(v)})
+        nav.setActivePanelTrim { level ->
+            val clearAll = level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+            for (i in 0 until grid.childCount) {
+                val card = grid.getChildAt(i) as? LinearLayout ?: continue
+                val thumb = card.getChildAt(0) as? ImageView ?: continue
+                if (clearAll || !thumb.getGlobalVisibleRect(android.graphics.Rect())) {
+                    thumb.setImageDrawable(palette.icon(Glyph.SLEEP, palette.accent, 30))
+                }
             }
         }
-        action("Hibernate background tabs"){hibernateBackgroundTabs();toast("Background tabs hibernated")}
-        action("Close duplicate tabs"){bulkClose(true)}
-        action("Close others"){bulkClose(false)}
-        action("Close all tabs"){confirmCloseAll()}
-    }
-    private fun bulkClose(duplicates:Boolean){
-        val seen=mutableSetOf<String>()
-        val remove=allTabs().sortedByDescending{it===activeTab||it.pinned}.filter{
-            val duplicate=!seen.add(it.url)
-            it!==activeTab&&!it.pinned&&(!duplicates||duplicate&&it.url.startsWith("https://"))
+        fun action(text: String, fn: () -> Unit) { box.addView(link(text) { nav.closeAllPanels(); fn() }) }
+        action("New tab") {
+            val origin = activeTab?.let { TabOrigin.ParentTab(it.id) } ?: TabOrigin.NativeHome
+            selectTab(createTab(origin = origin), true)
         }
-        if(remove.isEmpty()){toast("No matching tabs");return}
-        inkDialog().setTitle("Close "+remove.size+" tabs?").setMessage("Unsaved website changes will be lost.")
-            .setNegativeButton("Cancel",null).setPositiveButton("Close"){_,_->remove.forEach{closeTab(it)}}.show()
-    }
-    private fun restoreVisit(v:Visit){
-        loadInput(v.url,true)
-        activeTab?.pendingRestoreScrollY=v.scroll
+        box.addView(link("Manage groups") {
+            nav.suspendPanelForDialog()
+            openGroupManagerDialog(fromOverview = true)
+        })
+        if (closed.isNotEmpty()) action("Undo close · " + closed.last().title.take(36)) { restoreVisit(closed.removeLast()) }
+        if (closed.size > 1) box.addView(link("Recently closed · " + closed.size) {
+            nav.pushPanel(PanelRoute.RecentlyClosed)
+        })
+        action("Hibernate background tabs") { hibernateBackgroundTabs(); toast("Background tabs hibernated") }
+        action("Close duplicate tabs") { bulkClose(true) }
+        action("Close others") { bulkClose(false) }
+        action("Close all tabs") { confirmCloseAll() }
     }
 
-    private fun historyPanel():Unit=panel("Reading history"){ box,d->
-        val list=col()
-        var job:Job?=null
-        var offset=0
-        var query=""
-        val selected=mutableSetOf<String>()
-        fun remove(sites:Boolean){
-            if(selected.isEmpty()){toast("Select visits first");return}
-            val targets=selected.toSet()
-            val hosts=targets.map{Uri.parse(it).host}.toSet()
-            fun matches(uri:Uri)=if(sites)uri.host in hosts else uri.toString() in targets
-            inkDialog().setTitle(if(sites)"Delete all visits to "+hosts.size+" sites?" else "Delete "+targets.size+" visits?")
-                .setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->
-                    allTabs().filter{matches(Uri.parse(it.url))}.forEach{it.noRecord=true}
-                    closed.removeAll{matches(Uri.parse(it.url))}
-                    d.dismiss()
-                    scope.launch{
-                        try{withContext(Dispatchers.IO){logDb.erase(0,Long.MAX_VALUE,::matches)};refreshHome();historyPanel()}
-                        catch(_:Exception){toast("History unavailable")}
+    private fun buildRecentlyClosedPanel(box: LinearLayout) {
+        if (closed.isEmpty()) {
+            box.addView(label("No recently closed tabs", 16f, true))
+            return
+        }
+        for (v in closed.reversed()) {
+            box.addView(link(v.title + "\n" + Uri.parse(v.url).host) {
+                nav.closeAllPanels()
+                closed.remove(v)
+                restoreVisit(v)
+            })
+        }
+    }
+
+    private fun bulkClose(duplicates: Boolean) {
+        val seen = mutableSetOf<String>()
+        val remove = allTabs().sortedByDescending { it === activeTab || it.pinned }.filter {
+            val duplicate = !seen.add(it.url)
+            it !== activeTab && !it.pinned && (!duplicates || duplicate && it.url.startsWith("https://"))
+        }
+        if (remove.isEmpty()) { toast("No matching tabs"); return }
+        inkDialog().setTitle("Close " + remove.size + " tabs?").setMessage("Unsaved website changes will be lost.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Close") { _, _ -> remove.forEach { closeTab(it) } }.show()
+    }
+
+    private fun restoreVisit(v: Visit, origin: TabOrigin? = null) {
+        loadInput(v.url, true, origin = origin)
+        activeTab?.pendingRestoreScrollY = v.scroll
+    }
+
+    private fun historyPanel() = nav.openPanel(PanelRoute.History)
+
+    private fun buildHistoryPanel(box: LinearLayout): () -> Unit {
+        val list = col()
+        var job: Job? = null
+        var offset = 0
+        var query = ""
+        val selected = mutableSetOf<String>()
+        fun remove(sites: Boolean) {
+            if (selected.isEmpty()) { toast("Select visits first"); return }
+            val targets = selected.toSet()
+            val hosts = targets.map { Uri.parse(it).host }.toSet()
+            fun matches(uri: Uri) = if (sites) uri.host in hosts else uri.toString() in targets
+            inkDialog().setTitle(if (sites) "Delete all visits to " + hosts.size + " sites?" else "Delete " + targets.size + " visits?")
+                .setNegativeButton("Cancel", null).setPositiveButton("Delete") { _, _ ->
+                    allTabs().filter { matches(Uri.parse(it.url)) }.forEach { it.noRecord = true }
+                    closed.removeAll { matches(Uri.parse(it.url)) }
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { logDb.erase(0, Long.MAX_VALUE, ::matches) }
+                            refreshHome()
+                            nav.replacePanel(PanelRoute.History)
+                        } catch (_: Exception) { toast("History unavailable") }
                     }
                 }.show()
         }
-        fun refresh(){
+        fun refresh() {
             job?.cancel()
-            job=scope.launch{
+            job = scope.launch {
                 delay(160)
-                val rows=try{withContext(Dispatchers.IO){logDb.load(query,offset,26)}}catch(e:Exception){
-                    if(isActive)toast("Could not unlock reading history")
+                val rows = try {
+                    withContext(Dispatchers.IO) { logDb.load(query, offset, 26) }
+                } catch (_: Exception) {
+                    if (isActive) toast("Could not unlock reading history")
                     return@launch
                 }
                 list.removeAllViews()
-                var group=""
-                for(v in rows.take(25)){
-                    val day=android.text.format.DateUtils.getRelativeTimeSpanString(v.time,System.currentTimeMillis(),86400000L).toString()
-                    if(group!=day){group=day;list.addView(label(group,12f,true))}
-                    val entry=LinearLayout(this@MainActivity).apply{gravity=Gravity.CENTER_VERTICAL}
+                var group = ""
+                for (v in rows.take(25)) {
+                    val day = android.text.format.DateUtils.getRelativeTimeSpanString(v.time, System.currentTimeMillis(), 86400000L).toString()
+                    if (group != day) { group = day; list.addView(label(group, 12f, true)) }
+                    val entry = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
                     list.addView(entry)
-                    entry.addView(CheckBox(this@MainActivity).apply{
-                        contentDescription="Select "+v.title
-                        isChecked=v.url in selected
-                        setOnCheckedChangeListener{_,yes->if(yes)selected.add(v.url) else selected.remove(v.url)}
+                    entry.addView(CheckBox(this@MainActivity).apply {
+                        contentDescription = "Select " + v.title
+                        isChecked = v.url in selected
+                        setOnCheckedChangeListener { _, yes -> if (yes) selected.add(v.url) else selected.remove(v.url) }
                     })
-                    entry.addView(link(v.title+"\n"+Uri.parse(v.url).host){d.dismiss();restoreVisit(v)}.apply{
-                        setOnLongClickListener{
-                            inkDialog().setTitle("Delete this entry?").setPositiveButton("Delete"){_,_->
-                                allTabs().filter{it.url==v.url}.forEach{it.noRecord=true}
-                                closed.removeAll{it.url==v.url}
-                                scope.launch{withContext(Dispatchers.IO){logDb.forget(v.url)};refreshHome();refresh()}
-                            }.setNegativeButton("Cancel",null).show();true
+                    entry.addView(link(v.title + "\n" + Uri.parse(v.url).host) {
+                        nav.closeAllPanels()
+                        restoreVisit(v)
+                    }.apply {
+                        setOnLongClickListener {
+                            inkDialog().setTitle("Delete this entry?").setPositiveButton("Delete") { _, _ ->
+                                allTabs().filter { it.url == v.url }.forEach { it.noRecord = true }
+                                closed.removeAll { it.url == v.url }
+                                scope.launch { withContext(Dispatchers.IO) { logDb.forget(v.url) }; refreshHome(); refresh() }
+                            }.setNegativeButton("Cancel", null).show(); true
                         }
                     })
                 }
-                if(rows.isEmpty())list.addView(label("No saved visits",16f,true))
-                if(offset>0)list.addView(link("Previous"){offset-=25;refresh()})
-                if(rows.size>25)list.addView(link("Next"){offset+=25;refresh()})
+                if (rows.isEmpty()) list.addView(label("No saved visits", 16f, true))
+                if (offset > 0) list.addView(link("Previous") { offset -= 25; refresh() })
+                if (rows.size > 25) list.addView(link("Next") { offset += 25; refresh() })
             }
         }
-        box.addView(search("Search titles or sites"){query=it;offset=0;refresh()})
-        box.addView(LinearLayout(this).apply{
-            addView(link("Delete selected"){remove(false)},LinearLayout.LayoutParams(0,-2,1f))
-            addView(link("Delete sites"){remove(true)},LinearLayout.LayoutParams(0,-2,1f))
+        box.addView(search("Search titles or sites") { query = it; offset = 0; refresh() })
+        box.addView(LinearLayout(this).apply {
+            addView(link("Delete selected") { remove(false) }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(link("Delete sites") { remove(true) }, LinearLayout.LayoutParams(0, -2, 1f))
         })
-        box.addView(label("Hold a visit to delete it",12f,true))
+        box.addView(label("Hold a visit to delete it", 12f, true))
         box.addView(list)
-        d.setOnDismissListener{job?.cancel();scope.launch(Dispatchers.IO){logDb.releaseIndex()}}
+        nav.setActivePanelTrim {
+            scope.launch(Dispatchers.IO) { logDb.releaseIndex() }
+        }
         refresh()
+        return {
+            job?.cancel()
+            scope.launch(Dispatchers.IO) { logDb.releaseIndex() }
+        }
     }
-    private fun privacy():Unit=panel("Privacy & data"){ box,d->
-        fun toggle(title:String,key:String){
-            box.addView(choice(title).apply{
-                isChecked=prefs.getBoolean(key,false)
-                setOnCheckedChangeListener{_,value->
-                    prefs.edit().putBoolean(key,value).apply()
-                    if(key=="history"){if(!value)closed.clear();refreshHome()}
+
+    private fun privacy() = nav.openPanel(PanelRoute.Privacy)
+
+    private fun buildPrivacyPanel(box: LinearLayout) {
+        fun toggle(title: String, key: String) {
+            box.addView(choice(title).apply {
+                isChecked = prefs.getBoolean(key, false)
+                setOnCheckedChangeListener { _, value ->
+                    prefs.edit().putBoolean(key, value).apply()
+                    if (key == "history") { if (!value) closed.clear(); refreshHome() }
                 }
             })
         }
         box.addView(sectionLabel("Reading history"))
-        toggle("Save reading history","history")
-        box.addView(navigate("Browsing history","Search, resume or delete visits",Glyph.HISTORY){d.dismiss();historyPanel()})
-        box.addView(navigate("Keep history",prefs.getInt("retainDays",30).toString()+" days",Glyph.PAGES){
-            val days=listOf(1,7,30,90,365)
-            palette.sheet("Keep history","AUTOMATIC CLEANUP",days.map{(it.toString()+if(it==1)" day" else " days") to Glyph.HISTORY}){i->
-                prefs.edit().putInt("retainDays",days[i]).apply();d.dismiss();privacy()
+        toggle("Save reading history", "history")
+        box.addView(navigate("Browsing history", "Search, resume or delete visits", Glyph.HISTORY) {
+            nav.pushPanel(PanelRoute.History)
+        })
+        val retainNow = prefs.getInt("retainDays", 30)
+        val retainDetail = label(retainNow.toString() + if (retainNow == 1) " day" else " days", 14f, true)
+        box.addView(navigate("Keep history", retainDetail.text.toString(), Glyph.PAGES, retainDetail) {
+            val days = listOf(1, 7, 30, 90, 365)
+            palette.sheet("Keep history", "AUTOMATIC CLEANUP", days.map { (it.toString() + if (it == 1) " day" else " days") to Glyph.HISTORY }) { i ->
+                prefs.edit().putInt("retainDays", days[i]).apply()
+                retainDetail.text = days[i].toString() + if (days[i] == 1) " day" else " days"
             }
         })
         box.addView(sectionLabel("Private tabs"))
-        box.addView(navigate("Private browsing","Use an isolated browsing session",Glyph.SLEEP){d.dismiss();startPrivate()})
-        toggle("Require device unlock for private tabs","privateLock")
-        box.addView(sectionLabel("Manage data"))
-        box.addView(navigate("Clear browsing data","Choose a date range and what to remove",Glyph.CLEAR){d.dismiss();clearDataPanel()})
-        box.addView(navigate("Clear on exit","Set your automatic cleanup preferences",Glyph.SETTINGS){
-            panel("Clear on exit"){page,_->
-                page.addView(label("These options apply when you exit normally. Android may close the app without running cleanup.",14f,true))
-                for((title,key) in listOf("Reading history" to "exitHistory","Cookies on all sites" to "exitCookies","Cached website files" to "exitFiles")){
-                    page.addView(choice(title).apply{
-                        isChecked=prefs.getBoolean(key,false)
-                        setOnCheckedChangeListener{_,value->prefs.edit().putBoolean(key,value).apply()}
-                    })
-                }
-            }
+        box.addView(navigate("Private browsing", "Use an isolated browsing session", Glyph.SLEEP) {
+            nav.closeAllPanels()
+            startPrivate()
         })
-        box.addView(navigate("Downloads","Files saved on this device",Glyph.PAGES){d.dismiss();downloads()})
-        if(currentHost!=null)box.addView(sectionLabel("Current site"))
-        currentHost?.let{host->
-            val keep=prefs.getStringSet("keepSites",emptySet())!!.toMutableSet()
-            box.addView(link((if(host in keep)"Stop protecting history for " else "Keep history during automatic cleanup · ")+host){
-                if(!keep.remove(host))keep.add(host)
-                prefs.edit().putStringSet("keepSites",keep).apply();d.dismiss();privacy()
+        toggle("Require device unlock for private tabs", "privateLock")
+        box.addView(sectionLabel("Manage data"))
+        box.addView(navigate("Clear browsing data", "Choose a date range and what to remove", Glyph.CLEAR) {
+            nav.pushPanel(PanelRoute.ClearData)
+        })
+        box.addView(navigate("Clear on exit", "Set your automatic cleanup preferences", Glyph.SETTINGS) {
+            nav.pushPanel(PanelRoute.ClearOnExit)
+        })
+        box.addView(navigate("Downloads", "Files saved on this device", Glyph.PAGES) {
+            nav.pushPanel(PanelRoute.Downloads)
+        })
+        if (currentHost != null) box.addView(sectionLabel("Current site"))
+        currentHost?.let { host ->
+            val keep = prefs.getStringSet("keepSites", emptySet())!!.toMutableSet()
+            box.addView(link((if (host in keep) "Stop protecting history for " else "Keep history during automatic cleanup · ") + host) {
+                if (!keep.remove(host)) keep.add(host)
+                prefs.edit().putStringSet("keepSites", keep).apply()
+                nav.replacePanel(PanelRoute.Privacy)
             })
-            if(WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)&&!host.endsWith(".invalid"))box.addView(link("Clear cookies and site storage · "+host){
-                inkDialog().setTitle("Remove site data?").setMessage("This signs you out of "+host+" and may affect related subdomains.")
-                    .setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->
-                        runCatching{androidx.webkit.WebStorageCompat.deleteBrowsingDataForSite(WebStorage.getInstance(),"https://"+host){toast("Site data cleared")}}.onFailure{toast("Unable to remove site data")}
-                    }.show()
-            })
-            val exclude=prefs.getStringSet("excluded",emptySet())!!.toMutableSet()
-            box.addView(link((if(host in exclude)"Allow history for " else "Exclude ")+host){
-                if(!exclude.remove(host))exclude.add(host)
-                prefs.edit().putStringSet("excluded",exclude).apply();d.dismiss();privacy()
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA) && !host.endsWith(".invalid")) {
+                box.addView(link("Clear cookies and site storage · " + host) {
+                    inkDialog().setTitle("Remove site data?").setMessage("This signs you out of " + host + " and may affect related subdomains.")
+                        .setNegativeButton("Cancel", null).setPositiveButton("Clear") { _, _ ->
+                            runCatching {
+                                androidx.webkit.WebStorageCompat.deleteBrowsingDataForSite(WebStorage.getInstance(), "https://" + host) { toast("Site data cleared") }
+                            }.onFailure { toast("Unable to remove site data") }
+                        }.show()
+                })
+            }
+            val exclude = prefs.getStringSet("excluded", emptySet())!!.toMutableSet()
+            box.addView(link((if (host in exclude) "Allow history for " else "Exclude ") + host) {
+                if (!exclude.remove(host)) exclude.add(host)
+                prefs.edit().putStringSet("excluded", exclude).apply()
+                nav.replacePanel(PanelRoute.Privacy)
             })
         }
     }
-    private fun clearDataPanel():Unit=panel("Clear browsing data"){box,d->
-        val c=palette
-        val rangeTitles=listOf("All time","Last hour","Last day","Last week","Custom dates")
-        var range=0
-        val dates=EditText(this).apply{
-            hint="YYYY-MM-DD to YYYY-MM-DD";styleInput(this);visibility=View.GONE
+
+    private fun buildClearOnExitPanel(box: LinearLayout) {
+        box.addView(label("These options apply when you exit normally. Android may close the app without running cleanup.", 14f, true))
+        for ((title, key) in listOf("Reading history" to "exitHistory", "Cookies on all sites" to "exitCookies", "Cached website files" to "exitFiles")) {
+            box.addView(choice(title).apply {
+                isChecked = prefs.getBoolean(key, false)
+                setOnCheckedChangeListener { _, value -> prefs.edit().putBoolean(key, value).apply() }
+            })
+        }
+    }
+
+    private fun clearDataPanel() = nav.openPanel(PanelRoute.ClearData)
+
+    private fun buildClearDataPanel(box: LinearLayout) {
+        val c = palette
+        val rangeTitles = listOf("All time", "Last hour", "Last day", "Last week", "Custom dates")
+        var range = 0
+        val dates = EditText(this).apply {
+            hint = "YYYY-MM-DD to YYYY-MM-DD"; styleInput(this); visibility = View.GONE
         }
         box.addView(sectionLabel("History range"))
-        val rangeField=link("All time"){}.apply{
-            setCompoundDrawables(c.icon(Glyph.HISTORY,c.accent,21),null,c.icon(Glyph.NEXT,c.muted,18),null)
-            compoundDrawablePadding=c.dp(12);background=c.touch(c.card,16)
-            setOnClickListener{
-                palette.sheet("History range","BROWSING HISTORY",rangeTitles.map{it to Glyph.HISTORY}){i->
-                    range=i;text=rangeTitles[i]
-                    dates.visibility=if(i==4)View.VISIBLE else View.GONE
-                    if(i!=4)dates.text.clear()
+        val rangeField = link("All time") {}.apply {
+            setCompoundDrawables(c.icon(Glyph.HISTORY, c.accent, 21), null, c.icon(Glyph.NEXT, c.muted, 18), null)
+            compoundDrawablePadding = c.dp(12); background = c.touch(c.card, 16)
+            setOnClickListener {
+                palette.sheet("History range", "BROWSING HISTORY", rangeTitles.map { it to Glyph.HISTORY }) { i ->
+                    range = i; text = rangeTitles[i]
+                    dates.visibility = if (i == 4) View.VISIBLE else View.GONE
+                    if (i != 4) dates.text.clear()
                 }
             }
         }
         box.addView(rangeField)
         box.addView(dates)
-        val check=listOf("Reading history","All website cookies","Cached website files","Website permissions and temporary grants","Translation history","Subtitle history","Chapter checkpoints","Saved websites").mapIndexed{i,title->
-            if(i==0)box.addView(sectionLabel("Browser"))
-            if(i==4)box.addView(sectionLabel("Ink library"))
-            choice(title).apply{box.addView(this)}
+        val check = listOf(
+            "Reading history", "All website cookies", "Cached website files",
+            "Website permissions and temporary grants", "Translation history",
+            "Subtitle history", "Chapter checkpoints", "Saved websites"
+        ).mapIndexed { i, title ->
+            if (i == 0) box.addView(sectionLabel("Browser"))
+            if (i == 4) box.addView(sectionLabel("Ink library"))
+            choice(title).apply { box.addView(this) }
         }
-        box.addView(label("Only reading history uses the date range. Other choices apply to all sites and dates. API keys and settings stay saved.",14f,true))
-        box.addView(primary("Clear selected data"){
-            if(range==4&&dates.text.isBlank()){toast("Enter both dates");return@primary}
-            if(check.none{it.isChecked}){toast("Select at least one item");return@primary}
-            val datespan=runCatching{
-                val parts=dates.text.toString().trim().split(" to ")
-                require(parts.size==2)
-                val zone=java.time.ZoneId.systemDefault()
-                val a=java.time.LocalDate.parse(parts[0]).atStartOfDay(zone).toInstant().toEpochMilli()
-                val b=java.time.LocalDate.parse(parts[1]).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()-1
-                require(a<=b);a to b
+        box.addView(label("Only reading history uses the date range. Other choices apply to all sites and dates. API keys and settings stay saved.", 14f, true))
+        box.addView(primary("Clear selected data") {
+            if (range == 4 && dates.text.isBlank()) { toast("Enter both dates"); return@primary }
+            if (check.none { it.isChecked }) { toast("Select at least one item"); return@primary }
+            val datespan = runCatching {
+                val parts = dates.text.toString().trim().split(" to ")
+                require(parts.size == 2)
+                val zone = java.time.ZoneId.systemDefault()
+                val a = java.time.LocalDate.parse(parts[0]).atStartOfDay(zone).toInstant().toEpochMilli()
+                val b = java.time.LocalDate.parse(parts[1]).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+                require(a <= b); a to b
             }.getOrNull()
-            if(dates.text.isNotBlank()&&datespan==null)toast("Enter a valid date range")
-            else if(check.drop(4).any{it.isChecked}&&(batch?.isActive==true||captionJob?.isActive==true))toast("Finish translation before clearing saved work")
-            else if(check.any{it.isChecked})inkDialog().setTitle("Clear selected data?").setMessage("Removing cookies may sign you out. Active pages can recreate data.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Clear"){_,_->
-                    val since=when(range){0->0L;else->System.currentTimeMillis()-listOf(0,1,24,168)[range]*3600000L}
-                    if(check[0].isChecked){
+            if (dates.text.isNotBlank() && datespan == null) toast("Enter a valid date range")
+            else if (check.drop(4).any { it.isChecked } && (batch?.isActive == true || captionJob?.isActive == true)) toast("Finish translation before clearing saved work")
+            else if (check.any { it.isChecked }) inkDialog().setTitle("Clear selected data?").setMessage("Removing cookies may sign you out. Active pages can recreate data.")
+                .setNegativeButton("Cancel", null).setPositiveButton("Clear") { _, _ ->
+                    val since = when (range) { 0 -> 0L; else -> System.currentTimeMillis() - listOf(0, 1, 24, 168)[range] * 3600000L }
+                    if (check[0].isChecked) {
                         closed.clear()
-                        allTabs().forEach{it.noRecord=true}
-                        scope.launch{withContext(Dispatchers.IO){if(datespan==null)logDb.clear(since) else logDb.erase(datespan.first,datespan.second){true}};refreshHome()}
+                        allTabs().forEach { it.noRecord = true }
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                if (datespan == null) logDb.clear(since) else logDb.erase(datespan.first, datespan.second) { true }
+                            }
+                            refreshHome()
+                        }
                     }
-                    if(check[1].isChecked)CookieManager.getInstance().removeAllCookies{CookieManager.getInstance().flush()}
-                    if(check[2].isChecked){
-                        val view=browser?:WebView(this)
-                        view.clearCache(true)
-                        if(view!==browser)view.disposeBrowser()
+                    if (check[1].isChecked) {
+                        val cm = CookieManager.getInstance()
+                        cm.removeAllCookies {
+                            scope.launch(Dispatchers.IO) { runCatching { cm.flush() } }
+                        }
                     }
-                    if(check[3].isChecked){
+                    if (check[2].isChecked) {
+                        runCatching {
+                            val target = browser ?: if (::engine.isInitialized && !inkRetired) engine.view else null
+                            if (target != null) target.clearCache(true)
+                            else WebView(applicationContext).apply { clearCache(true); disposeBrowser() }
+                        }
+                    }
+                    if (check[3].isChecked) {
                         GeolocationPermissions.getInstance().clearAll()
-                        allTabs().forEach{it.webView?.clearSslPreferences();it.captureAllowed=false;it.tempAllowHost=null}
+                        allTabs().forEach { it.webView?.clearSslPreferences(); it.captureAllowed = false; it.tempAllowHost = null }
                     }
-                    val categories=listOf("cache","captions","checkpoints","sites").filterIndexed{i,_->check[4+i].isChecked}
-                    if(categories.isNotEmpty()){
-                        val sendClear={engine.send(ink("clearLocal").put("categories",JSONArray(categories)))}
-                        if(!deferInk(sendClear))sendClear()
+                    val categories = listOf("cache", "captions", "checkpoints", "sites").filterIndexed { i, _ -> check[4 + i].isChecked }
+                    if (categories.isNotEmpty()) {
+                        val sendClear = { engine.send(ink("clearLocal").put("categories", JSONArray(categories))) }
+                        if (!deferInk(sendClear)) sendClear()
                     }
-                    d.dismiss();toast("Clearing selected data")
+                    nav.popPanel()
+                    toast("Clearing selected data")
                 }.show()
         })
     }
-    private val unlock=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){
-        if(it.resultCode==RESULT_OK)startActivity(Intent(this,PrivateReader::class.java))
+
+    private val unlock = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK) startActivity(Intent(this, PrivateReader::class.java))
     }
-    private fun startPrivate(){
-        if(!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)){
-            toast("Update Android System WebView for isolated profiles");return
+
+    private fun startPrivate() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            toast("Update Android System WebView for isolated profiles"); return
         }
-        if(prefs.getBoolean("privateLock",false)&&android.os.Build.VERSION.SDK_INT>=30){
-            val auth=android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (prefs.getBoolean("privateLock", false) && android.os.Build.VERSION.SDK_INT >= 30) {
+            val auth = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
             android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Private reading").setAllowedAuthenticators(auth).build()
-                .authenticate(android.os.CancellationSignal(),mainExecutor,object:android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
-                    override fun onAuthenticationSucceeded(result:android.hardware.biometrics.BiometricPrompt.AuthenticationResult){
-                        if(!isFinishing&&!isDestroyed)startActivity(Intent(this@MainActivity,PrivateReader::class.java))
+                .authenticate(android.os.CancellationSignal(), mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
+                        if (!isFinishing && !isDestroyed) startActivity(Intent(this@MainActivity, PrivateReader::class.java))
                     }
                 })
-        }else if(prefs.getBoolean("privateLock",false)){
+        } else if (prefs.getBoolean("privateLock", false)) {
             // Only pre-30 devices reach this credential fallback.
             @Suppress("DEPRECATION")
-            val prompt=getSystemService(android.app.KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Private tabs","Unlock Manga Pro")
-            if(prompt==null)toast("Set a device screen lock first") else unlock.launch(prompt)
-        }else startActivity(Intent(this,PrivateReader::class.java))
+            val prompt = getSystemService(android.app.KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Private tabs", "Unlock Manga Pro")
+            if (prompt == null) toast("Set a device screen lock first") else unlock.launch(prompt)
+        } else startActivity(Intent(this, PrivateReader::class.java))
     }
-    private fun readingTools()=panel("Reading"){box,d->
-        fun action(title:String,fn:()->Unit){box.addView(link(title){d.dismiss();fn()})}
-        action(if(immersiveReading)"Show controls" else "Focus mode · Back to exit"){
+
+    private fun readingTools() = nav.openPanel(PanelRoute.ReadingTools)
+
+    private fun buildReadingToolsPanel(box: LinearLayout) {
+        fun action(title: String, fn: () -> Unit) { box.addView(link(title) { nav.closeAllPanels(); fn() }) }
+        action(if (immersiveReading) "Show controls" else "Focus mode · Back to exit") {
             applyImmersiveReading(!immersiveReading)
         }
-        action(if(scrollJob?.isActive==true)"Stop auto-scroll" else "Start auto-scroll"){
-            if(scrollJob?.isActive==true)scrollJob?.cancel() else{
-                val v=browser
-                scrollJob=scope.launch{while(v!=null&&v===browser&&v.isShown&&v.canScrollVertically(1)){
-                    v.scrollBy(0,prefs.getInt("speed",2));delay(32)
-                }}
+        action(if (scrollJob?.isActive == true) "Stop auto-scroll" else "Start auto-scroll") {
+            if (scrollJob?.isActive == true) scrollJob?.cancel() else {
+                val v = browser
+                scrollJob = scope.launch {
+                    while (v != null && v === browser && v.isShown && v.canScrollVertically(1)) {
+                        v.scrollBy(0, prefs.getInt("speed", 2)); delay(32)
+                    }
+                }
             }
         }
-        action("Show or hide translations"){
-            browser?.evaluateJavascript("window.__mpReader?.toggleOriginal()",null)
+        action("Show or hide translations") {
+            browser?.evaluateJavascript("window.__mpReader?.toggleOriginal()", null)
         }
-        for((key,name) in listOf("volume" to "Volume buttons turn pages","leftHand" to "Left-handed toolbar","autoHide" to "Hide controls on scroll")){
-            box.addView(CheckBox(this).apply{
-                text=name;setTextColor(palette.ink);isChecked=prefs.getBoolean(key,false)
-                setOnCheckedChangeListener{_,enabled->
-                    prefs.edit().putBoolean(key,enabled).apply()
-                    if(key=="autoHide"){
-                        hideOnScroll=enabled
-                        if(!immersiveReading){
-                            hideOffset=0f
+        for ((key, name) in listOf("volume" to "Volume buttons turn pages", "leftHand" to "Left-handed toolbar", "autoHide" to "Hide controls on scroll")) {
+            box.addView(CheckBox(this).apply {
+                text = name; setTextColor(palette.ink); isChecked = prefs.getBoolean(key, false)
+                setOnCheckedChangeListener { _, enabled ->
+                    prefs.edit().putBoolean(key, enabled).apply()
+                    if (key == "autoHide") {
+                        hideOnScroll = enabled
+                        if (!immersiveReading) {
+                            hideOffset = 0f
                             syncReaderLayout()
                         }
                     }
-                    if(key=="leftHand")bottomStrip.layoutDirection=if(enabled)View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                    if (key == "leftHand") bottomStrip.layoutDirection = if (enabled) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
                 }
             })
         }
-        box.addView(label("Scrolling speed",13f,true))
-        box.addView(SeekBar(this).apply{max=7;progress=prefs.getInt("speed",2)-1
-            setOnSeekBarChangeListener(slider{prefs.edit().putInt("speed",it+1).apply()})})
-        box.addView(label("Brightness · zero follows system",13f,true))
-        box.addView(SeekBar(this).apply{max=100;progress=(window.attributes.screenBrightness*100).toInt().coerceAtLeast(0)
-            setOnSeekBarChangeListener(slider{value->window.attributes=window.attributes.apply{screenBrightness=if(value==0)-1f else value/100f}})})
+        box.addView(label("Scrolling speed", 13f, true))
+        box.addView(SeekBar(this).apply {
+            max = 7; progress = prefs.getInt("speed", 2) - 1
+            setOnSeekBarChangeListener(slider { prefs.edit().putInt("speed", it + 1).apply() })
+        })
+        box.addView(label("Brightness · zero follows system", 13f, true))
+        box.addView(SeekBar(this).apply {
+            max = 100; progress = (window.attributes.screenBrightness * 100).toInt().coerceAtLeast(0)
+            setOnSeekBarChangeListener(slider { value -> window.attributes = window.attributes.apply { screenBrightness = if (value == 0) -1f else value / 100f } })
+        })
     }
-    private fun slider(change:(Int)->Unit)=object:SeekBar.OnSeekBarChangeListener{
-        override fun onStartTrackingTouch(s:SeekBar){}
-        override fun onStopTrackingTouch(s:SeekBar){}
-        override fun onProgressChanged(s:SeekBar,p:Int,fromUser:Boolean){if(fromUser)change(p)}
+
+    private fun slider(change: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
+        override fun onStartTrackingTouch(s: SeekBar) {}
+        override fun onStopTrackingTouch(s: SeekBar) {}
+        override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) { if (fromUser) change(p) }
     }
-    override fun onKeyDown(keyCode:Int,event:android.view.KeyEvent):Boolean{
-        if(!inkShown&&browser?.isShown==true&&prefs.getBoolean("volume",false)&&keyCode in 24..25){
-            browser?.let{it.scrollBy(0,(if(keyCode==24)-1 else 1)*it.height*8/10)};return true
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (!inkShown && browser?.isShown == true && prefs.getBoolean("volume", false) && keyCode in 24..25) {
+            browser?.let { it.scrollBy(0, (if (keyCode == 24) -1 else 1) * it.height * 8 / 10) }; return true
         }
-        return super.onKeyDown(keyCode,event)
+        return super.onKeyDown(keyCode, event)
     }
-    private fun openCollection(){
-        showInk(true,true)
-        val open={engine.send(ink("collection"))}
-        if(!deferInk(open))open()
+
+    private fun openCollection() {
+        showInk(true, true)
+        val open = { engine.send(ink("collection")) }
+        if (!deferInk(open)) open()
     }
-    private fun downloads()=panel("Downloads"){box,d->
-        box.addView(link("Open system downloads"){d.dismiss();runCatching{startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))}.onFailure{toast("No download manager available")}})
-        val dm=getSystemService(android.app.DownloadManager::class.java)
-        scope.launch{
-            val rows=withContext(Dispatchers.IO){
-                val items=mutableListOf<Triple<Long,String,Int>>()
-                dm.query(android.app.DownloadManager.Query())?.use{c->
-                    while(items.size<100&&c.moveToNext())items.add(Triple(c.getLong(c.getColumnIndexOrThrow("_id")),c.getString(c.getColumnIndexOrThrow("title")).orEmpty(),c.getInt(c.getColumnIndexOrThrow("status"))))
+
+    private fun downloads() = nav.openPanel(PanelRoute.Downloads)
+
+    private fun buildDownloadsPanel(box: LinearLayout) {
+        box.addView(link("Open system downloads") {
+            nav.closeAllPanels()
+            runCatching { startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) }.onFailure { toast("No download manager available") }
+        })
+        val dm = getSystemService(android.app.DownloadManager::class.java)
+        scope.launch {
+            val rows = withContext(Dispatchers.IO) {
+                val items = mutableListOf<Triple<Long, String, Int>>()
+                dm.query(android.app.DownloadManager.Query())?.use { c ->
+                    while (items.size < 100 && c.moveToNext()) items.add(
+                        Triple(
+                            c.getLong(c.getColumnIndexOrThrow("_id")),
+                            c.getString(c.getColumnIndexOrThrow("title")).orEmpty(),
+                            c.getInt(c.getColumnIndexOrThrow("status"))
+                        )
+                    )
                 }
                 items
             }
-            if(rows.isEmpty())box.addView(label("Files downloaded in Manga Pro will appear here.",14f,true))
-            for((id,title,status) in rows)box.addView(link(title+" · "+when(status){8->"Open";16->"Failed";4->"Paused";else->"Downloading"}){
-                val uri=dm.getUriForDownloadedFile(id)
-                if(uri!=null)runCatching{startActivity(Intent(Intent.ACTION_VIEW,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}.onFailure{toast("No compatible app")}
+            if (rows.isEmpty()) box.addView(label("Files downloaded in Manga Pro will appear here.", 14f, true))
+            for ((id, title, status) in rows) box.addView(link(title + " · " + when (status) { 8 -> "Open"; 16 -> "Failed"; 4 -> "Paused"; else -> "Downloading" }) {
+                val uri = dm.getUriForDownloadedFile(id)
+                if (uri != null) runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                }.onFailure { toast("No compatible app") }
             })
         }
     }
-    private fun nativeHome(){
-        val c=palette
-        val box=col()
-        val compact=resources.configuration.run{screenHeightDp<700 || (fontScale>1.2f && screenWidthDp<480)}
-        box.setPadding(c.dp(20),c.dp(if(compact)8 else 20),c.dp(20),c.dp(20))
-        val logo=label(if(privateMode)"Private" else "Manga Pro",24f).apply{setPadding(0,0,0,0)}
-        logo.setCompoundDrawables(c.icon(if(privateMode)Glyph.SHIELD else Glyph.BOOK,c.accent,28),null,null,null)
-        logo.compoundDrawablePadding=c.dp(12)
-        val mast=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        mast.addView(logo,LinearLayout.LayoutParams(0,-2,1f))
-        mast.addView(Button(this).apply{c.command(this,Glyph.MENU);contentDescription="Browser menu";setOnClickListener{browserSettings()}})
+
+    private fun nativeHome() {
+        detachNativeHome()
+        val c = palette
+        val box = col()
+        val compact = resources.configuration.run { screenHeightDp < 700 || (fontScale > 1.2f && screenWidthDp < 480) }
+        box.setPadding(c.dp(20), c.dp(if (compact) 8 else 20), c.dp(20), c.dp(20))
+        val logo = label(if (privateMode) "Private" else "Manga Pro", 24f).apply { setPadding(0, 0, 0, 0) }
+        logo.setCompoundDrawables(c.icon(if (privateMode) Glyph.SHIELD else Glyph.BOOK, c.accent, 28), null, null, null)
+        logo.compoundDrawablePadding = c.dp(12)
+        val mast = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        mast.addView(logo, LinearLayout.LayoutParams(0, -2, 1f))
+        mast.addView(Button(this).apply { c.command(this, Glyph.MENU); contentDescription = "Browser menu"; setOnClickListener { browserSettings() } })
         box.addView(mast)
-        if(resources.configuration.screenHeightDp>=540){
-            val sky=HomeScene.artwork(prefs.getString("scene","classic"),darkReader,java.time.LocalDate.now().monthValue)
-            val opts=android.graphics.BitmapFactory.Options().apply{inSampleSize=2;inPreferredConfig=Bitmap.Config.RGB_565}
-            box.addView(ImageView(this).apply{
-                val artwork=this
-                scope.launch {
-                    val art=withContext(Dispatchers.IO){
-                        assets.open("ink/icons/ink-"+sky+".webp").use{android.graphics.BitmapFactory.decodeStream(it,null,opts)}
+        if (resources.configuration.screenHeightDp >= 540) {
+            val sky = HomeScene.artwork(prefs.getString("scene", "classic"), darkReader, java.time.LocalDate.now().monthValue)
+            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2; inPreferredConfig = Bitmap.Config.RGB_565 }
+            box.addView(
+                ImageView(this).apply {
+                    val artwork = this
+                    homeArtView = artwork
+                    homeArtJob = scope.launch {
+                        val art = withContext(Dispatchers.IO) {
+                            assets.open("ink/icons/ink-" + sky + ".webp").use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+                        }
+                        if (artwork.isAttachedToWindow && homeArtView === artwork) {
+                            homeArtBitmap?.let { if (!it.isRecycled) it.recycle() }
+                            homeArtBitmap = art
+                            artwork.setImageBitmap(art)
+                        } else art?.recycle()
                     }
-                    if(artwork.isAttachedToWindow)artwork.setImageBitmap(art) else art?.recycle()
-                }
-                scaleType=ImageView.ScaleType.CENTER_CROP
-                background=c.tile(c.tint,20);clipToOutline=true
-                if(android.animation.ValueAnimator.areAnimatorsEnabled()){alpha=0f;animate().alpha(1f).setDuration(270).start()}
-            },LinearLayout.LayoutParams(-1,c.dp((resources.configuration.screenWidthDp*.52f).toInt().coerceIn(138,if(compact)154 else 264))).apply{topMargin=c.dp(if(compact)8 else 20);bottomMargin=c.dp(if(compact)12 else 25)})
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = c.tile(c.tint, 20); clipToOutline = true
+                    if (android.animation.ValueAnimator.areAnimatorsEnabled()) { alpha = 0f; animate().alpha(1f).setDuration(270).start() }
+                },
+                LinearLayout.LayoutParams(-1, c.dp((resources.configuration.screenWidthDp * .52f).toInt().coerceIn(138, if (compact) 154 else 264)))
+                    .apply { topMargin = c.dp(if (compact) 8 else 20); bottomMargin = c.dp(if (compact) 12 else 25) }
+            )
         }
-        box.addView(label(if(privateMode)"Private reading" else "Your reading room",32f).apply{setPadding(0,0,0,c.dp(16))})
-        val field=search("Search or enter a website","Search or URL"){}
-        field.imeOptions=EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-        field.setOnEditorActionListener{_,_,_->loadInput(field.text.toString());true}
+        box.addView(label(if (privateMode) "Private reading" else "Your reading room", 32f).apply { setPadding(0, 0, 0, c.dp(16)) })
+        val field = search("Search or enter a website", "Search or URL") {}
+        field.imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        field.setOnEditorActionListener { _, _, _ ->
+            loadInput(field.text.toString(), openInNewTab = activeTab?.url?.isNotEmpty() == true, origin = TabOrigin.NativeHome)
+            true
+        }
         box.addView(field)
-        box.addView(label(if(privateMode)"Separate site data. Close private reading to discard the session. Cloud requests still reach Gemini." else "QUICK ACCESS",12f,true).apply{setPadding(c.dp(2),c.dp(if(compact)16 else 32),0,c.dp(10))})
-        fun go(name:String,fn:()->Unit){
-            val icon=when{ name.startsWith("Ink")->Glyph.PAGES; name.startsWith("Bookmarks")->Glyph.MARK;name.startsWith("Continue")->Glyph.HISTORY;else->Glyph.CLOSE }
-            val parts=name.split("   ·   ")
-            box.addView(navigate(parts.first(),parts.getOrNull(1).orEmpty(),icon,tap=fn))
+        box.addView(
+            label(
+                if (privateMode) "Separate site data. Close private reading to discard the session. Cloud requests still reach Gemini." else "QUICK ACCESS",
+                12f, true
+            ).apply { setPadding(c.dp(2), c.dp(if (compact) 16 else 32), 0, c.dp(10)) }
+        )
+        fun go(name: String, fn: () -> Unit) {
+            val icon = when {
+                name.startsWith("Ink") -> Glyph.PAGES
+                name.startsWith("Bookmarks") -> Glyph.MARK
+                name.startsWith("Continue") -> Glyph.HISTORY
+                else -> Glyph.CLOSE
+            }
+            val parts = name.split("   ·   ")
+            box.addView(navigate(parts.first(), parts.getOrNull(1).orEmpty(), icon, tap = fn))
         }
-        if(!privateMode){
-            go("Ink Studio   ·   Translate files and captions"){showInk(true,true)}
-            go("Bookmarks   ·   Revisit saved sites"){
-                showInk(true,true)
-                val bookmarks={engine.send(ink("collection"))}
-                if(!deferInk(bookmarks))bookmarks()
+        if (!privateMode) {
+            go("Ink Studio   ·   Translate files and captions") { nav.navigateTo(SurfaceRoute.InkStudio) }
+            go("Bookmarks   ·   Revisit saved sites") {
+                nav.navigateTo(SurfaceRoute.InkStudio)
+                val bookmarks = { engine.send(ink("collection")) }
+                if (!deferInk(bookmarks)) bookmarks()
             }
-            if(prefs.getBoolean("history",false))scope.launch{
-                val last=withContext(Dispatchers.IO){runCatching{logDb.load("",0,1).firstOrNull()}.getOrNull()}
-                if(last!=null)go("Continue   ·   "+last.title.take(42)){restoreVisit(last)}
-            }
-        }else go("End private reading"){finish()}
-        startPage=ScrollView(this).apply{addView(box,FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels,c.dp(700)),-2,Gravity.CENTER_HORIZONTAL))}
-        layout.addView(startPage,LinearLayout.LayoutParams(-1,0,1f))
-    }
-    private fun browserSettings(){
-        if(privateMode){finish();return}
-        palette.sheet("Browser","INK    /    02",listOf("Private browsing" to Glyph.SLEEP,"History" to Glyph.HISTORY,"Privacy & data" to Glyph.SHIELD,"Settings" to Glyph.SETTINGS,"Appearance" to Glyph.MARK,"Shield dashboard" to Glyph.SHIELD)){i->
-            when(i){
-                0->startPrivate()
-                1->historyPanel()
-                2->privacy()
-                3->openSettingsDialog()
-                4->{
-                    val names=listOf("Paper","Obsidian","Midnight","Sakura","Forest","Monochrome","Seasons")
-                    palette.sheet("Appearance","INK    /    COLOR",names.map{it to Glyph.MARK}){j->
-                        val dark=j==1||j==2||(j==6&&darkReader)
-                        val scene=listOf("classic","classic","midnight","sakura","forest","mono","seasons")[j]
-                        prefs.edit().putString("scene",scene).putBoolean("readerDark",dark).apply()
-                        updateAppearance(dark)
-                        if(::engine.isInitialized&&!inkRetired)engine.send(ink("readerTheme").put("dark",dark))
-                        if(startPage?.isShown==true){layout.removeView(startPage);nativeHome()}
+        } else go("End private reading") { finish() }
+
+        val pageRef = ScrollView(this).apply {
+            addView(box, FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels, c.dp(700)), -2, Gravity.CENTER_HORIZONTAL))
+        }
+        startPage = pageRef
+        layout.addView(pageRef, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        if (!privateMode && prefs.getBoolean("history", false)) {
+            scope.launch {
+                val last = withContext(Dispatchers.IO) { runCatching { logDb.load("", 0, 1).firstOrNull() }.getOrNull() }
+                if (last != null && startPage === pageRef && pageRef.isAttachedToWindow) {
+                    go("Continue   ·   " + last.title.take(42)) {
+                        restoreVisit(last, origin = TabOrigin.NativeHome)
                     }
                 }
-                5->{showInk(true,true);deferInk{shieldControl(JSONObject().put("op","status"))}.also{if(!it)shieldControl(JSONObject().put("op","status"))}}
             }
         }
+        syncBack()
     }
 
-    private fun back() {
-        if(videoView!=null){exitVideo();return}
-        if(startPage?.isShown==true){finish();return}
-        if(immersiveReading){applyImmersiveReading(false);return}
-        if (centerOpen && inkShown) {
-            engine.view.evaluateJavascript("document.getElementById(\"close31\")?.click()", null)
-            return
-        }
-        if (inkShown) {
-            engine.view.evaluateJavascript("window.inkBack?.()") {
-                if (it != "true" && !isDestroyed) finish()
+    private fun browserSettings() {
+        if (privateMode) { finish(); return }
+        palette.sheet(
+            "Browser", "INK    /    02",
+            listOf(
+                "Private browsing" to Glyph.SLEEP,
+                "History" to Glyph.HISTORY,
+                "Privacy & data" to Glyph.SHIELD,
+                "Settings" to Glyph.SETTINGS,
+                "Appearance" to Glyph.MARK,
+                "Shield dashboard" to Glyph.SHIELD
+            )
+        ) { i ->
+            when (i) {
+                0 -> startPrivate()
+                1 -> historyPanel()
+                2 -> privacy()
+                3 -> openSettingsDialog()
+                4 -> {
+                    val names = listOf("Paper", "Obsidian", "Midnight", "Sakura", "Forest", "Monochrome", "Seasons")
+                    palette.sheet(
+                        "Appearance", "INK    /    COLOR",
+                        names.map { it to Glyph.MARK },
+                        onDismiss = { browserSettings() }
+                    ) { j ->
+                        val dark = j == 1 || j == 2 || (j == 6 && darkReader)
+                        val scene = listOf("classic", "classic", "midnight", "sakura", "forest", "mono", "seasons")[j]
+                        prefs.edit().putString("scene", scene).putBoolean("readerDark", dark).apply()
+                        updateAppearance(dark)
+                        if (::engine.isInitialized && !inkRetired) engine.send(ink("readerTheme").put("dark", dark))
+                        if (startPage?.isShown == true) nativeHome()
+                    }
+                }
+                5 -> nav.navigateTo(SurfaceRoute.ShieldDashboard)
             }
-            return
         }
-        val wv = browser
-        if (wv != null && wv.canGoBack()) wv.goBack() else {backCallback.isEnabled=false;onBackPressedDispatcher.onBackPressed()}
     }
 
     override fun onPause() {
-        if (!inkShown) activeTab?.webView?.onPause()
+        if (inkShown) {
+            engine.view.evaluateJavascript("document.querySelector('#pages video')?.pause()", null)
+            engine.view.onPause()
+        } else {
+            activeTab?.webView?.onPause()
+        }
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        if (!inkShown) activeTab?.webView?.onResume()
+        if (inkShown) engine.view.onResume()
+        else activeTab?.webView?.onResume()
+        nav.onActivityResume()
     }
 
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        allTabs().forEach{it.previewEpoch++;it.preview=null}
+        allTabs().forEach { it.previewEpoch++; it.preview = null }
         if (::shield.isInitialized) {
             shield.trim()
             if (level >= TRIM_MEMORY_RUNNING_LOW) {
-                pressureUntil = SystemClock.elapsedRealtime() + when(shield.config.memory) {
+                pressureUntil = SystemClock.elapsedRealtime() + when (shield.config.memory) {
                     "eco" -> 180000L
                     "performance" -> 30000L
                     else -> 90000L
@@ -3755,6 +4297,7 @@ open class MainActivity : AppCompatActivity() {
             shield.dropPageData()
             if (inkShown) hibernateAllTabs(dropSavedState = true)
         }
+        nav.onMemoryPressure(level)
     }
 
     override fun onStop() {
@@ -3766,19 +4309,33 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        cancelIdleInkRelease()
+        detachNativeHome()
+        pendingInkActions.clear()
+        nav.destroy()
         chromeAnimator?.cancel()
         chromeAnimator = null
         if (::bottomStrip.isInitialized) bottomStrip.removeCallbacks(drawTabs)
         exitVideo()
-        val remaining=pendingPopups.toList()
+        val remaining = pendingPopups.toList()
         pendingPopups.clear()
-        popupViews-=remaining.size
+        popupViews -= remaining.size
         remaining.forEach { it.disposeBrowser() }
-        if(::shield.isInitialized&&!privateMode&&isFinishing){
-            if(prefs.getBoolean("exitCookies",false))CookieManager.getInstance().removeAllCookies(null)
-            if(prefs.getBoolean("exitFiles",false)){
-                val target=browser?:WebView(this)
-                target.clearCache(true);if(target!==browser)target.disposeBrowser()
+        if (::shield.isInitialized && !privateMode && isFinishing) {
+            if (prefs.getBoolean("exitCookies", false)) {
+                runCatching {
+                    val cm = CookieManager.getInstance()
+                    cm.removeAllCookies {
+                        Thread { runCatching { cm.flush() } }.start()
+                    }
+                }
+            }
+            if (prefs.getBoolean("exitFiles", false)) {
+                runCatching {
+                    val target = browser ?: if (::engine.isInitialized && !inkRetired) engine.view else null
+                    if (target != null) target.clearCache(true)
+                    else WebView(applicationContext).apply { clearCache(true); disposeBrowser() }
+                }
             }
         }
         epoch++
@@ -3789,9 +4346,9 @@ open class MainActivity : AppCompatActivity() {
         groups.clear()
         if (::engine.isInitialized && !inkRetired) engine.destroy()
         spareBitmap?.recycle()
-        if(privateMode)profile?.let{runCatching{androidx.webkit.ProfileStore.getInstance().deleteProfile(it)}}
-        if(::shield.isInitialized&&!privateMode&&isFinishing&&prefs.getBoolean("exitHistory",false))runCatching{logDb.autoClear(Long.MAX_VALUE)}
-        if(::shield.isInitialized&&!privateMode)runCatching{logDb.close()}
+        if (privateMode) profile?.let { runCatching { androidx.webkit.ProfileStore.getInstance().deleteProfile(it) } }
+        if (::shield.isInitialized && !privateMode && isFinishing && prefs.getBoolean("exitHistory", false)) runCatching { logDb.autoClear(Long.MAX_VALUE) }
+        if (::shield.isInitialized && !privateMode) runCatching { logDb.close() }
         activityCount--
         super.onDestroy()
     }

@@ -326,7 +326,7 @@ internal class BottomTabStrip(
         lastCount = total
     }
 
-    private fun updateNavHints() {
+    internal fun updateNavHints() {
         val canBack = runCatching { active?.webView?.canGoBack() == true }.getOrDefault(false)
         backBtnView?.alpha = if (canBack) 1f else 0.45f
     }
